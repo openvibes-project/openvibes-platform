@@ -151,41 +151,40 @@ function SuppressCommand({ command }: { command: Command }) {
   );
 }
 
-/** Every distinct command line with its count, the usual one first. */
+/** Every distinct command line with its count, the usual one first: one
+ * block each, the command across the whole card and its count, badges and
+ * actions on a line under it. A table squeezed the command and spilled the
+ * actions in this half-page card (#597, option A). */
 export function CommandsCard({ page }: { page: Page }) {
   const { commands, alarm, can } = page;
   return (
     <Card flush id="commands" title={<>Commands seen <span className="subtle num">{commands.length.toLocaleString()}</span></>}>
-      <div className="table-wrap"><table className="table table--compact" aria-label="Commands seen">
-        <thead><tr><th>Command</th><th className="num" style={{ width: 80 }}>Count</th><th style={{ width: 130 }}>Last seen</th><th style={{ width: 130 }}>State</th><th style={{ width: 190 }}><span className="sr-only">Actions</span></th></tr></thead>
-        <tbody>
-          {commands.map((c, index) => {
-            const once = c.count === 1;
-            const line = commandLine(c);
-            return (
-              <tr key={c.id} className={once ? "cmd-once" : undefined}>
-                <td className="alarm-command">
-                  <div className="mono">{c.id === alarm.id ? line : <a {...viewLink(alarmPath(String(c.id)))}>{line}</a>}</div>
-                  <div className="row row--wrap">
-                    {c.id === alarm.id && <span className="badge badge--plain">This alarm</span>}
-                    {index === 0 && commands.length > 1 && <span className="badge badge--plain">Usual</span>}
-                    {once && <span className="badge badge--warn badge--plain">Seen once</span>}
-                  </div>
-                </td>
-                <td className="num">{c.count.toLocaleString()}</td>
-                <td className="subtle nowrap"><Ago value={c.last_seen} /></td>
-                <td><TriageBadge state={c.state} /></td>
-                <td><div className="row row--wrap">
+      <ul className="commands" aria-label="Commands seen">
+        {commands.map((c, index) => {
+          const once = c.count === 1;
+          const line = commandLine(c);
+          return (
+            <li key={c.id} className={once ? "commands__item cmd-once" : "commands__item"}>
+              <div className="commands__line">
+                <div className="mono commands__text">{c.id === alarm.id ? line : <a {...viewLink(alarmPath(String(c.id)))}>{line}</a>}</div>
+                <TriageBadge state={c.state} />
+              </div>
+              <div className="commands__meta">
+                <span><span className="num commands__count">{c.count.toLocaleString()}</span> <span className="subtle">{once ? "start" : "starts"} · <Ago value={c.last_seen} /></span></span>
+                {c.id === alarm.id && <span className="badge badge--plain">This alarm</span>}
+                {index === 0 && commands.length > 1 && <span className="badge badge--plain">Usual</span>}
+                {once && <span className="badge badge--warn badge--plain">Seen once</span>}
+                <span className="commands__actions">
                   {index === 0 && can.suppress && c.suppressed_by == null && <SuppressCommand command={c} />}
                   {c.suppressed_by != null && <span className="subtle">Suppressed #{c.suppressed_by}</span>}
                   {once && can.add_to_case ? <AddToCase compact={c.case == null} kind="alarm" id={String(c.id)} label={line} inCase={c.case?.number} />
                     : c.case && <ObjectLink to={{ kind: "case", id: c.case.id }}>{caseNumber(c.case.number)}</ObjectLink>}
-                </div></td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table></div>
+                </span>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
     </Card>
   );
 }

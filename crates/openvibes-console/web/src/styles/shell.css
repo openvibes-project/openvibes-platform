@@ -422,7 +422,16 @@ div.detail-tile:hover { border-color: var(--line); }
 .cmd-once { background: var(--warn-soft); }
 /* Subtle text stays readable on the highlighted row and the current process (axe, dark). */
 .cmd-once .subtle, .process--current .subtle { color: var(--text-2); }
-.alarm-command { overflow-wrap: anywhere; }
+/* Commands seen (#597): one block per command, the line across the card. */
+.commands { list-style: none; margin: 0; padding: 0; }
+.commands__item { display: grid; gap: 6px; padding: 12px 16px; border-top: 1px solid var(--line); }
+.commands__item:first-child { border-top: 0; }
+.commands__line { display: flex; align-items: flex-start; gap: 10px; }
+.commands__text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.commands__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; }
+.commands__count { font-weight: 600; }
+.commands__actions { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.commands__actions:empty { display: none; }
 
 /* Change picture (screen 7c) */
 .picture-dialog { min-width: min(420px, 90vw); }

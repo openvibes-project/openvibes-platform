@@ -80,7 +80,8 @@ describe("alarm page", () => {
   it("offers Suppress this command… on the usual command only, and highlights a command seen once with Add to case", () => {
     const html = render(fixture());
     expect(html.match(/Suppress this command…/g)).toHaveLength(1);
-    const rows = html.split("<tr").slice(2);
+    // One block per command (#597), the usual one first.
+    const rows = html.split('<li class="commands__item').slice(1);
     expect(rows[0]).toContain("/usr/local/bin/healthcheck");
     expect(rows[0]).toContain("Suppress this command…");
     expect(rows[2]).toContain("cmd-once");
