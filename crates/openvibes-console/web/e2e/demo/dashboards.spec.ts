@@ -239,3 +239,21 @@ for (const [name, width] of [["desktop", 1440], ["phone", 390]] as const) {
     await expect(tile.locator(".tile-help__parts")).toHaveCount(0);
   });
 }
+
+test("a breakdown's legend wrapped to two lines fits its tile (#598)", async ({ page }) => {
+  // 1414 px with the assistant open: the Overview's breakdowns are narrow
+  // and two rows high, and the vulnerabilities legend takes two lines.
+  await page.setViewportSize({ width: 1414, height: 900 });
+  await page.keyboard.press("Control+j");
+  await expect(page.getByRole("complementary", { name: "Assistant" })).toBeVisible();
+  const bodies = page.locator('.tile[data-type="breakdown"] .tile__body');
+  await expect(bodies).toHaveCount(2);
+  const fit = (el: Element) => {
+    const legend = el.querySelector(".legend")?.clientHeight ?? 0;
+    const line = el.querySelector(".legend__item")?.clientHeight ?? 0;
+    return { lines: line ? Math.round(legend / line) : 0, over: el.scrollHeight - el.clientHeight };
+  };
+  // The vulnerabilities legend wraps (or this proves nothing) and still fits.
+  await expect.poll(() => bodies.first().evaluate(fit)).toEqual({ lines: 2, over: 0 });
+  await expect.poll(async () => (await bodies.last().evaluate(fit)).over).toBe(0);
+});
