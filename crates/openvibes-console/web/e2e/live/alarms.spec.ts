@@ -57,7 +57,7 @@ test("a team lead's Alarms list holds only their host's alarms, and an alarm's p
     await expect(lead.getByRole("link", { name: /^Different commands: 3$/ })).toBeVisible();
 
     // 3. Commands seen: the usual one first, the alarm's own seen once.
-    const commands = card(lead, /^Commands seen/).locator("tbody tr");
+    const commands = card(lead, /^Commands seen/).getByRole("listitem");
     await expect(commands).toHaveCount(3);
     await expect(commands.nth(0)).toContainText("--weekly");
     await expect(commands.nth(0)).toContainText("Usual");
