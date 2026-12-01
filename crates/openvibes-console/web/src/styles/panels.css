@@ -232,6 +232,12 @@ a.list__row:hover { background: var(--surface-2); text-decoration: none; }
     radial-gradient(farthest-side at 50% 100%, var(--scroll-shade), transparent) bottom / 100% 12px no-repeat scroll;
 }
 .tile__body .stat__value { font-size: 30px; }
+/* A breakdown two rows high (the Overview's) holds its bar and a legend
+   wrapped to two lines, as in a narrow tile with the assistant open (#598). */
+.tile[data-type="breakdown"] .tile__body { padding-block: 4px 8px; }
+.tile[data-type="breakdown"] .stack { gap: 6px; }
+.tile[data-type="breakdown"] .legend { row-gap: 2px; }
+.tile[data-type="breakdown"] .legend__item { line-height: 16px; }
 .tile__grip { position: absolute; right: 2px; bottom: 2px; width: 14px; height: 14px; cursor: nwse-resize;
   background: linear-gradient(135deg, transparent 55%, var(--line-strong) 55%, var(--line-strong) 65%, transparent 65%, transparent 75%, var(--line-strong) 75%); }
 
