@@ -7,7 +7,7 @@ import { type Page, expect, test } from "@playwright/test";
 // siblings: 9008, healthcheck ×12 (the usual one), and 9009, cat /etc/passwd ×1.
 const heading = (page: Page) => page.getByRole("heading", { level: 1 });
 const card = (page: Page, title: string | RegExp) => page.locator(".person-card").filter({ has: page.getByRole("heading", { name: title, exact: true }) });
-const commands = (page: Page) => card(page, /^Commands seen/).locator("tbody tr");
+const commands = (page: Page) => card(page, /^Commands seen/).getByRole("listitem");
 /** The evidence and the history have loaded: nothing moves under a popover any more. */
 const settled = async (page: Page) => {
   await expect(page.locator(".detection-verdict")).toBeVisible();
@@ -127,3 +127,24 @@ for (const scheme of ["light", "dark"] as const) {
     expect(result.violations.flatMap((v) => v.nodes.map((n) => `${v.id}: ${n.target.join(" ")} ${n.any[0]?.message ?? ""}`))).toEqual([]);
   });
 }
+
+test("Commands seen fits its card, actions included, with the assistant open (#597)", async ({ page }) => {
+  // The card is half the page; with the assistant open at 1414 px a table
+  // squeezed the command to a letter a line and spilled the actions.
+  await page.setViewportSize({ width: 1414, height: 900 });
+  await page.goto("/alarms/9000");
+  await page.keyboard.press("Control+j");
+  await expect(page.getByRole("complementary", { name: "Assistant" })).toBeVisible();
+  await expect(commands(page)).toHaveCount(3);
+  await expect(commands(page).first().getByRole("button", { name: "Suppress this command…" })).toBeVisible();
+  const fit = (li: Element) => {
+    const box = li.getBoundingClientRect();
+    const out = [...li.querySelectorAll("button, a, .badge")].filter((e) => {
+      const r = e.getBoundingClientRect();
+      return r.left < box.left || r.right > box.right + 0.5 || r.bottom > box.bottom + 0.5;
+    }).length;
+    const text = li.querySelector(".commands__text")?.getBoundingClientRect().width ?? 0;
+    return { out, wide: text > box.width / 2 };
+  };
+  for (const item of await commands(page).all()) await expect.poll(() => item.evaluate(fit)).toEqual({ out: 0, wide: true });
+});
