@@ -10,11 +10,23 @@
 #   EXTRA_DIR  Setup's optional packages, which the kit leaves out (#558):
 #              openvibes-fetch (EL10) and openvibes-agent; one missing is
 #              said, and Setup then needs the internet for it
+# OPENVIBES_ISO_MODEL=FILE builds "OpenVIBES appliance with assistant" (#559,
+# decision #553): the pinned model file (packaging/llm/model.pin), checked
+# against its SHA-256 here, goes on the ISO and the kickstart stages it for
+# Setup, which installs it with no download. Without it, the plain ISO.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 [[ $# == 2 || $# == 3 ]] || { echo "usage: $0 KIT_TAR OUT_ISO [EXTRA_DIR]" >&2; exit 2; }
 kit_tar=$(realpath "$1") out=$(realpath -m "$2") extra_dir=${3:+$(realpath "$3")}
 [[ $(. /etc/os-release && echo "$ID:${VERSION_ID%%.*}") == almalinux:10 ]] || { echo "this is not an almalinux:10 container" >&2; exit 1; }
+
+model=${OPENVIBES_ISO_MODEL:+$(realpath "$OPENVIBES_ISO_MODEL")}
+if [[ -n $model ]]; then
+    # shellcheck source=../packaging/llm/model.pin
+    . "$ROOT/packaging/llm/model.pin"
+    [[ ${model##*/} == "$LLM_MODEL_FILE" ]] || { echo "OPENVIBES_ISO_MODEL must be the pinned $LLM_MODEL_FILE, not ${model##*/}" >&2; exit 1; }
+    [[ $(sha256sum "$model" | cut -d ' ' -f1) == "$LLM_MODEL_SHA256" ]] || { echo "$model does not match the pinned SHA-256 $LLM_MODEL_SHA256" >&2; exit 1; }
+fi
 
 dnf -y install xorriso mtools isomd5sum gnupg2 curl tar createrepo_c >/dev/null
 work=$(mktemp -d)
@@ -53,6 +65,10 @@ if [[ -n ${OPENVIBES_ISO_TEST:-} ]]; then
     sed -e '/^reboot /d' -e '/^openvibes-llm-model$/d' "$ROOT/packaging/appliance/openvibes-appliance.ks" > "$ks"
     cat "$ROOT/packaging/appliance/test-install.ks" >> "$ks"
 fi
+# The model (OPENVIBES_ISO_MODEL) as /openvibes-model/FILE; the plain ISO has
+# no such folder, so the kickstart stages nothing.
+model_map=()
+[[ -z $model ]] || model_map=(-map "$model" "openvibes-model/$LLM_MODEL_FILE")
 mkdir "$work/boot"
 xorriso -osirrox on -indev "$work/$iso" -extract /EFI/BOOT/grub.cfg "$work/boot/efi-grub.cfg" \
     -extract /boot/grub2/grub.cfg "$work/boot/grub.cfg" -extract_boot_images "$work/boot/images" >/dev/null 2>&1
@@ -90,6 +106,7 @@ xorriso -return_with FAILURE 32 -indev "$work/$iso" -outdev "$out" \
     -update "$work/boot/grub.cfg" /boot/grub2/grub.cfg \
     -map "$work/repo" openvibes-repo \
     -map "$work/keys" openvibes-keys \
+    "${model_map[@]}" \
     -map "$ks" openvibes-appliance.ks \
     -map "$ROOT/packaging/appliance/openvibes-installer.py" openvibes-installer.py \
     -commit
@@ -104,5 +121,8 @@ done
 xorriso -indev "$out" -find /openvibes-repo/repodata -name repomd.xml 2>&1 | grep -q repomd.xml || { echo "the ISO has no installer repository" >&2; exit 1; }
 xorriso -indev "$out" -find /openvibes-appliance.ks 2>&1 | grep -q openvibes-appliance.ks || { echo "the ISO has no kickstart" >&2; exit 1; }
 xorriso -indev "$out" -find /openvibes-keys -name 'RPM-GPG-KEY-openvibes-appliance-pgdg' 2>&1 | grep -q pgdg || { echo "the ISO has no package keys" >&2; exit 1; }
+if [[ -n $model ]]; then
+    xorriso -indev "$out" -find /openvibes-model -name "$LLM_MODEL_FILE" 2>&1 | grep -q "$LLM_MODEL_FILE" || { echo "the ISO has no model" >&2; exit 1; }
+fi
 implantisomd5 "$out" >/dev/null
 ls -l "$out"
