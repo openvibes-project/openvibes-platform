@@ -14,6 +14,7 @@ The HTTP plumbing every area shares: how the routers are put together, the route
 | `frontend_contract.rs` | The browser routes and public files generated from `web/frontend-contract.json`. |
 | `problem.rs` | Problem-details error answers and request IDs. |
 | `error.rs` | `ConsoleError`, the server's startup and run errors. |
+| `failure.rs` | `Failure` and `Handled`: a handler's database error, logged with its file and line and answered as 503 `store_unavailable`, or a ready answer passed through; handlers use `?` (#573). |
 | `openapi.rs` | The OpenAPI document generated from the handlers and types. |
 | `openapi_schemas.rs` | The document's schemas that no path names, merged into it by `openapi.rs`. |
 | `headers.rs` | The no-store cache header and `If-Match` version parsing, for several areas. |

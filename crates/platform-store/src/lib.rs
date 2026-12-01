@@ -185,7 +185,7 @@ use deadpool_postgres::Manager;
 use tokio_postgres::NoTls;
 
 /// Pooled connection and pool types, so callers need no pool dependency.
-pub use deadpool_postgres::{Client, Pool};
+pub use deadpool_postgres::{Client, Pool, PoolError};
 pub use maintenance::{
     drop_partitions_before, ensure_partitions, partition_days, partition_days_of,
     prune_alarm_hourly,

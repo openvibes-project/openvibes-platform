@@ -794,6 +794,13 @@ of local configuration, TLS files, the local account, and its active session.
   rules to its selected persona. API handlers remain the authorization boundary.
 - The full Content Security Policy is enforced on every public response,
   including `frame-ancestors 'none'`; `X-Frame-Options: DENY` is also set.
+- A database error after sign-in is the database's problem, not sign-in's
+  (#573): handlers that return `http::failure::Handled` pass it up with `?`,
+  and it is logged once (`database request failed`, with the error and the
+  handler's file and line) and answered as 503 `store_unavailable`, "The
+  database is not available right now". Sign-in, sessions and the access
+  guards keep 503 `authentication_unavailable`. The Vulnerabilities routes
+  use it; the other areas move over area by area.
 - A wrong method on an API route is a 405 Problem Details response with
   `Cache-Control: no-store`, like every API error.
 - The public and development routers cap extractor request bodies at 1 MiB,

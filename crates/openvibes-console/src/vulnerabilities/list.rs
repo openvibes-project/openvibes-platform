@@ -3,7 +3,7 @@
 use axum::{
     extract::{Json, Query, State, rejection::QueryRejection},
     http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
+    response::IntoResponse,
 };
 use chrono::{SecondsFormat, Utc};
 use serde::Deserialize;
@@ -11,9 +11,10 @@ use serde::Deserialize;
 use super::cpe::{CPE_MAX_CONFIDENCE, CPE_PAGE, cpe_findings, cpe_view};
 use crate::http::validate::invalid_finding_query;
 use crate::{
-    access::guard::{authenticated_agent_scope, unavailable_auth},
+    access::guard::authenticated_agent_scope,
     http::{
         AuthHttpState,
+        failure::Handled,
         problem::{ProblemDetails, problem_response},
     },
 };
@@ -36,17 +37,11 @@ pub(crate) async fn authenticated_vulnerabilities(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     query: Result<Query<VulnerabilityListParams>, QueryRejection>,
-) -> Response {
+) -> Handled {
     let scope =
-        match authenticated_agent_scope(&state, &headers, crate::Permission::VulnerabilitiesRead)
-            .await
-        {
-            Ok(scope) => scope,
-            Err(response) => return response,
-        };
-    let Query(params) = match query {
-        Ok(value) => value,
-        Err(_) => return invalid_finding_query(),
+        authenticated_agent_scope(&state, &headers, crate::Permission::VulnerabilitiesRead).await?;
+    let Ok(Query(params)) = query else {
+        return Ok(invalid_finding_query());
     };
     for value in [
         &params.host,
@@ -58,7 +53,7 @@ pub(crate) async fn authenticated_vulnerabilities(
     .flatten()
     {
         if value.is_empty() || value.len() > 256 || value.chars().any(char::is_control) {
-            return invalid_finding_query();
+            return Ok(invalid_finding_query());
         }
     }
     if params
@@ -66,18 +61,11 @@ pub(crate) async fn authenticated_vulnerabilities(
         .as_deref()
         .is_some_and(|s| !matches!(s, "critical" | "important" | "moderate" | "low" | "unrated"))
     {
-        return invalid_finding_query();
+        return Ok(invalid_finding_query());
     }
-    let client = match state.pool.get().await {
-        Ok(client) => client,
-        Err(_) => return unavailable_auth(),
-    };
+    let client = state.pool.get().await?;
     if let Some(host) = params.host.as_deref() {
-        let matches = match platform_store::vulns::hosts_named_in_scope(&client, host, &scope).await
-        {
-            Ok(ids) => ids,
-            Err(_) => return unavailable_auth(),
-        };
+        let matches = platform_store::vulns::hosts_named_in_scope(&client, host, &scope).await?;
         if matches.len() > 1 {
             let mut problem = ProblemDetails::new(
                 StatusCode::BAD_REQUEST,
@@ -89,10 +77,10 @@ pub(crate) async fn authenticated_vulnerabilities(
                 code: "ambiguous_host".into(),
                 message: matches.join(", "),
             }]);
-            return problem_response(problem);
+            return Ok(problem_response(problem));
         }
     }
-    let rows = match platform_store::vulns::list_in_scope(
+    let mut rows = platform_store::vulns::list_in_scope(
         &client,
         &platform_store::vulns::ListFilter {
             host: params.host.as_deref(),
@@ -106,12 +94,7 @@ pub(crate) async fn authenticated_vulnerabilities(
         },
         &scope,
     )
-    .await
-    {
-        Ok(rows) => rows,
-        Err(_) => return unavailable_auth(),
-    };
-    let mut rows = rows;
+    .await?;
     let mut more_available = rows.len() > 100;
     rows.truncate(100);
     let mut items: Vec<crate::VulnerabilityView> =
@@ -129,22 +112,17 @@ pub(crate) async fn authenticated_vulnerabilities(
             .as_deref()
             .is_none_or(|a| a.starts_with("CPE:"));
     if wants_cpe {
-        let found = match cpe_findings(&client, &scope, &params).await {
-            Ok(found) => found,
-            Err(_) => return unavailable_auth(),
-        };
+        let found = cpe_findings(&client, &scope, &params).await?;
         more_available |= found.len() > CPE_PAGE;
         items.extend(found.into_iter().take(CPE_PAGE).map(cpe_view));
     }
-    if attach_triage(&client, &mut items).await.is_err() {
-        return unavailable_auth();
-    }
-    Json(crate::VulnerabilityPage {
+    attach_triage(&client, &mut items).await?;
+    Ok(Json(crate::VulnerabilityPage {
         items,
         more_available,
         generated_at: Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true),
     })
-    .into_response()
+    .into_response())
 }
 
 /// Each row's triage (triage v2), in one lookup; untriaged rows stay open.

@@ -5,6 +5,7 @@
 #[cfg(feature = "embedded-ui")]
 mod assets;
 pub(crate) mod error;
+pub(crate) mod failure;
 mod frontend;
 #[cfg(feature = "embedded-ui")]
 mod frontend_contract;

@@ -3,35 +3,24 @@
 use axum::{
     extract::{Json, State},
     http::HeaderMap,
-    response::{IntoResponse, Response},
+    response::IntoResponse,
 };
 use chrono::SecondsFormat;
 
 use crate::{
-    access::guard::{authenticated_agent_scope, unavailable_auth},
-    http::AuthHttpState,
+    access::guard::authenticated_agent_scope,
+    http::{AuthHttpState, failure::Handled},
 };
 
 #[utoipa::path(get, path="/api/v1/vulnerabilities/summary", tag="vulnerabilities", responses((status=200, description="Scoped vulnerability summary", body=crate::VulnerabilitySummary)))]
 pub(crate) async fn authenticated_vulnerability_summary(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
-) -> Response {
+) -> Handled {
     let scope =
-        match authenticated_agent_scope(&state, &headers, crate::Permission::VulnerabilitiesRead)
-            .await
-        {
-            Ok(scope) => scope,
-            Err(response) => return response,
-        };
-    let client = match state.pool.get().await {
-        Ok(client) => client,
-        Err(_) => return unavailable_auth(),
-    };
-    let summary = match platform_store::vulns::summary_in_scope(&client, &scope).await {
-        Ok(summary) => summary,
-        Err(_) => return unavailable_auth(),
-    };
+        authenticated_agent_scope(&state, &headers, crate::Permission::VulnerabilitiesRead).await?;
+    let client = state.pool.get().await?;
+    let summary = platform_store::vulns::summary_in_scope(&client, &scope).await?;
     let by_severity = summary
         .by_severity
         .into_iter()
@@ -58,7 +47,7 @@ pub(crate) async fn authenticated_vulnerability_summary(
             },
         )
         .collect();
-    Json(crate::VulnerabilitySummary {
+    Ok(Json(crate::VulnerabilitySummary {
         by_severity,
         hosts: summary.hosts.max(0) as u64,
         top_hosts,
@@ -69,5 +58,5 @@ pub(crate) async fn authenticated_vulnerability_summary(
             .feed_last_imported_at
             .map(|at| at.to_rfc3339_opts(SecondsFormat::Secs, true)),
     })
-    .into_response()
+    .into_response())
 }

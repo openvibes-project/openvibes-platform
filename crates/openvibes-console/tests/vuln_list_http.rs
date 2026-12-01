@@ -367,3 +367,26 @@ async fn the_vulnerabilities_page_keeps_saved_views_and_hidden_columns() {
     }
     fx.db.drop().await;
 }
+
+#[tokio::test]
+async fn a_failing_read_is_the_databases_problem_not_sign_in() {
+    // #573: after sign-in, a read that fails (here its table is gone, as
+    // with #572's missing grants) says so, not "Authentication is
+    // temporarily unavailable".
+    let Some(fx) = Fx::new().await else { return };
+    seed(&fx).await;
+    let client = fx.db.pool.get().await.unwrap();
+    client
+        .batch_execute("ALTER TABLE vulnerabilities RENAME TO vulnerabilities_gone")
+        .await
+        .unwrap();
+    for url in [URL, "/api/v1/vulnerabilities"] {
+        let (status, body) = fx.call(&fx.admin, "GET", url, None).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{url}");
+        assert_eq!(body["code"], "store_unavailable", "{url}");
+    }
+    // Sign-in itself still works: the session answers.
+    let (status, _) = fx.call(&fx.admin, "GET", "/api/v1/session", None).await;
+    assert_eq!(status, StatusCode::OK);
+    fx.db.drop().await;
+}
