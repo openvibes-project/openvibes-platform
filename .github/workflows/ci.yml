@@ -122,14 +122,13 @@ jobs:
 
       - name: Install console brand renderer
         # A stalled Ubuntu mirror once held this step until the job's 30
-        # minutes ran out (#105, #106): fail fast and retry instead.
+        # minutes ran out (#105, #106): fail fast and retry instead. The
+        # packages come from the Actions cache (#687).
         timeout-minutes: 5
-        run: |
-          apt=(sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
-          "${apt[@]}" update
-          "${apt[@]}" install --no-install-recommends imagemagick librsvg2-bin
+        uses: ./.github/actions/apt-packages
+        with:
           # Single sign-on checks signatures with xmlsec1 (samael).
-          "${apt[@]}" install --no-install-recommends libxmlsec1-dev libxmlsec1-openssl libxml2-dev libclang-dev clang pkg-config libpam0g-dev
+          packages: imagemagick librsvg2-bin libxmlsec1-dev libxmlsec1-openssl libxml2-dev libclang-dev clang pkg-config libpam0g-dev
 
       # --all-features embeds the frontend, so clippy, docs and tests need it.
       - name: Build and validate console frontend
@@ -222,12 +221,10 @@ jobs:
 
       - name: Install console brand renderer
         timeout-minutes: 5
-        run: |
-          apt=(sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
-          "${apt[@]}" update
-          "${apt[@]}" install --no-install-recommends imagemagick librsvg2-bin
+        uses: ./.github/actions/apt-packages
+        with:
           # Single sign-on checks signatures with xmlsec1 (samael).
-          "${apt[@]}" install --no-install-recommends libxmlsec1-dev libxmlsec1-openssl libxml2-dev libclang-dev clang pkg-config libpam0g-dev
+          packages: imagemagick librsvg2-bin libxmlsec1-dev libxmlsec1-openssl libxml2-dev libclang-dev clang pkg-config libpam0g-dev
 
       - name: Build and validate console frontend
         run: bash scripts/build-console.sh

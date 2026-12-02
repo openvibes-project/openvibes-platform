@@ -955,7 +955,10 @@ stops the deploy. The main CI workflow runs the live tests.
 Both workflows install the browsers through the local action
 `.github/actions/console-browsers`, which keeps the Ubuntu packages the
 browsers need in the Actions cache: the runner's mirror has been slow enough
-(44 KB/s for 117 MB) to run the console job into its timeout.
+(44 KB/s for 117 MB) to run the console job into its timeout. Every run tries
+the full browser set's packages first, and `main` saves fresh ones once a
+week. The console brand renderer's packages (ImageMagick, librsvg, xmlsec1)
+are cached the same way by `.github/actions/apt-packages` (#687).
 
 ## Host export (#119)
 
