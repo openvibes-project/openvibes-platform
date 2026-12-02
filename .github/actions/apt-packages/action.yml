@@ -1,0 +1,64 @@
+name: Install Ubuntu packages
+description: >-
+  Installs Ubuntu packages with apt, keeping the .deb files in the Actions
+  cache. The runner's mirror can crawl: on 2026-12-01 it served packages at
+  85-240 kB/s and ran this install into its 5-minute limit twice (#687).
+  The package index still comes from the mirror; it stayed fast.
+inputs:
+  packages:
+    description: Package names, separated by spaces
+    required: true
+runs:
+  using: composite
+  steps:
+    # The week in the key lets main save fresh packages once a week, so the
+    # cache follows Ubuntu's updates instead of fetching them on every run.
+    - name: Name the package cache
+      id: key
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        prefix="apt-debs-$ImageOS-$(sha256sum <<< "$PACKAGES" | cut -c1-16)-"
+        echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+        echo "key=$prefix$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+
+    - name: Restore the packages
+      id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/apt-debs
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: ${{ steps.key.outputs.prefix }}
+
+    - name: Install the packages
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        shopt -s nullglob
+        debs=~/.cache/apt-debs
+        mkdir -p "$debs"
+        cached=("$debs"/*.deb)
+        echo "${#cached[@]} packages restored from the cache"
+        if (( ${#cached[@]} )); then sudo cp -n "${cached[@]}" /var/cache/apt/archives/; fi
+        apt=(sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
+        "${apt[@]}" update
+        # shellcheck disable=SC2086 # one word per package
+        "${apt[@]}" install --no-install-recommends $PACKAGES
+        # Drop versions the mirror no longer has, so the cache does not grow.
+        sudo apt-get autoclean
+        rm -f "$debs"/*.deb
+        installed=(/var/cache/apt/archives/*.deb)
+        if (( ${#installed[@]} )); then cp "${installed[@]}" "$debs"/; fi
+
+    # Pull requests read the cache that runs on main fill, and save only when
+    # nothing matched, so each one does not keep its own copy.
+    - name: Save the packages
+      if: >-
+        steps.restore.outputs.cache-hit != 'true' &&
+        (github.event_name != 'pull_request' || steps.restore.outputs.cache-matched-key == '')
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/apt-debs
+        key: ${{ steps.key.outputs.key }}

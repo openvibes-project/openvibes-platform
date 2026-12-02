@@ -24,17 +24,22 @@ runs:
         version=$(node -p "require('./$WEB/node_modules/playwright-core/package.json').version")
         prefix="browser-debs-$ImageOS-playwright-$version-"
         echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
-        echo "key=$prefix${BROWSERS// /-}" >> "$GITHUB_OUTPUT"
+        echo "key=$prefix${BROWSERS// /-}-$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
 
-    # Any browser set from the same Playwright version will do: apt fetches
-    # only the packages it lacks.
+    # The full browser set holds every package the smaller sets need, so it
+    # is tried first: falling back to a smaller set fetched WebKit's packages
+    # from a crawling mirror on 2026-12-01 (#687). Any set from the same
+    # Playwright version will still do; apt fetches only what it lacks. The
+    # week in the key lets main save fresh packages once a week.
     - name: Restore the packages
       id: restore
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/browser-debs
         key: ${{ steps.key.outputs.key }}
-        restore-keys: ${{ steps.key.outputs.prefix }}
+        restore-keys: |
+          ${{ steps.key.outputs.prefix }}chromium-firefox-webkit-
+          ${{ steps.key.outputs.prefix }}
 
     - name: Install the browsers and their packages
       shell: bash
@@ -50,8 +55,11 @@ runs:
         if (( ${#cached[@]} )); then sudo cp -n "${cached[@]}" /var/cache/apt/archives/; fi
         # shellcheck disable=SC2086 # one word per browser
         "$WEB/node_modules/.bin/playwright" install --with-deps $BROWSERS
+        # Drop versions the mirror no longer has, so the cache does not grow.
+        sudo apt-get autoclean
+        rm -f "$debs"/*.deb
         installed=(/var/cache/apt/archives/*.deb)
-        if (( ${#installed[@]} )); then cp -n "${installed[@]}" "$debs"/; fi
+        if (( ${#installed[@]} )); then cp "${installed[@]}" "$debs"/; fi
 
     # Pull requests read the cache that runs on main fill. A pull request
     # saves only when nothing matched, so each one does not keep its own
