@@ -382,6 +382,9 @@ pub enum Privileged<'a> {
     TimeSet(&'a [String]),
     /// `ssh-set --keys yes|no --passwords yes|no`: how people may sign in over SSH.
     SshSet(&'a [String]),
+    /// `updates-set --releases yes|no --os security|everything|none
+    /// --window HH:MM-HH:MM --restart yes|no`: the appliance's automatic updates.
+    UpdatesSet(&'a [String]),
     /// `login-password`: the new password of the account that ran sudo, on
     /// stdin (never argv); journalled as `login-password`.
     LoginPassword(&'a Secret),
@@ -470,6 +473,11 @@ impl Privileged<'_> {
             Privileged::LoginPassword(_) => vec!["login-password".into()],
             Privileged::SshSet(args) => {
                 let mut all = vec!["ssh-set".to_owned()];
+                all.extend(args.iter().cloned());
+                all
+            }
+            Privileged::UpdatesSet(args) => {
+                let mut all = vec!["updates-set".to_owned()];
                 all.extend(args.iter().cloned());
                 all
             }

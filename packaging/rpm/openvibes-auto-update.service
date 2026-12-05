@@ -1,0 +1,18 @@
+[Unit]
+Description=OpenVIBES appliance automatic updates
+Documentation=https://github.com/openvibes-project/openvibes-platform
+ConditionPathExists=/etc/openvibes/appliance
+After=network-online.target
+
+[Service]
+# Root: it upgrades packages, backs up the database and runs Update. No
+# PrivateTmp or ProtectSystem: Update's backup stages in /var/tmp and dnf
+# writes everywhere. Outside the window it does nothing (or only asks GitHub
+# for the newest release, every 6 hours).
+Type=oneshot
+User=root
+ExecStart=/usr/bin/openvibes-admin helper auto-update
+TimeoutStartSec=4h
+UMask=0077
+NoNewPrivileges=yes
+ProtectHome=yes

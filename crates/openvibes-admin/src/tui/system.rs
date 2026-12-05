@@ -30,6 +30,7 @@ enum Entry {
     Network,
     Time,
     Ssh,
+    Updates,
     LoginPassword,
     OsAccess,
     Restart,
@@ -50,6 +51,12 @@ fn entries<H: Host>(app: &App<H>) -> Vec<(Entry, &'static str, String)> {
         all.push((Entry::Ssh, "SSH", line.clone()));
     }
     if app.host.is_appliance() {
+        // Read when the page opens (#675).
+        all.push((
+            Entry::Updates,
+            "Updates",
+            app.maint.updates.saved.menu_line(),
+        ));
         all.push((Entry::LoginPassword, "Login password", String::new()));
         all.push((
             Entry::OsAccess,
@@ -131,6 +138,7 @@ impl<H: Host> App<H> {
             .host
             .ssh_info()
             .map(|info| platform_host::ssh::menu_line(&info));
+        self.maint.updates.saved = platform_host::updates::Updates::load(&self.root);
         self.nav.go(Screen::System);
     }
 
@@ -163,6 +171,11 @@ impl<H: Host> App<H> {
         if *entry == Entry::Ssh {
             self.nav.go(Screen::Ssh);
             self.open_ssh();
+            return;
+        }
+        if *entry == Entry::Updates {
+            self.nav.go(Screen::Updates);
+            self.open_updates();
             return;
         }
         if *entry == Entry::OsAccess {

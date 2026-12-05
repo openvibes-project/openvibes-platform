@@ -164,6 +164,14 @@ pub enum HelperCommand {
         #[command(flatten)]
         args: crate::setup::ssh::SetArgs,
     },
+    /// Saves the appliance's automatic updates (Appliance settings › Updates).
+    UpdatesSet {
+        #[command(flatten)]
+        args: crate::setup::auto_update::SetArgs,
+    },
+    /// Installs updates inside the window, once a day (run every hour by
+    /// openvibes-auto-update.timer on the appliance); journal lines, exit 0.
+    AutoUpdate,
     /// Does nothing and prints `done<TAB>opened`: sudo checks the password
     /// and the call is journalled before Maintenance › Shell opens a shell.
     ShellOpen,
@@ -211,6 +219,8 @@ enum Verb {
     HostnameSet(String),
     TimeSet(crate::setup::time::SetArgs),
     SshSet(crate::setup::ssh::SetArgs),
+    UpdatesSet(crate::setup::auto_update::SetArgs),
+    AutoUpdate,
     LoginPassword,
     Ca(crate::helper_ca::CaVerb),
 }
@@ -313,6 +323,11 @@ fn verb(command: &HelperCommand) -> Result<Verb, String> {
         HelperCommand::HostnameSet { name } => Verb::HostnameSet(name.clone()),
         HelperCommand::TimeSet { args } => Verb::TimeSet(args.clone()),
         HelperCommand::SshSet { args } => Verb::SshSet(args.clone()),
+        HelperCommand::UpdatesSet { args } => {
+            args.updates()?;
+            Verb::UpdatesSet(args.clone())
+        }
+        HelperCommand::AutoUpdate => Verb::AutoUpdate,
         HelperCommand::LoginPassword => Verb::LoginPassword,
         HelperCommand::Ca(command) => Verb::Ca(crate::helper_ca::verb(command)?),
         HelperCommand::UnitEnable { unit } => Verb::UnitFile(
@@ -449,6 +464,10 @@ pub fn run(command: &HelperCommand) -> ExitCode {
                 crate::setup::login::run_password(&SystemRunner, user.as_deref(), &password)
             }),
         ),
+        Verb::UpdatesSet(args) => {
+            os_result(crate::setup::auto_update::run_set(Path::new("/"), &args))
+        }
+        Verb::AutoUpdate => crate::setup::auto_update_now(),
         Verb::SshSet(args) => os_result(crate::setup::ssh::run_set(
             &SystemRunner,
             Path::new("/"),

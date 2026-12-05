@@ -137,6 +137,8 @@ pub struct Maint {
     pub time: super::time::TimePage,
     /// System › SSH: who may sign in, as read and as chosen.
     pub ssh: super::ssh::SshPage,
+    /// Appliance settings › Updates: as saved and as chosen.
+    pub updates: super::updates::UpdatesPage,
     /// System › Login password: the two typed fields.
     pub login: super::login_password::LoginPage,
     /// The appliance's last release check (#674).
@@ -175,6 +177,7 @@ pub enum Then {
     TimeApply,
     SshApply,
     SshLockOut,
+    UpdatesApply,
     LoginPassword,
     Replace,
     ConsoleCertSet,
@@ -506,6 +509,7 @@ impl<H: Host> App<H> {
             Then::TimeApply => self.time_apply_yes(),
             Then::SshApply => self.ssh_apply_yes(),
             Then::SshLockOut => self.ask_ssh_really(),
+            Then::UpdatesApply => self.updates_apply_yes(),
             Then::LoginPassword => self.login_password_yes(),
             Then::Parts => self.parts_yes(),
             Then::Ports => self.ports_yes(),

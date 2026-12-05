@@ -15,6 +15,7 @@ pub mod ssh;
 mod stderr;
 pub mod timesync;
 pub mod unit;
+pub mod updates;
 
 pub use service::{CONFIG_DIR, Service};
 pub use setup::{

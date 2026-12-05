@@ -240,6 +240,10 @@ install -D -m 0644 $S/packaging/rpm/openvibes-maintenance.service %{buildroot}%{
 install -D -m 0644 $S/packaging/rpm/openvibes-maintenance.timer %{buildroot}%{_unitdir}/openvibes-maintenance.timer
 install -D -m 0644 $S/packaging/rpm/openvibes-certificates.service %{buildroot}%{_unitdir}/openvibes-certificates.service
 install -D -m 0644 $S/packaging/rpm/openvibes-certificates.timer %{buildroot}%{_unitdir}/openvibes-certificates.timer
+%{_unitdir}/openvibes-auto-update.service
+%{_unitdir}/openvibes-auto-update.timer
+install -D -m 0644 $S/packaging/rpm/openvibes-auto-update.service %{buildroot}%{_unitdir}/openvibes-auto-update.service
+install -D -m 0644 $S/packaging/rpm/openvibes-auto-update.timer %{buildroot}%{_unitdir}/openvibes-auto-update.timer
 install -D -m 0644 $S/packaging/rpm/openvibes-migrate.service %{buildroot}%{_unitdir}/openvibes-migrate.service
 install -D -m 0644 $S/packaging/rpm/openvibes-rules-apply.service %{buildroot}%{_unitdir}/openvibes-rules-apply.service
 install -D -m 0644 $S/packaging/rpm/openvibes-ingest.sysusers %{buildroot}%{_sysusersdir}/openvibes-ingest.conf
@@ -361,7 +365,7 @@ if [ "$1" -eq 1 ] && [ -d /run/systemd/system ] && systemctl is-enabled --quiet 
 %rename_pre admin openvibes-maintenance.service openvibes-maintenance.timer
 %post -n openvibes-admin
 %{_libexecdir}/openvibes/rename-account-admin post admin %{_sysconfdir}/openvibes/admin.toml
-%systemd_post openvibes-maintenance.timer openvibes-certificates.timer
+%systemd_post openvibes-maintenance.timer openvibes-certificates.timer openvibes-auto-update.timer
 # The console's certificate chain is public, and the TUI reads its expiry
 # (before this version it was 0640): upgrades make it readable at once.
 [ -f %{_sysconfdir}/openvibes/tls/console-chain.pem ] && chmod 0644 %{_sysconfdir}/openvibes/tls/console-chain.pem || :
@@ -371,15 +375,21 @@ if [ "$1" -eq 1 ] && [ -d /run/systemd/system ] && systemctl is-enabled --quiet 
 if [ $1 -ge 2 ] && [ -f %{_sysconfdir}/openvibes/tls/setup-names ]; then
     systemctl enable -q --now openvibes-certificates.timer || :
 fi
+# The appliance's automatic updates (#675) run from this timer; an appliance
+# from before it gets it on this upgrade. Elsewhere the unit's condition
+# keeps it idle, and it stays disabled.
+if [ -f %{_sysconfdir}/openvibes/appliance ]; then
+    systemctl enable -q --now openvibes-auto-update.timer || :
+fi
 %posttrans -n openvibes-admin
 %restart_renamed openvibes-maintenance.service openvibes-maintenance.timer
 # Before v0.2.7 Setup's agent.toml for the local agent listed collectors
 # without services: add it to that exact line only (one log line, never fails).
 %{_bindir}/openvibes-admin helper agent-config-upgrade || :
 %preun -n openvibes-admin
-%systemd_preun openvibes-maintenance.timer openvibes-certificates.timer
+%systemd_preun openvibes-maintenance.timer openvibes-certificates.timer openvibes-auto-update.timer
 %postun -n openvibes-admin
-%systemd_postun openvibes-maintenance.timer openvibes-certificates.timer
+%systemd_postun openvibes-maintenance.timer openvibes-certificates.timer openvibes-auto-update.timer
 # Removed: an import staged but not installed goes, its key included (tmpfs,
 # never needed without this tool). From a host never installed (no
 # setup.toml) an abandoned "Your own CA" request goes too (an older

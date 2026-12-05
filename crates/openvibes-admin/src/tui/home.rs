@@ -28,7 +28,7 @@ pub fn items(appliance: bool) -> Vec<(&'static str, &'static str)> {
     if appliance {
         items.push((
             "Appliance settings",
-            "network, time, SSH, OS access, restart",
+            "network, time, SSH, updates, OS access",
         ));
     }
     items.push((if appliance { "Log out" } else { "Quit" }, ""));
@@ -126,6 +126,7 @@ fn name(screen: &Screen) -> String {
         Screen::Network => "Network".into(),
         Screen::Time => "Time".into(),
         Screen::Ssh => "SSH".into(),
+        Screen::Updates => "Updates".into(),
         Screen::LoginPassword => "Login password".into(),
         Screen::Status => "Status".into(),
         Screen::Service(unit) => format!("Service: {}", unit.label()),
@@ -144,6 +145,7 @@ fn here(from: &Screen) -> &'static str {
         Screen::Time => "Enter changes a value or applies it.",
         Screen::LoginPassword => "Enter types a field, then Enter applies.",
         Screen::Ssh => "Space selects or deselects; Enter applies.",
+        Screen::Updates => super::updates::HELP_TEXT,
         Screen::OsAccess => super::os_access::KEYS,
         Screen::Status => "Enter opens a service, or does what a problem's line says.",
         Screen::Service(_) => "Enter does the highlighted action; Full log shows every line.",

@@ -47,6 +47,7 @@ mod system_tests;
 mod tests;
 mod time;
 mod ui;
+mod updates;
 mod work;
 
 use std::{

@@ -178,6 +178,16 @@ account, the audit note after each action, `df` parsing, and that
 the RPM's polkit rule names exactly the units in `Unit::ALL`). The real rights are exercised by `scripts/systemd-e2e.sh`
 (section "Operators").
 
+## Automatic updates (appliance)
+
+`updates` (#675) holds Appliance settings › Updates: `Updates` (new releases,
+`OsChoice` security fixes only · everything · none, the `Window` in minutes
+after midnight, restart when needed), its `UPDATES_FILE`
+(`/etc/openvibes/updates.toml`, `key = value`; absent means the defaults:
+both on, security fixes only, 03:00–05:00), `Window::parse` (`HH:MM–HH:MM`
+or with a hyphen, at least an hour, may cross midnight), `Window::contains`
+and the menu line. `Privileged::UpdatesSet` is the helper's `updates-set`.
+
 ## Operating system updates
 
 `os_updates` parses what `dnf` prints: `check_update_packages` (one format for

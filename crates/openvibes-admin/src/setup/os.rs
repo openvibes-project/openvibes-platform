@@ -105,7 +105,21 @@ pub(crate) fn run_check<R: Runner>(runner: &R, root: &Path) -> Result<String, St
 /// terminal cannot stop it half way, then a new check; prints as `os-check`
 /// with the number of packages that were upgraded.
 pub(crate) fn run_update<R: Runner>(runner: &R, root: &Path) -> Result<String, String> {
-    let before = listing(runner, &["-q", "--refresh", "check-update"])?;
+    run_upgrade(runner, root, false)
+}
+
+/// As `os-update`; with `security`, only what security advisories name
+/// (the appliance's automatic updates, #675).
+pub(crate) fn run_upgrade<R: Runner>(
+    runner: &R,
+    root: &Path,
+    security: bool,
+) -> Result<String, String> {
+    let only = if security { &["--security"][..] } else { &[] };
+    let before = listing(
+        runner,
+        &[&["-q", "--refresh", "check-update"][..], only].concat(),
+    )?;
     let waiting = check_update_packages(&before);
     let kernel = waiting
         .iter()
@@ -123,7 +137,10 @@ pub(crate) fn run_update<R: Runner>(runner: &R, root: &Path) -> Result<String, S
                 "-y",
                 "--refresh",
                 "upgrade",
-            ],
+            ]
+            .into_iter()
+            .chain(only.iter().copied())
+            .collect::<Vec<_>>(),
         )
         .map_err(|error| format!("systemd-run: {error}"))?;
     let failure = (upgraded.status != 0).then(|| {
@@ -144,7 +161,7 @@ pub(crate) fn run_update<R: Runner>(runner: &R, root: &Path) -> Result<String, S
         return Err(error);
     }
     let found = found?;
-    let after = listing(runner, &["-q", "check-update"]).unwrap_or_default();
+    let after = listing(runner, &[&["-q", "check-update"][..], only].concat()).unwrap_or_default();
     let left = check_update_packages(&after);
     let done = waiting.iter().filter(|name| !left.contains(name)).count();
     Ok(line(&found, done))

@@ -97,6 +97,8 @@ pub enum Kind {
     Time,
     /// System › SSH.
     Ssh,
+    /// Appliance settings › Updates (#675).
+    Updates,
     /// System › Login password.
     LoginPassword,
 }
@@ -144,6 +146,7 @@ impl Kind {
             Kind::Net(NetAction::Revert) => "Putting the old settings back".into(),
             Kind::Time => "Setting the time".into(),
             Kind::Ssh => "Changing how people sign in".into(),
+            Kind::Updates => "Saving the updates".into(),
             Kind::LoginPassword => "Changing the login password".into(),
         }
     }
@@ -182,6 +185,7 @@ impl Kind {
             Kind::Net(NetAction::Revert) => "The old settings are back".into(),
             Kind::Time => "Time settings applied".into(),
             Kind::Ssh => "SSH sign-in changed".into(),
+            Kind::Updates => "The updates are changed".into(),
             Kind::LoginPassword => "Login password changed".into(),
         }
     }
@@ -215,6 +219,7 @@ impl Kind {
             Kind::Net(NetAction::Revert) => "The old settings could not be put back".into(),
             Kind::Time => "The time settings were not applied".into(),
             Kind::Ssh => "The SSH change was not applied".into(),
+            Kind::Updates => "The updates were not changed".into(),
             Kind::LoginPassword => "The password was not changed".into(),
         }
     }
@@ -254,7 +259,7 @@ impl Kind {
             Kind::Net(NetAction::Apply { .. }) => "Apply",
             Kind::Net(NetAction::Keep) => "Keep",
             Kind::Net(NetAction::Revert) => "Put back",
-            Kind::Time | Kind::Ssh | Kind::LoginPassword => "Apply",
+            Kind::Time | Kind::Ssh | Kind::Updates | Kind::LoginPassword => "Apply",
         }
     }
 }

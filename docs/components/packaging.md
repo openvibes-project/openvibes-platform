@@ -51,6 +51,7 @@ scripts/build-rpm.sh     # → target/rpm/RPMS/<arch>/openvibes-{ingest,distribu
 | `/usr/bin/openvibes-admin` | 0755 root | admin |
 | `/usr/lib/systemd/system/openvibes-maintenance.{service,timer}` | 0644 root | admin |
 | `/usr/lib/systemd/system/openvibes-certificates.{service,timer}` | 0644 root | admin |
+| `/usr/lib/systemd/system/openvibes-auto-update.{service,timer}` | 0644 root | admin |
 | `/usr/lib/systemd/system/openvibes-migrate.service` | 0644 root | admin |
 | `/usr/lib/systemd/system/openvibes-rules-apply.service` | 0644 root | admin |
 | `/usr/lib/sysusers.d/openvibes-admin.conf` | user `openvibes-admin` | admin |
@@ -183,6 +184,14 @@ directory itself, so no tmpfiles.d entry is needed.
 - `openvibes-maintenance.timer` → `openvibes-maintenance.service`: daily
   (randomized within one hour, catches up after downtime) runs
   `openvibes-admin maintenance` as `openvibes-admin`, with the same hardening.
+- `openvibes-auto-update.timer` → `openvibes-auto-update.service`: hourly
+  (randomized within 5 minutes) runs `openvibes-admin helper auto-update` as
+  root, only where `/etc/openvibes/appliance` exists (#675): it installs the
+  appliance's automatic updates inside the window chosen in Appliance
+  settings › Updates. No `PrivateTmp` or `ProtectSystem` (dnf, Update's
+  backup in `/var/tmp`); `TimeoutStartSec=4h`. The appliance image enables
+  it, and the admin package's `%post` enables it on an appliance (install and
+  upgrade); elsewhere it stays disabled.
 - `openvibes-certificates.timer` → `openvibes-certificates.service`: daily
   (randomized within one hour, catches up after downtime) runs
   `openvibes-admin helper certificates-renew` as root (it writes
