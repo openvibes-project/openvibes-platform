@@ -6,7 +6,7 @@ use axum::{
     Json,
     extract::State,
     http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
+    response::IntoResponse,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use platform_store::{
@@ -16,10 +16,9 @@ use platform_store::{
 use serde::Serialize;
 use utoipa::ToSchema;
 
+use crate::http::failure::Handled;
 use crate::{
-    Permission, ProblemDetails,
-    access::guard::{authenticated_permission, unavailable_auth},
-    http::AuthHttpState,
+    Permission, ProblemDetails, access::guard::authenticated_permission, http::AuthHttpState,
     http::problem::problem_response,
 };
 
@@ -148,18 +147,15 @@ pub(crate) fn summarize(
 #[utoipa::path(get, path = "/api/v1/site-rules/fleet", tag = "rules",
     responses((status = 200, description = "Which hosts run the site rule sets", body = crate::hosts::site_fleet::SiteFleet),
         (status = 403, description = "Needs site_rules.read and global access", body = crate::ProblemDetails, content_type = "application/problem+json")))]
-pub(crate) async fn site_fleet(State(state): State<AuthHttpState>, headers: HeaderMap) -> Response {
+pub(crate) async fn site_fleet(State(state): State<AuthHttpState>, headers: HeaderMap) -> Handled {
     let (scope, _) =
-        match authenticated_permission(&state, &headers, Permission::SiteRulesRead, false).await {
-            Ok(context) => context,
-            Err(response) => return response,
-        };
+        authenticated_permission(&state, &headers, Permission::SiteRulesRead, false).await?;
     if !matches!(scope, AgentScope::Global) {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::FORBIDDEN,
             "permission_denied",
             "Access is not available",
-        ));
+        )));
     }
     // Hosts and their counts keep to the caller's hosts.read reach; without
     // it the view still offers the lines to paste, over no hosts.
@@ -169,24 +165,18 @@ pub(crate) async fn site_fleet(State(state): State<AuthHttpState>, headers: Head
         Err(response) if response.status() == StatusCode::FORBIDDEN => {
             AgentScope::AssetGroups(Vec::new())
         }
-        Err(response) => return response,
+        Err(response) => return Err(response.into()),
     };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    let Ok(hosts) = platform_store::console_read::host_rule_sets(&client, &reach).await else {
-        return unavailable_auth();
-    };
+    let client = state.pool.get().await?;
+    let hosts = platform_store::console_read::host_rule_sets(&client, &reach).await?;
     let mut published = [None, None];
     let mut block = String::new();
     let mut complete = true;
     for (index, set) in [SITE, SITE_ALARMS].into_iter().enumerate() {
-        let (Ok(sets), Ok(keys)) = (
-            platform_store::rules::list(&client).await,
-            platform_store::rules::active_trust_keys(&client, set).await,
-        ) else {
-            return unavailable_auth();
-        };
+        let (sets, keys) = (
+            platform_store::rules::list(&client).await?,
+            platform_store::rules::active_trust_keys(&client, set).await?,
+        );
         published[index] = sets
             .iter()
             .find(|row| row.rule_set_id == set)
@@ -199,7 +189,7 @@ pub(crate) async fn site_fleet(State(state): State<AuthHttpState>, headers: Head
             None => complete = false,
         }
     }
-    Json(summarize(&hosts, published, complete.then_some(block))).into_response()
+    Ok(Json(summarize(&hosts, published, complete.then_some(block))).into_response())
 }
 
 #[cfg(test)]

@@ -15,9 +15,10 @@ use serde::Deserialize;
 use utoipa::IntoParams;
 
 use super::list_page_types::PortListView;
+use crate::http::failure::Handled;
 use crate::{
     Permission,
-    access::guard::{authenticated_permission, unavailable_auth},
+    access::guard::authenticated_permission,
     alarms::list::{blank_to_none, check_text, group_and_dir, invalid_query_of, number, pick},
     http::{AuthHttpState, problem::ProblemDetails},
 };
@@ -66,14 +67,11 @@ pub(crate) async fn list_port_page(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     query: Result<Query<PortListParams>, QueryRejection>,
-) -> Response {
+) -> Handled {
     let (scope, _) =
-        match authenticated_permission(&state, &headers, Permission::HostsRead, false).await {
-            Ok(caller) => caller,
-            Err(response) => return response,
-        };
+        authenticated_permission(&state, &headers, Permission::HostsRead, false).await?;
     let Ok(Query(mut p)) = query else {
-        return invalid_query("query");
+        return Ok(invalid_query("query"));
     };
     blank_to_none(&mut [
         &mut p.q,
@@ -108,7 +106,7 @@ pub(crate) async fn list_port_page(
     })();
     let (group, descending, exposure, protocol, changes, sort, offset, limit) = match parsed {
         Ok(v) => v,
-        Err(field) => return invalid_query(field),
+        Err(field) => return Ok(invalid_query(field)),
     };
     let port_query = PortQuery {
         q: p.q.as_deref(),
@@ -123,12 +121,8 @@ pub(crate) async fn list_port_page(
         offset,
         limit,
     };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let client = state.pool.get().await?;
     let now = Utc::now();
-    match port_list(&client, &port_query, &scope, now).await {
-        Ok(page) => axum::Json(PortListView::new(page, now)).into_response(),
-        Err(_) => unavailable_auth(),
-    }
+    let page = port_list(&client, &port_query, &scope, now).await?;
+    Ok(axum::Json(PortListView::new(page, now)).into_response())
 }

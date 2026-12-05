@@ -18,10 +18,9 @@ use platform_store::console_inventory::{
 use serde::{Deserialize, Serialize};
 use utoipa::IntoParams;
 
+use crate::http::failure::Handled;
 use crate::{
-    Permission, ProblemDetails,
-    access::guard::{authenticated_permission, unavailable_auth},
-    http::AuthHttpState,
+    Permission, ProblemDetails, access::guard::authenticated_permission, http::AuthHttpState,
     http::problem::problem_response,
 };
 
@@ -195,14 +194,11 @@ pub(crate) async fn list_host_packages(
     headers: HeaderMap,
     Path(agent_id): Path<String>,
     params: Result<Query<HostPackageParams>, QueryRejection>,
-) -> Response {
+) -> Handled {
     let (scope, _) =
-        match authenticated_permission(&state, &headers, Permission::HostsRead, false).await {
-            Ok(context) => context,
-            Err(response) => return response,
-        };
+        authenticated_permission(&state, &headers, Permission::HostsRead, false).await?;
     let Ok(Query(params)) = params else {
-        return bad("invalid_query", "Package query is invalid");
+        return Ok(bad("invalid_query", "Package query is invalid"));
     };
     let (q, limit, after) = match (
         query(params.q),
@@ -211,31 +207,28 @@ pub(crate) async fn list_host_packages(
     ) {
         (Ok(q), Ok(limit), Ok(after)) => (q, limit, after),
         (Err((code, title)), _, _) | (_, Err((code, title)), _) | (_, _, Err((code, title))) => {
-            return bad(code, title);
+            return Ok(bad(code, title));
         }
     };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let client = state.pool.get().await?;
     let after = after.as_ref().map(|(name, id)| (name.as_str(), *id));
-    match store::host_packages(&client, &scope, &agent_id, q.as_deref(), after, limit + 1).await {
-        Ok(Some(mut rows)) => {
+    match store::host_packages(&client, &scope, &agent_id, q.as_deref(), after, limit + 1).await? {
+        Some(mut rows) => {
             let more = rows.len() > usize::try_from(limit).unwrap_or(usize::MAX);
             rows.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
             let next_cursor = more
                 .then(|| rows.last().map(|(id, p)| encode(&(&p.name, id))))
                 .flatten();
-            Json(HostPackagePage {
+            Ok(Json(HostPackagePage {
                 items: rows.into_iter().map(|(_, p)| package_view(p)).collect(),
                 next_cursor,
             })
-            .into_response()
+            .into_response())
         }
-        Ok(None) => problem_response(ProblemDetails::not_found(
+        None => Ok(problem_response(ProblemDetails::not_found(
             "agent_not_found",
             "Agent not found",
-        )),
-        Err(_) => unavailable_auth(),
+        ))),
     }
 }
 
@@ -248,14 +241,11 @@ pub(crate) async fn list_software(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     params: Result<Query<SoftwareParams>, QueryRejection>,
-) -> Response {
+) -> Handled {
     let (scope, _) =
-        match authenticated_permission(&state, &headers, Permission::HostsRead, false).await {
-            Ok(context) => context,
-            Err(response) => return response,
-        };
+        authenticated_permission(&state, &headers, Permission::HostsRead, false).await?;
     let Ok(Query(params)) = params else {
-        return bad("invalid_query", "Software query is invalid");
+        return Ok(bad("invalid_query", "Software query is invalid"));
     };
     let (q, limit, after) = match (
         query(params.q),
@@ -264,7 +254,7 @@ pub(crate) async fn list_software(
     ) {
         (Ok(q), Ok(limit), Ok(after)) => (q, limit, after),
         (Err((code, title)), _, _) | (_, Err((code, title)), _) | (_, _, Err((code, title))) => {
-            return bad(code, title);
+            return Ok(bad(code, title));
         }
     };
     let filters = SoftwareFilters {
@@ -272,27 +262,21 @@ pub(crate) async fn list_software(
         fixable: params.fixable.unwrap_or(false),
         multiple_versions: params.multiple_versions.unwrap_or(false),
     };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let client = state.pool.get().await?;
     let after = after
         .as_ref()
         .map(|(name, manager)| (name.as_str(), manager.as_str()));
-    match store::software(&client, &scope, &filters, after, limit + 1).await {
-        Ok(mut rows) => {
-            let more = rows.len() > usize::try_from(limit).unwrap_or(usize::MAX);
-            rows.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
-            let next_cursor = more
-                .then(|| rows.last().map(|s| encode(&(&s.name, &s.manager))))
-                .flatten();
-            Json(SoftwarePage {
-                items: rows.into_iter().map(software_view).collect(),
-                next_cursor,
-            })
-            .into_response()
-        }
-        Err(_) => unavailable_auth(),
-    }
+    let mut rows = store::software(&client, &scope, &filters, after, limit + 1).await?;
+    let more = rows.len() > usize::try_from(limit).unwrap_or(usize::MAX);
+    rows.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+    let next_cursor = more
+        .then(|| rows.last().map(|s| encode(&(&s.name, &s.manager))))
+        .flatten();
+    Ok(Json(SoftwarePage {
+        items: rows.into_iter().map(software_view).collect(),
+        next_cursor,
+    })
+    .into_response())
 }
 
 #[utoipa::path(get, path = "/api/v1/software/{manager}/{name}", tag = "software",
@@ -307,21 +291,18 @@ pub(crate) async fn get_software(
     headers: HeaderMap,
     Path((manager, name)): Path<(String, String)>,
     params: Result<Query<SoftwareDetailParams>, QueryRejection>,
-) -> Response {
+) -> Handled {
     let (scope, _) =
-        match authenticated_permission(&state, &headers, Permission::HostsRead, false).await {
-            Ok(context) => context,
-            Err(response) => return response,
-        };
+        authenticated_permission(&state, &headers, Permission::HostsRead, false).await?;
     let Ok(Query(params)) = params else {
-        return bad("invalid_query", "Software query is invalid");
+        return Ok(bad("invalid_query", "Software query is invalid"));
     };
     let (limit, after) = match (
         limit(params.limit),
         decode::<(String, String, i64)>(params.cursor.as_deref()),
     ) {
         (Ok(limit), Ok(after)) => (limit, after),
-        (Err((code, title)), _) | (_, Err((code, title))) => return bad(code, title),
+        (Err((code, title)), _) | (_, Err((code, title))) => return Ok(bad(code, title)),
     };
     let not_found = || {
         problem_response(ProblemDetails::not_found(
@@ -329,42 +310,32 @@ pub(crate) async fn get_software(
             "Software not found",
         ))
     };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
+    let client = state.pool.get().await?;
+    let versions = match store::software_versions(&client, &scope, &manager, &name).await? {
+        versions if versions.is_empty() => return Ok(not_found()),
+        versions => versions,
     };
-    let versions = match store::software_versions(&client, &scope, &manager, &name).await {
-        Ok(versions) if versions.is_empty() => return not_found(),
-        Ok(versions) => versions,
-        Err(_) => return unavailable_auth(),
-    };
-    let advisories = match store::software_advisories(&client, &scope, &manager, &name, 200).await {
-        Ok(advisories) => advisories,
-        Err(_) => return unavailable_auth(),
-    };
+    let advisories = store::software_advisories(&client, &scope, &manager, &name, 200).await?;
     let after = after
         .as_ref()
         .map(|(host, agent, id)| (host.as_str(), agent.as_str(), *id));
-    match store::software_hosts(&client, &scope, &manager, &name, after, limit + 1).await {
-        Ok(mut rows) => {
-            let more = rows.len() > usize::try_from(limit).unwrap_or(usize::MAX);
-            rows.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
-            let next_cursor = more
-                .then(|| {
-                    rows.last().map(|(id, h)| {
-                        encode(&(h.hostname.as_deref().unwrap_or(""), &h.agent_id, id))
-                    })
-                })
-                .flatten();
-            Json(SoftwareDetail {
-                manager,
-                name,
-                versions: versions.into_iter().map(version_view).collect(),
-                advisories: advisories.into_iter().map(advisory_view).collect(),
-                hosts: rows.into_iter().map(|(_, h)| host_view(h)).collect(),
-                next_cursor,
-            })
-            .into_response()
-        }
-        Err(_) => unavailable_auth(),
-    }
+    let mut rows =
+        store::software_hosts(&client, &scope, &manager, &name, after, limit + 1).await?;
+    let more = rows.len() > usize::try_from(limit).unwrap_or(usize::MAX);
+    rows.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+    let next_cursor = more
+        .then(|| {
+            rows.last()
+                .map(|(id, h)| encode(&(h.hostname.as_deref().unwrap_or(""), &h.agent_id, id)))
+        })
+        .flatten();
+    Ok(Json(SoftwareDetail {
+        manager,
+        name,
+        versions: versions.into_iter().map(version_view).collect(),
+        advisories: advisories.into_iter().map(advisory_view).collect(),
+        hosts: rows.into_iter().map(|(_, h)| host_view(h)).collect(),
+        next_cursor,
+    })
+    .into_response())
 }

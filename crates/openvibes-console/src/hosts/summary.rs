@@ -26,9 +26,10 @@ use super::{
         TopVulnerabilitiesView, TopVulnerabilityView,
     },
 };
+use crate::http::failure::Handled;
 use crate::{
     Permission,
-    access::guard::{authenticated_capabilities, permission_denied, scope_of, unavailable_auth},
+    access::guard::{authenticated_capabilities, permission_denied, scope_of},
     http::{
         AuthHttpState,
         problem::{ProblemDetails, problem_response},
@@ -56,16 +57,13 @@ pub(crate) async fn host_summary(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path(agent_id): Path<String>,
-) -> Response {
-    let (capabilities, _) = match authenticated_capabilities(&state, &headers, false).await {
-        Ok(caller) => caller,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let (capabilities, _) = authenticated_capabilities(&state, &headers, false).await?;
     let Some(hosts) = scope_of(&capabilities, Permission::HostsRead) else {
-        return permission_denied();
+        return Ok(permission_denied());
     };
     if !valid_agent_id(&agent_id) {
-        return host_not_found();
+        return Ok(host_not_found());
     }
     let scope = |p| scope_of(&capabilities, p);
     let (alarms, vulns, compliance) = (
@@ -79,14 +77,11 @@ pub(crate) async fn host_summary(
         vulnerabilities: vulns.as_ref(),
         compliance: compliance.as_ref(),
     };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let client = state.pool.get().await?;
     let latest = crate::about::latest_agent_version(&state);
-    let s = match summary(&client, &agent_id, &scopes, latest.as_deref(), Utc::now()).await {
-        Ok(Some(s)) => s,
-        Ok(None) => return host_not_found(),
-        Err(_) => return unavailable_auth(),
+    let s = match summary(&client, &agent_id, &scopes, latest.as_deref(), Utc::now()).await? {
+        Some(s) => s,
+        None => return Ok(host_not_found()),
     };
     let here = |p| scope(p).is_some_and(|sc: AgentScope| s.reaches(&sc));
     let changeable = matches!(s.status, HostStatus::Online | HostStatus::Offline);
@@ -97,7 +92,7 @@ pub(crate) async fn host_summary(
         add_to_case: here(Permission::CasesWrite),
         ask: crate::assistant::shown(&state.assistant).await && here(Permission::AssistantUse),
     };
-    axum::Json(view(s, can)).into_response()
+    Ok(axum::Json(view(s, can)).into_response())
 }
 
 fn total<T>(top: Option<&Top<T>>) -> Option<i64> {

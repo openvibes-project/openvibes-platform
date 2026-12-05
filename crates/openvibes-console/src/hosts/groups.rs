@@ -28,7 +28,8 @@ use super::groups_types::{
     HostGroupPreview, HostGroupView, PreviewHostGroup, UpdateHostGroup,
 };
 use crate::access::editor::{Editor, caller};
-use crate::access::guard::{scope_of, unavailable_auth};
+use crate::access::guard::scope_of;
+use crate::http::failure::Handled;
 use crate::http::{
     AuthHttpState,
     problem::{ProblemDetails, problem_response},
@@ -39,27 +40,17 @@ use crate::{Permission, PermissionScope};
 #[utoipa::path(get, path = "/api/v1/host-groups", tag = "access control",
     responses((status = 200, description = "Host groups", body = [HostGroupView]),
         (status = 403, description = "Needs access.read or host_groups.manage", body = ProblemDetails, content_type = "application/problem+json")))]
-pub(crate) async fn list_groups(
-    State(state): State<AuthHttpState>,
-    headers: HeaderMap,
-) -> Response {
-    let scope = match reader(&state, &headers).await {
-        Ok(scope) => scope,
-        Err(response) => return response,
-    };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    match store::list(&client, &scope).await {
-        Ok(groups) => Json(
-            groups
-                .into_iter()
-                .map(HostGroupView::from)
-                .collect::<Vec<_>>(),
-        )
-        .into_response(),
-        Err(_) => unavailable_auth(),
-    }
+pub(crate) async fn list_groups(State(state): State<AuthHttpState>, headers: HeaderMap) -> Handled {
+    let scope = reader(&state, &headers).await?;
+    let client = state.pool.get().await?;
+    let groups = store::list(&client, &scope).await?;
+    Ok(Json(
+        groups
+            .into_iter()
+            .map(HostGroupView::from)
+            .collect::<Vec<_>>(),
+    )
+    .into_response())
 }
 
 /// A group's page: the group counted inside the caller's reach, and its
@@ -73,23 +64,15 @@ pub(crate) async fn get_group(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path(group_id): Path<String>,
-) -> Response {
-    let scope = match reader(&state, &headers).await {
-        Ok(scope) => scope,
-        Err(response) => return response,
+) -> Handled {
+    let scope = reader(&state, &headers).await?;
+    let client = state.pool.get().await?;
+    let group = match store::detail(&client, &group_id, &scope).await? {
+        Some(group) => group,
+        None => return Ok(group_not_found()),
     };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    let group = match store::detail(&client, &group_id, &scope).await {
-        Ok(Some(group)) => group,
-        Ok(None) => return group_not_found(),
-        Err(_) => return unavailable_auth(),
-    };
-    let Ok(recent) = store::recent_changes(&client, &group_id, &scope, 10).await else {
-        return unavailable_auth();
-    };
-    Json(HostGroupDetail {
+    let recent = store::recent_changes(&client, &group_id, &scope, 10).await?;
+    Ok(Json(HostGroupDetail {
         group: group.into(),
         recent: recent
             .into_iter()
@@ -101,7 +84,7 @@ pub(crate) async fn get_group(
             })
             .collect(),
     })
-    .into_response()
+    .into_response())
 }
 
 #[derive(Deserialize)]
@@ -124,33 +107,28 @@ pub(crate) async fn group_hosts(
     headers: HeaderMap,
     Path(group_id): Path<String>,
     query: Result<Query<HostsQuery>, QueryRejection>,
-) -> Response {
-    let scope = match reader(&state, &headers).await {
-        Ok(scope) => scope,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let scope = reader(&state, &headers).await?;
     let Ok(Query(query)) = query else {
-        return problem_response(invalid("query", "Use after and limit (1 to 100)"));
+        return Ok(problem_response(invalid(
+            "query",
+            "Use after and limit (1 to 100)",
+        )));
     };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    match store::detail(&client, &group_id, &scope).await {
-        Ok(Some(_)) => {}
-        Ok(None) => return group_not_found(),
-        Err(_) => return unavailable_auth(),
+    let client = state.pool.get().await?;
+    match store::detail(&client, &group_id, &scope).await? {
+        Some(_) => {}
+        None => return Ok(group_not_found()),
     }
     let limit = query.limit.unwrap_or(50);
-    match store::hosts(&client, &group_id, &scope, query.after.as_deref(), limit).await {
-        Ok(hosts) => Json(
-            hosts
-                .into_iter()
-                .map(GroupHostView::from)
-                .collect::<Vec<_>>(),
-        )
-        .into_response(),
-        Err(_) => unavailable_auth(),
-    }
+    let hosts = store::hosts(&client, &group_id, &scope, query.after.as_deref(), limit).await?;
+    Ok(Json(
+        hosts
+            .into_iter()
+            .map(GroupHostView::from)
+            .collect::<Vec<_>>(),
+    )
+    .into_response())
 }
 
 /// Creates a rule or manual group.
@@ -165,31 +143,29 @@ pub(crate) async fn create_group(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     payload: Result<Json<CreateHostGroup>, JsonRejection>,
-) -> Response {
-    let editor = match writer(&state, &headers).await {
-        Ok(editor) => editor,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let editor = writer(&state, &headers).await?;
     let Ok(Json(request)) = payload else {
-        return problem_response(invalid("body", "The request body is invalid"));
+        return Ok(problem_response(invalid(
+            "body",
+            "The request body is invalid",
+        )));
     };
     let content = match (request.kind, request.conditions, request.agent_ids) {
         (HostGroupKind::Rule, conditions, None) => Content::rule(conditions.unwrap_or_default()),
         (HostGroupKind::Manual, None, picked) => Content::Manual(picked.unwrap_or_default()),
         _ => {
-            return problem_response(invalid(
+            return Ok(problem_response(invalid(
                 "kind",
                 "A rule group takes conditions, a manual group agent_ids",
-            ));
+            )));
         }
     };
     let content = match content.checked() {
         Ok(content) => content,
-        Err(problem) => return problem_response(problem),
+        Err(problem) => return Ok(problem_response(problem)),
     };
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let mut client = state.pool.get().await?;
     let input = GroupInput {
         name: request.name.trim(),
         description: &request.description,
@@ -214,27 +190,22 @@ pub(crate) async fn update_group(
     headers: HeaderMap,
     Path(group_id): Path<String>,
     payload: Result<Json<UpdateHostGroup>, JsonRejection>,
-) -> Response {
-    let editor = match writer(&state, &headers).await {
-        Ok(editor) => editor,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let editor = writer(&state, &headers).await?;
     let Ok(Json(request)) = payload else {
-        return problem_response(invalid("body", "The request body is invalid"));
+        return Ok(problem_response(invalid(
+            "body",
+            "The request body is invalid",
+        )));
     };
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    let current = match store::detail(&client, &group_id, &AgentScope::Global).await {
-        Ok(Some(group)) => group,
-        Ok(None) => return group_not_found(),
-        Err(_) => return unavailable_auth(),
+    let mut client = state.pool.get().await?;
+    let current = match store::detail(&client, &group_id, &AgentScope::Global).await? {
+        Some(group) => group,
+        None => return Ok(group_not_found()),
     };
     let membership_changes = request.conditions.is_some() || request.agent_ids.is_some();
-    if membership_changes
-        && let Err(response) = reaching_roles_fit(&client, &editor, &current.roles).await
-    {
-        return response;
+    if membership_changes {
+        reaching_roles_fit(&client, &editor, &current.roles).await?;
     }
     // the roles just checked; the store refuses the write as stale if others
     // reach the group by then
@@ -243,23 +214,20 @@ pub(crate) async fn update_group(
     let content = match (request.conditions, request.agent_ids) {
         (Some(conditions), None) => Content::rule(conditions).checked(),
         (None, Some(picked)) => Content::Manual(picked).checked(),
-        (None, None) if current.kind == GroupKind::Manual => {
-            match store::picked_ids(&client, &group_id).await {
-                Ok(picked) => Ok(Content::Manual(picked)),
-                Err(_) => return unavailable_auth(),
-            }
-        }
+        (None, None) if current.kind == GroupKind::Manual => Ok(Content::Manual(
+            store::picked_ids(&client, &group_id).await?,
+        )),
         (None, None) => Ok(Content::Rule(current.conditions)),
         (Some(_), Some(_)) => {
-            return problem_response(invalid(
+            return Ok(problem_response(invalid(
                 "agent_ids",
                 "Send conditions or agent_ids, not both",
-            ));
+            )));
         }
     };
     let content = match content {
         Ok(content) => content,
-        Err(problem) => return problem_response(problem),
+        Err(problem) => return Ok(problem_response(problem)),
     };
     let name = request
         .name
@@ -305,17 +273,15 @@ pub(crate) async fn delete_group(
     headers: HeaderMap,
     Path(group_id): Path<String>,
     query: Result<Query<DeleteQuery>, QueryRejection>,
-) -> Response {
-    let editor = match writer(&state, &headers).await {
-        Ok(editor) => editor,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let editor = writer(&state, &headers).await?;
     let Ok(Query(query)) = query else {
-        return problem_response(invalid("version", "Send the version you read"));
+        return Ok(problem_response(invalid(
+            "version",
+            "Send the version you read",
+        )));
     };
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let mut client = state.pool.get().await?;
     match writes::delete(
         &mut client,
         &group_id,
@@ -325,7 +291,7 @@ pub(crate) async fn delete_group(
     )
     .await
     {
-        Ok(GroupWrite::Saved(_)) => StatusCode::NO_CONTENT.into_response(),
+        Ok(GroupWrite::Saved(_)) => Ok(StatusCode::NO_CONTENT.into_response()),
         written => answer(StatusCode::NO_CONTENT, written),
     }
 }
@@ -343,7 +309,7 @@ pub(crate) async fn preview_group(
     headers: HeaderMap,
     Path(group_id): Path<String>,
     payload: Result<Json<PreviewHostGroup>, JsonRejection>,
-) -> Response {
+) -> Handled {
     preview(&state, &headers, Some(&group_id), payload).await
 }
 
@@ -358,7 +324,7 @@ pub(crate) async fn preview_new_group(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     payload: Result<Json<PreviewHostGroup>, JsonRejection>,
-) -> Response {
+) -> Handled {
     preview(&state, &headers, None, payload).await
 }
 
@@ -367,43 +333,42 @@ async fn preview(
     headers: &HeaderMap,
     group_id: Option<&str>,
     payload: Result<Json<PreviewHostGroup>, JsonRejection>,
-) -> Response {
-    let editor = match writer(state, headers).await {
-        Ok(editor) => editor,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let editor = writer(state, headers).await?;
     let Ok(Json(request)) = payload else {
-        return problem_response(invalid("body", "The request body is invalid"));
+        return Ok(problem_response(invalid(
+            "body",
+            "The request body is invalid",
+        )));
     };
     let content = match (request.conditions, request.agent_ids) {
         (Some(conditions), None) => Some(Content::rule(conditions)),
         (None, Some(picked)) => Some(Content::Manual(picked)),
         (None, None) if group_id.is_some() => None,
-        _ => return problem_response(invalid("body", "Send conditions or agent_ids")),
+        _ => {
+            return Ok(problem_response(invalid(
+                "body",
+                "Send conditions or agent_ids",
+            )));
+        }
     };
     let content = match content.map(Content::checked).transpose() {
         Ok(content) => content,
-        Err(problem) => return problem_response(problem),
+        Err(problem) => return Ok(problem_response(problem)),
     };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let client = state.pool.get().await?;
     let proposed = content.as_ref().map(Content::as_ref);
-    match writes::preview(&client, group_id, proposed.as_ref()).await {
-        Ok(PreviewOutcome::Ready(mut preview)) => {
+    match writes::preview(&client, group_id, proposed.as_ref()).await? {
+        PreviewOutcome::Ready(mut preview) => {
             if !editor.admin {
-                let visible = match people_in_share(&client, &editor).await {
-                    Ok(visible) => visible,
-                    Err(response) => return response,
-                };
+                let visible = people_in_share(&client, &editor).await?;
                 preview.gains.retain(|p| visible.contains(&p.user_id));
                 preview.loses.retain(|p| visible.contains(&p.user_id));
             }
-            Json(HostGroupPreview::from(preview)).into_response()
+            Ok(Json(HostGroupPreview::from(preview)).into_response())
         }
-        Ok(PreviewOutcome::NotFound) => group_not_found(),
-        Ok(PreviewOutcome::Invalid(part)) => invalid_condition(&part),
-        Err(_) => unavailable_auth(),
+        PreviewOutcome::NotFound => Ok(group_not_found()),
+        PreviewOutcome::Invalid(part) => Ok(invalid_condition(&part)),
     }
 }
 

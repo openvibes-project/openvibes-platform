@@ -15,7 +15,8 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
 use super::{PAGES, hideable};
-use crate::access::guard::{session_user, unavailable_auth};
+use crate::access::guard::session_user;
+use crate::http::failure::Handled;
 use crate::http::{
     AuthHttpState,
     problem::{FieldError, ProblemDetails, problem_response},
@@ -130,27 +131,20 @@ pub(crate) async fn list_views(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     query: Result<Query<PageQuery>, QueryRejection>,
-) -> Response {
-    let user = match session_user(&state, &headers, false).await {
-        Ok(user) => user,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let user = session_user(&state, &headers, false).await?;
     let Ok(Query(PageQuery { page })) = query else {
-        return bad_request();
+        return Ok(bad_request());
     };
     if !PAGES.contains(&page.as_str()) {
-        return page_not_found();
+        return Ok(page_not_found());
     }
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    match store::list(&client, &user.user_id, &page).await {
-        Ok(items) => Json(SavedViewList {
-            items: items.into_iter().map(Into::into).collect(),
-        })
-        .into_response(),
-        Err(_) => unavailable_auth(),
-    }
+    let client = state.pool.get().await?;
+    let items = store::list(&client, &user.user_id, &page).await?;
+    Ok(Json(SavedViewList {
+        items: items.into_iter().map(Into::into).collect(),
+    })
+    .into_response())
 }
 
 /// Saves a view.
@@ -164,35 +158,30 @@ pub(crate) async fn create_view(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     payload: Result<Json<SaveViewRequest>, JsonRejection>,
-) -> Response {
-    let user = match session_user(&state, &headers, true).await {
-        Ok(user) => user,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let user = session_user(&state, &headers, true).await?;
     let Ok(Json(request)) = payload else {
-        return bad_request();
+        return Ok(bad_request());
     };
     if !PAGES.contains(&request.page.as_str()) {
-        return page_not_found();
+        return Ok(page_not_found());
     }
     let name = request.name.trim();
     if !(1..=60).contains(&name.chars().count()) || name.chars().any(char::is_control) {
-        return invalid(
+        return Ok(invalid(
             "invalid_saved_view",
             "name",
             "The name must be 1 to 60 characters",
-        );
+        ));
     }
     if request.query.chars().count() > 1000 || request.query.chars().any(char::is_control) {
-        return invalid(
+        return Ok(invalid(
             "invalid_saved_view",
             "query",
             "The view is too long to save",
-        );
+        ));
     }
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let mut client = state.pool.get().await?;
     let now = Utc::now();
     match store::create(
         &mut client,
@@ -202,22 +191,21 @@ pub(crate) async fn create_view(
         &request.query,
         now,
     )
-    .await
+    .await?
     {
-        Ok(ViewWrite::Saved(view)) => {
-            (StatusCode::CREATED, Json(SavedViewView::from(view))).into_response()
+        ViewWrite::Saved(view) => {
+            Ok((StatusCode::CREATED, Json(SavedViewView::from(view))).into_response())
         }
-        Ok(ViewWrite::NameTaken) => problem(
+        ViewWrite::NameTaken => Ok(problem(
             StatusCode::CONFLICT,
             "view_name_taken",
             "You already have a view with that name",
-        ),
-        Ok(ViewWrite::TooMany) => problem(
+        )),
+        ViewWrite::TooMany => Ok(problem(
             StatusCode::CONFLICT,
             "too_many_views",
             "You can keep at most 50 views on this page",
-        ),
-        Err(_) => unavailable_auth(),
+        )),
     }
 }
 
@@ -231,22 +219,16 @@ pub(crate) async fn delete_view(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path(id): Path<String>,
-) -> Response {
-    let user = match session_user(&state, &headers, true).await {
-        Ok(user) => user,
-        Err(response) => return response,
-    };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    match store::delete(&client, &user.user_id, &id).await {
-        Ok(true) => StatusCode::NO_CONTENT.into_response(),
-        Ok(false) => problem(
+) -> Handled {
+    let user = session_user(&state, &headers, true).await?;
+    let client = state.pool.get().await?;
+    match store::delete(&client, &user.user_id, &id).await? {
+        true => Ok(StatusCode::NO_CONTENT.into_response()),
+        false => Ok(problem(
             StatusCode::NOT_FOUND,
             "saved_view_not_found",
             "No such saved view",
-        ),
-        Err(_) => unavailable_auth(),
+        )),
     }
 }
 
@@ -260,21 +242,14 @@ pub(crate) async fn get_columns(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path(page): Path<String>,
-) -> Response {
-    let user = match session_user(&state, &headers, false).await {
-        Ok(user) => user,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let user = session_user(&state, &headers, false).await?;
     if !PAGES.contains(&page.as_str()) {
-        return page_not_found();
+        return Ok(page_not_found());
     }
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    match store::hidden_columns(&client, &user.user_id, &page).await {
-        Ok(hidden) => Json(ListColumnsView { hidden }).into_response(),
-        Err(_) => unavailable_auth(),
-    }
+    let client = state.pool.get().await?;
+    let hidden = store::hidden_columns(&client, &user.user_id, &page).await?;
+    Ok(Json(ListColumnsView { hidden }).into_response())
 }
 
 /// Sets the columns the person hides on a page.
@@ -289,16 +264,13 @@ pub(crate) async fn put_columns(
     headers: HeaderMap,
     Path(page): Path<String>,
     payload: Result<Json<ListColumnsRequest>, JsonRejection>,
-) -> Response {
-    let user = match session_user(&state, &headers, true).await {
-        Ok(user) => user,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let user = session_user(&state, &headers, true).await?;
     if !PAGES.contains(&page.as_str()) {
-        return page_not_found();
+        return Ok(page_not_found());
     }
     let Ok(Json(request)) = payload else {
-        return bad_request();
+        return Ok(bad_request());
     };
     let allowed = hideable(&page);
     let hidden = request.hidden;
@@ -306,11 +278,11 @@ pub(crate) async fn put_columns(
         .iter()
         .any(|c| c == "host" && !allowed.contains(&"host"))
     {
-        return invalid(
+        return Ok(invalid(
             "invalid_columns",
             "hidden",
             "The Host column can't be hidden",
-        );
+        ));
     }
     if hidden.len() > 32
         || hidden.iter().any(|c| !allowed.contains(&c.as_str()))
@@ -319,13 +291,13 @@ pub(crate) async fn put_columns(
             .enumerate()
             .any(|(i, c)| hidden[..i].contains(c))
     {
-        return invalid("invalid_columns", "hidden", "Unknown or repeated column");
+        return Ok(invalid(
+            "invalid_columns",
+            "hidden",
+            "Unknown or repeated column",
+        ));
     }
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    match store::set_hidden_columns(&client, &user.user_id, &page, &hidden, Utc::now()).await {
-        Ok(()) => Json(ListColumnsView { hidden }).into_response(),
-        Err(_) => unavailable_auth(),
-    }
+    let client = state.pool.get().await?;
+    store::set_hidden_columns(&client, &user.user_id, &page, &hidden, Utc::now()).await?;
+    Ok(Json(ListColumnsView { hidden }).into_response())
 }

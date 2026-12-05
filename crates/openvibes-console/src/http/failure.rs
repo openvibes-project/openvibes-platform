@@ -80,6 +80,20 @@ fn store_problem() -> ProblemDetails {
     )
 }
 
+/// Something that does not fail in practice did (the system's random
+/// source, serialising the console's own value): logged with `cause`, the
+/// error and the caller's file and line, and answered as 500. Use it as
+/// `.map_err(|error| internal("what", error))?`.
+#[track_caller]
+pub(crate) fn internal(cause: &str, error: impl std::fmt::Display) -> Failure {
+    tracing::error!(cause, %error, at = %Location::caller(), "internal error");
+    Failure::Answer(problem_response(ProblemDetails::new(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "internal_error",
+        "Something went wrong on the server",
+    )))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,6 +130,14 @@ mod tests {
         assert_eq!(
             code(failure).await,
             (StatusCode::SERVICE_UNAVAILABLE, "store_unavailable".into())
+        );
+    }
+
+    #[tokio::test]
+    async fn an_internal_error_is_the_servers_problem() {
+        assert_eq!(
+            code(internal("test", "boom")).await,
+            (StatusCode::INTERNAL_SERVER_ERROR, "internal_error".into())
         );
     }
 

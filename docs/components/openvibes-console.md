@@ -640,7 +640,10 @@ hosts are added from the console) has two buttons: "Install package"
 (the download) and "Copy CLI install" (copies that command; it is not shown,
 being long and holding the token), while a standing token exists and the user
 holds global `tokens.installer`; without `[agent_install]` both routes answer
-404, without a standing token `no_standing_token`. The script file holds the token:
+404, without a standing token `no_standing_token`; when the package cannot be
+made as configured (the root certificate file is unreadable, or the platform
+name or certificate is refused) they answer 503 `agent_package_unavailable`
+and the log names the cause. The script file holds the token:
 keep it private, and revoke the standing token to rotate it.
 
 **Windows (agent MSI, preview; #540).** `{command}` also carries `windows`:
@@ -799,9 +802,14 @@ of local configuration, TLS files, the local account, and its active session.
   and it is logged once (`database request failed`, with the error and the
   handler's file and line) and answered as 503 `store_unavailable`, "The
   database is not available right now". Sign-in, sessions and the access
-  guards keep 503 `authentication_unavailable`. The Vulnerabilities, Alarms
-  (with suppressions and detection details) and Cases routes use it; the
-  other areas move over area by area.
+  guards keep 503 `authentication_unavailable`. What does not fail in
+  practice (the system's random source, serialising the console's own
+  cursor) is logged the same way and answered as 500 `internal_error`
+  (`failure::internal`). The Vulnerabilities, Alarms (with suppressions and
+  detection details), Cases, Hosts (agents, certificates, enrollment
+  tokens, host groups, labels, install package, site rules), lists and
+  saved views, Ports, Services and Software routes use it; the other areas
+  move over area by area.
 - A wrong method on an API route is a 405 Problem Details response with
   `Cache-Control: no-store`, like every API error.
 - The public and development routers cap extractor request bodies at 1 MiB,

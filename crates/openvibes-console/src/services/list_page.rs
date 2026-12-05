@@ -15,9 +15,10 @@ use serde::Deserialize;
 use utoipa::IntoParams;
 
 use super::list_page_types::ServiceListView;
+use crate::http::failure::Handled;
 use crate::{
     Permission,
-    access::guard::{authenticated_permission, unavailable_auth},
+    access::guard::authenticated_permission,
     alarms::list::{blank_to_none, check_text, group_and_dir, invalid_query_of, number, pick},
     http::{AuthHttpState, problem::ProblemDetails},
 };
@@ -66,14 +67,11 @@ pub(crate) async fn list_service_page(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     query: Result<Query<ServiceListParams>, QueryRejection>,
-) -> Response {
+) -> Handled {
     let (scope, _) =
-        match authenticated_permission(&state, &headers, Permission::HostsRead, false).await {
-            Ok(caller) => caller,
-            Err(response) => return response,
-        };
+        authenticated_permission(&state, &headers, Permission::HostsRead, false).await?;
     let Ok(Query(mut p)) = query else {
-        return invalid_query("query");
+        return Ok(invalid_query("query"));
     };
     blank_to_none(&mut [
         &mut p.q,
@@ -106,7 +104,7 @@ pub(crate) async fn list_service_page(
     let (group, descending, runs_as, listens, packaged, changes, sort, offset, limit) = match parsed
     {
         Ok(v) => v,
-        Err(field) => return invalid_query(field),
+        Err(field) => return Ok(invalid_query(field)),
     };
     let service_query = ServiceQuery {
         q: p.q.as_deref(),
@@ -121,12 +119,8 @@ pub(crate) async fn list_service_page(
         offset,
         limit,
     };
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let mut client = state.pool.get().await?;
     let now = Utc::now();
-    match service_list(&mut client, &service_query, &scope, now).await {
-        Ok(page) => axum::Json(ServiceListView::new(page, now)).into_response(),
-        Err(_) => unavailable_auth(),
-    }
+    let page = service_list(&mut client, &service_query, &scope, now).await?;
+    Ok(axum::Json(ServiceListView::new(page, now)).into_response())
 }

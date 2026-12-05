@@ -9,8 +9,9 @@ use chrono::{SecondsFormat, Utc};
 use serde::Deserialize;
 
 use super::certificates::certificate_view;
+use crate::http::failure::{Handled, internal};
 use crate::{
-    access::guard::{authenticated_agent_scope, authenticated_permission, unavailable_auth},
+    access::guard::{authenticated_agent_scope, authenticated_permission},
     http::validate::valid_agent_id,
     http::{
         AuthHttpState,
@@ -49,35 +50,26 @@ struct AgentCursorToken {
 pub(crate) async fn authenticated_agent_summary(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
-) -> Response {
+) -> Handled {
     use platform_store::console_read::agent_summary_in_scope;
 
-    let scope =
-        match authenticated_agent_scope(&state, &headers, crate::Permission::HostsRead).await {
-            Ok(scope) => scope,
-            Err(response) => return response,
-        };
-    let client = match state.pool.get().await {
-        Ok(client) => client,
-        Err(_) => return unavailable_auth(),
-    };
-    match agent_summary_in_scope(&client, Utc::now(), &scope).await {
-        Ok(summary) => (
-            StatusCode::OK,
-            axum::Json(crate::AgentSummary {
-                total: summary.total.try_into().unwrap_or_default(),
-                active: summary.active.try_into().unwrap_or_default(),
-                stale: summary.stale.try_into().unwrap_or_default(),
-                revoked: summary.revoked.try_into().unwrap_or_default(),
-                imported: summary.imported.try_into().unwrap_or_default(),
-                // Agent and platform release in lockstep; if that ever
-                // changes, compare against the newest published agent RPM.
-                platform_version: env!("CARGO_PKG_VERSION").to_owned(),
-            }),
-        )
-            .into_response(),
-        Err(_) => unavailable_auth(),
-    }
+    let scope = authenticated_agent_scope(&state, &headers, crate::Permission::HostsRead).await?;
+    let client = state.pool.get().await?;
+    let summary = agent_summary_in_scope(&client, Utc::now(), &scope).await?;
+    Ok((
+        StatusCode::OK,
+        axum::Json(crate::AgentSummary {
+            total: summary.total.try_into().unwrap_or_default(),
+            active: summary.active.try_into().unwrap_or_default(),
+            stale: summary.stale.try_into().unwrap_or_default(),
+            revoked: summary.revoked.try_into().unwrap_or_default(),
+            imported: summary.imported.try_into().unwrap_or_default(),
+            // Agent and platform release in lockstep; if that ever
+            // changes, compare against the newest published agent RPM.
+            platform_version: env!("CARGO_PKG_VERSION").to_owned(),
+        }),
+    )
+        .into_response())
 }
 
 #[utoipa::path(
@@ -101,24 +93,20 @@ pub(crate) async fn authenticated_agents(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     query: Result<Query<AgentListParams>, QueryRejection>,
-) -> Response {
+) -> Handled {
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     use platform_store::console_read::{
         AgentCursor, AgentQuery, AgentState, PageLimit, agents_in_scope,
     };
 
-    let scope =
-        match authenticated_agent_scope(&state, &headers, crate::Permission::HostsRead).await {
-            Ok(scope) => scope,
-            Err(response) => return response,
-        };
+    let scope = authenticated_agent_scope(&state, &headers, crate::Permission::HostsRead).await?;
     let Query(params) = match query {
         Ok(query) => query,
-        Err(_) => return invalid_agent_query(),
+        Err(_) => return Ok(invalid_agent_query()),
     };
     let limit = params.limit.unwrap_or(crate::DEFAULT_PAGE_SIZE);
     let Some(limit) = PageLimit::new(limit) else {
-        return invalid_agent_query();
+        return Ok(invalid_agent_query());
     };
     let agent_state = match params.state.as_deref() {
         None => None,
@@ -126,24 +114,24 @@ pub(crate) async fn authenticated_agents(
         Some("stale") => Some(AgentState::Stale),
         Some("revoked") => Some(AgentState::Revoked),
         Some("imported") => Some(AgentState::Imported),
-        Some(_) => return invalid_agent_query(),
+        Some(_) => return Ok(invalid_agent_query()),
     };
     let after = match params.cursor.as_deref() {
         None => None,
         Some(encoded) if encoded.len() <= crate::MAX_CURSOR_LENGTH => {
             let decoded = match URL_SAFE_NO_PAD.decode(encoded) {
                 Ok(decoded) => decoded,
-                Err(_) => return invalid_agent_query(),
+                Err(_) => return Ok(invalid_agent_query()),
             };
             let token: AgentCursorToken = match serde_json::from_slice::<AgentCursorToken>(&decoded)
             {
                 Ok(token) if token.state == params.state && token.scope == scope => token,
-                _ => return invalid_agent_query(),
+                _ => return Ok(invalid_agent_query()),
             };
             let last_seen_at = match token.last_seen_at.as_deref() {
                 Some(value) => match chrono::DateTime::parse_from_rfc3339(value) {
                     Ok(value) => Some(value.with_timezone(&Utc)),
-                    Err(_) => return invalid_agent_query(),
+                    Err(_) => return Ok(invalid_agent_query()),
                 },
                 None => None,
             };
@@ -152,13 +140,10 @@ pub(crate) async fn authenticated_agents(
                 agent_id: token.agent_id,
             })
         }
-        Some(_) => return invalid_agent_query(),
+        Some(_) => return Ok(invalid_agent_query()),
     };
-    let client = match state.pool.get().await {
-        Ok(client) => client,
-        Err(_) => return unavailable_auth(),
-    };
-    let page = match agents_in_scope(
+    let client = state.pool.get().await?;
+    let page = agents_in_scope(
         &client,
         &AgentQuery {
             state: agent_state,
@@ -168,11 +153,7 @@ pub(crate) async fn authenticated_agents(
         Utc::now(),
         &scope,
     )
-    .await
-    {
-        Ok(page) => page,
-        Err(_) => return unavailable_auth(),
-    };
+    .await?;
     let items = page.items.into_iter().map(agent_view).collect();
     let next_cursor = match page.next {
         None => None,
@@ -185,13 +166,12 @@ pub(crate) async fn authenticated_agents(
                     .map(|value| value.to_rfc3339_opts(SecondsFormat::Micros, true)),
                 agent_id: cursor.agent_id,
             };
-            match serde_json::to_vec(&token) {
-                Ok(token) => Some(URL_SAFE_NO_PAD.encode(token)),
-                Err(_) => return unavailable_auth(),
-            }
+            let token =
+                serde_json::to_vec(&token).map_err(|error| internal("cursor token", error))?;
+            Some(URL_SAFE_NO_PAD.encode(token))
         }
     };
-    (
+    Ok((
         StatusCode::OK,
         axum::Json(crate::AgentPage {
             items,
@@ -199,7 +179,7 @@ pub(crate) async fn authenticated_agents(
             generated_at: Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true),
         }),
     )
-        .into_response()
+        .into_response())
 }
 
 pub(super) fn invalid_agent_query() -> Response {
@@ -227,51 +207,38 @@ pub(crate) async fn authenticated_agent_detail(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path(agent_id): Path<String>,
-) -> Response {
+) -> Handled {
     use platform_store::console_read::{PageLimit, agent_in_scope, certificates_in_scope};
 
-    let scope =
-        match authenticated_agent_scope(&state, &headers, crate::Permission::HostsRead).await {
-            Ok(scope) => scope,
-            Err(response) => return response,
-        };
-    let client = match state.pool.get().await {
-        Ok(client) => client,
-        Err(_) => return unavailable_auth(),
-    };
-    let agent = match agent_in_scope(&client, &agent_id, Utc::now(), &scope).await {
-        Ok(Some(agent)) => agent,
-        Ok(None) => {
-            return problem_response(ProblemDetails::not_found(
+    let scope = authenticated_agent_scope(&state, &headers, crate::Permission::HostsRead).await?;
+    let client = state.pool.get().await?;
+    let agent = match agent_in_scope(&client, &agent_id, Utc::now(), &scope).await? {
+        Some(agent) => agent,
+        None => {
+            return Ok(problem_response(ProblemDetails::not_found(
                 "agent_not_found",
                 "Agent not found",
-            ));
+            )));
         }
-        Err(_) => return unavailable_auth(),
     };
-    let certificates = match certificates_in_scope(
+    let page = certificates_in_scope(
         &client,
         &agent_id,
         None,
         PageLimit::new(100).expect("the fixed certificate detail limit is valid"),
         &scope,
     )
-    .await
-    {
-        Ok(page) => page.items.into_iter().map(certificate_view).collect(),
-        Err(_) => return unavailable_auth(),
-    };
+    .await?;
+    let certificates = page.items.into_iter().map(certificate_view).collect();
     let rfc = |at: Option<chrono::DateTime<Utc>>| {
         at.map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
     };
-    let last_test = match platform_store::rules::last_tests(&client, &agent_id).await {
-        Ok((alarm, finding)) => crate::hosts::LastTest {
-            alarm_at: rfc(alarm),
-            finding_at: rfc(finding),
-        },
-        Err(_) => return unavailable_auth(),
+    let (alarm, finding) = platform_store::rules::last_tests(&client, &agent_id).await?;
+    let last_test = crate::hosts::LastTest {
+        alarm_at: rfc(alarm),
+        finding_at: rfc(finding),
     };
-    (
+    Ok((
         StatusCode::OK,
         axum::Json(crate::AgentDetail {
             agent: agent_view(agent),
@@ -279,7 +246,7 @@ pub(crate) async fn authenticated_agent_detail(
             last_test,
         }),
     )
-        .into_response()
+        .into_response())
 }
 
 fn agent_view(agent: platform_store::console_read::Agent) -> crate::AgentView {
@@ -365,33 +332,21 @@ pub(crate) async fn revoke_authenticated_agent(
     headers: HeaderMap,
     Path(agent_id): Path<String>,
     Json(request): Json<crate::RevokeAgentRequest>,
-) -> Response {
+) -> Handled {
     if !valid_agent_id(&agent_id)
         || request.reason.trim().is_empty()
         || request.reason.chars().count() > 500
         || request.reason.chars().any(char::is_control)
     {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::BAD_REQUEST,
             "invalid_revoke_reason",
             "Provide a non-empty reason up to 500 characters",
-        ));
+        )));
     }
-    let (scope, actor) = match authenticated_permission(
-        &state,
-        &headers,
-        crate::Permission::HostsRevoke,
-        true,
-    )
-    .await
-    {
-        Ok(value) => value,
-        Err(response) => return response,
-    };
-    let mut client = match state.pool.get().await {
-        Ok(value) => value,
-        Err(_) => return unavailable_auth(),
-    };
+    let (scope, actor) =
+        authenticated_permission(&state, &headers, crate::Permission::HostsRevoke, true).await?;
+    let mut client = state.pool.get().await?;
     match platform_store::console_auth::revoke_agent_in_scope(
         &mut client,
         &agent_id,
@@ -400,21 +355,20 @@ pub(crate) async fn revoke_authenticated_agent(
         request.reason.trim(),
         Utc::now(),
     )
-    .await
+    .await?
     {
-        Ok(
-            platform_store::agents::Revoke::Revoked
-            | platform_store::agents::Revoke::AlreadyRevoked,
-        ) => StatusCode::NO_CONTENT.into_response(),
-        Ok(platform_store::agents::Revoke::Unknown) => problem_response(ProblemDetails::not_found(
+        platform_store::agents::Revoke::Revoked
+        | platform_store::agents::Revoke::AlreadyRevoked => {
+            Ok(StatusCode::NO_CONTENT.into_response())
+        }
+        platform_store::agents::Revoke::Unknown => Ok(problem_response(ProblemDetails::not_found(
             "agent_not_found",
             "Agent not found",
-        )),
-        Ok(platform_store::agents::Revoke::Imported) => problem_response(ProblemDetails::new(
+        ))),
+        platform_store::agents::Revoke::Imported => Ok(problem_response(ProblemDetails::new(
             StatusCode::CONFLICT,
             "imported_host_cannot_be_revoked",
             "Imported hosts cannot be revoked",
-        )),
-        Err(_) => unavailable_auth(),
+        ))),
     }
 }

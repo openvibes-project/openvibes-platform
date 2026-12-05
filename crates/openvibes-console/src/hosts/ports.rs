@@ -14,10 +14,9 @@ use platform_store::host_services as store;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
+use crate::http::failure::Handled;
 use crate::{
-    Permission, ProblemDetails,
-    access::guard::{authenticated_permission, unavailable_auth},
-    http::AuthHttpState,
+    Permission, ProblemDetails, access::guard::authenticated_permission, http::AuthHttpState,
     http::problem::problem_response,
 };
 
@@ -136,17 +135,12 @@ pub(crate) async fn get_host_services(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path(agent_id): Path<String>,
-) -> Response {
+) -> Handled {
     let (scope, _) =
-        match authenticated_permission(&state, &headers, Permission::HostsRead, false).await {
-            Ok(context) => context,
-            Err(response) => return response,
-        };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    match store::for_host(&client, &scope, &agent_id).await {
-        Ok(Some(host)) => Json(HostServicesView {
+        authenticated_permission(&state, &headers, Permission::HostsRead, false).await?;
+    let client = state.pool.get().await?;
+    match store::for_host(&client, &scope, &agent_id).await? {
+        Some(host) => Ok(Json(HostServicesView {
             reported_at: host
                 .reported_at
                 .map(|at| at.to_rfc3339_opts(SecondsFormat::Millis, true)),
@@ -160,12 +154,11 @@ pub(crate) async fn get_host_services(
             listeners: host.listeners.into_iter().map(listener_view).collect(),
             services: host.services.into_iter().map(service_view).collect(),
         })
-        .into_response(),
-        Ok(None) => problem_response(ProblemDetails::not_found(
+        .into_response()),
+        None => Ok(problem_response(ProblemDetails::not_found(
             "agent_not_found",
             "Agent not found",
-        )),
-        Err(_) => unavailable_auth(),
+        ))),
     }
 }
 
@@ -178,37 +171,30 @@ pub(crate) async fn list_ports(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     params: Result<Query<PortParams>, QueryRejection>,
-) -> Response {
+) -> Handled {
     let (scope, _) =
-        match authenticated_permission(&state, &headers, Permission::HostsRead, false).await {
-            Ok(context) => context,
-            Err(response) => return response,
-        };
+        authenticated_permission(&state, &headers, Permission::HostsRead, false).await?;
     let Ok(Query(params)) = params else {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::BAD_REQUEST,
             "invalid_query",
             "Port query is invalid",
-        ));
+        )));
     };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    match store::fleet_ports(&client, &scope, params.exposed.unwrap_or(false)).await {
-        Ok(rows) => Json(
-            rows.into_iter()
-                .map(|p| PortView {
-                    protocol: p.protocol,
-                    port: p.port,
-                    hosts: p.hosts,
-                    exposed_hosts: p.exposed_hosts,
-                    services: p.services,
-                })
-                .collect::<Vec<_>>(),
-        )
-        .into_response(),
-        Err(_) => unavailable_auth(),
-    }
+    let client = state.pool.get().await?;
+    let rows = store::fleet_ports(&client, &scope, params.exposed.unwrap_or(false)).await?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|p| PortView {
+                protocol: p.protocol,
+                port: p.port,
+                hosts: p.hosts,
+                exposed_hosts: p.exposed_hosts,
+                services: p.services,
+            })
+            .collect::<Vec<_>>(),
+    )
+    .into_response())
 }
 
 #[utoipa::path(get, path = "/api/v1/services", tag = "assets",
@@ -218,27 +204,20 @@ pub(crate) async fn list_ports(
 pub(crate) async fn list_services(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
-) -> Response {
+) -> Handled {
     let (scope, _) =
-        match authenticated_permission(&state, &headers, Permission::HostsRead, false).await {
-            Ok(context) => context,
-            Err(response) => return response,
-        };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    match store::fleet_services(&client, &scope).await {
-        Ok(rows) => Json(
-            rows.into_iter()
-                .map(|u| UnitView {
-                    unit: u.unit,
-                    hosts: u.hosts,
-                })
-                .collect::<Vec<_>>(),
-        )
-        .into_response(),
-        Err(_) => unavailable_auth(),
-    }
+        authenticated_permission(&state, &headers, Permission::HostsRead, false).await?;
+    let client = state.pool.get().await?;
+    let rows = store::fleet_services(&client, &scope).await?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|u| UnitView {
+                unit: u.unit,
+                hosts: u.hosts,
+            })
+            .collect::<Vec<_>>(),
+    )
+    .into_response())
 }
 
 /// One host listening on a port (once per bound address).
@@ -353,36 +332,31 @@ pub(crate) async fn get_port(
     headers: HeaderMap,
     Path((protocol, port)): Path<(String, String)>,
     params: Result<Query<HostsParams>, QueryRejection>,
-) -> Response {
+) -> Handled {
     let (scope, _) =
-        match authenticated_permission(&state, &headers, Permission::HostsRead, false).await {
-            Ok(context) => context,
-            Err(response) => return response,
-        };
+        authenticated_permission(&state, &headers, Permission::HostsRead, false).await?;
     let port = match port.parse::<u16>() {
         Ok(port) if port > 0 && (protocol == "tcp" || protocol == "udp") => i32::from(port),
         _ => {
-            return invalid((
+            return Ok(invalid((
                 "invalid_port",
                 "protocol must be tcp or udp, port 1 to 65535",
-            ));
+            )));
         }
     };
     let (limit, after) = match paging::<(String, String, String)>(params) {
         Ok(paging) => paging,
-        Err(refused) => return invalid(refused),
+        Err(refused) => return Ok(invalid(refused)),
     };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let client = state.pool.get().await?;
     let after = after
         .as_ref()
         .map(|(host, agent, address)| (host.as_str(), agent.as_str(), address.as_str()));
-    match store::port_hosts(&client, &scope, &protocol, port, after, limit + 1).await {
-        Ok(rows) if rows.is_empty() && after.is_none() => problem_response(
+    match store::port_hosts(&client, &scope, &protocol, port, after, limit + 1).await? {
+        rows if rows.is_empty() && after.is_none() => Ok(problem_response(
             ProblemDetails::not_found("port_not_found", "No host listens on this port"),
-        ),
-        Ok(rows) => {
+        )),
+        rows => {
             let (rows, more) = page(rows, limit);
             let next_cursor = more
                 .then(|| {
@@ -395,7 +369,7 @@ pub(crate) async fn get_port(
                     })
                 })
                 .flatten();
-            Json(PortDetail {
+            Ok(Json(PortDetail {
                 protocol,
                 port,
                 hosts: rows
@@ -412,9 +386,8 @@ pub(crate) async fn get_port(
                     .collect(),
                 next_cursor,
             })
-            .into_response()
+            .into_response())
         }
-        Err(_) => unavailable_auth(),
     }
 }
 
@@ -430,27 +403,22 @@ pub(crate) async fn get_unit(
     headers: HeaderMap,
     Path(unit): Path<String>,
     params: Result<Query<HostsParams>, QueryRejection>,
-) -> Response {
+) -> Handled {
     let (scope, _) =
-        match authenticated_permission(&state, &headers, Permission::HostsRead, false).await {
-            Ok(context) => context,
-            Err(response) => return response,
-        };
+        authenticated_permission(&state, &headers, Permission::HostsRead, false).await?;
     let (limit, after) = match paging::<(String, String)>(params) {
         Ok(paging) => paging,
-        Err(refused) => return invalid(refused),
+        Err(refused) => return Ok(invalid(refused)),
     };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let client = state.pool.get().await?;
     let after = after
         .as_ref()
         .map(|(host, agent)| (host.as_str(), agent.as_str()));
-    match store::unit_hosts(&client, &scope, &unit, after, limit + 1).await {
-        Ok(rows) if rows.is_empty() && after.is_none() => problem_response(
+    match store::unit_hosts(&client, &scope, &unit, after, limit + 1).await? {
+        rows if rows.is_empty() && after.is_none() => Ok(problem_response(
             ProblemDetails::not_found("service_not_found", "No host runs this service"),
-        ),
-        Ok(rows) => {
+        )),
+        rows => {
             let (rows, more) = page(rows, limit);
             let next_cursor = more
                 .then(|| {
@@ -462,7 +430,7 @@ pub(crate) async fn get_unit(
                     })
                 })
                 .flatten();
-            Json(UnitDetail {
+            Ok(Json(UnitDetail {
                 unit,
                 hosts: rows
                     .into_iter()
@@ -477,8 +445,7 @@ pub(crate) async fn get_unit(
                     .collect(),
                 next_cursor,
             })
-            .into_response()
+            .into_response())
         }
-        Err(_) => unavailable_auth(),
     }
 }
