@@ -22,15 +22,28 @@ const ENTRIES: [(&str, &str); 3] = [
     ("Quit", ""),
 ];
 
+/// The last entry quits; on the appliance it is Log out, as on Home (#667).
+fn last<H: Host>(app: &App<H>) -> &'static str {
+    if app.host.is_appliance() {
+        "Log out"
+    } else {
+        "Quit"
+    }
+}
+
 pub(super) fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
     let enter = if app.nav.row == ENTRIES.len() - 1 {
-        "Quit"
+        last(app)
     } else {
         "Open"
     };
     let bar = app.bar(Bar::home(&[("Enter", enter)]));
     let area = frame::draw(frame, &app.theme, head, None, &bar);
-    let rows: Vec<Row> = ENTRIES.iter().map(|(n, v)| Row::entry(n, v)).collect();
+    let rows: Vec<Row> = ENTRIES
+        .iter()
+        .enumerate()
+        .map(|(i, (n, v))| Row::entry(if i == ENTRIES.len() - 1 { last(app) } else { n }, v))
+        .collect();
     // The list's own top line is the empty one under the sentence.
     let mut lines = vec![Line::raw("    This host does not run OpenVIBES yet.")];
     let mut scroll = app.nav.scroll.get();

@@ -25,6 +25,19 @@ const CACHES: [&str; 2] = ["/var/cache/libdnf5", "/var/cache/dnf"];
 const DNF4_FILES: [&str; 2] = ["openvibes.solv", "openvibes-filenames.solvx"];
 /// Automatic pre-migration dumps (auto_migrate.rs).
 pub(super) const BACKUPS: &str = "/var/backups/openvibes";
+/// What Reset keeps in /etc/openvibes (#667): the appliance's marker, its
+/// first account, the OS update status, the backup choices and Appliance
+/// settings › Updates (#675); the administration tool's own configuration
+/// stays as rpm's.
+pub(super) const APPLIANCE_KEEPS: [&str; 5] = [
+    platform_host::setup::APPLIANCE_FILE,
+    "/etc/openvibes/first-account",
+    platform_host::os_updates::OS_UPDATES_FILE,
+    super::backup::MEMORY,
+    "/etc/openvibes/updates.toml",
+];
+/// The administration tool's package's account and group (sysusers).
+pub(super) const TOOL_ACCOUNTS: [&str; 2] = ["openvibes-admin", "openvibes-operators"];
 
 /// Removes every entry of `dir` that `ours` accepts; their paths. A missing
 /// directory is fine; any other error stops the step.
@@ -176,6 +189,66 @@ pub fn remove_admin<R: Runner>(ctx: &Ctx<R>, args: &RemoveArgs) -> Result<StepSt
         notes.push("this program closes here".into());
     }
     Ok(StepState::Done(format!("{text}; {}", notes.join("; "))))
+}
+
+/// The end of Reset's Purge (#667), once the data is gone: earlier backups
+/// when asked, then the rest of /etc/openvibes but the tool's and the
+/// appliance's files, the plan last, so Setup opens next. The job ends here.
+pub fn finish_reset<R: Runner>(ctx: &Ctx<R>, args: &RemoveArgs) -> Result<String, String> {
+    let mut gone = Vec::new();
+    if args.delete_old_backups {
+        if ctx.exists(BACKUPS) {
+            remove_file_or_dir(&ctx.path(BACKUPS))?;
+            gone.push(BACKUPS.to_owned());
+        }
+        if let Some(folder) = backup_folder(ctx, args) {
+            let new = args.backup.as_ref().and_then(|p| p.file_name()?.to_str());
+            let kept = |name: &str| {
+                new.is_some_and(|new| name == new || name == format!("{new}.roles.sql"))
+            };
+            let dumps = remove_matching(ctx, &folder, |name| {
+                let ours = name.starts_with("openvibes-")
+                    && (name.ends_with(".dump") || name.ends_with(".dump.roles.sql"));
+                // Files only: a folder or a link of that name is not a backup.
+                let file = fs::symlink_metadata(ctx.path(&format!("{folder}/{name}")))
+                    .is_ok_and(|m| m.is_file());
+                ours && file && !kept(name)
+            })?;
+            gone.extend(dumps);
+        }
+    }
+    let mut keeps: Vec<&str> = APPLIANCE_KEEPS
+        .iter()
+        .filter_map(|path| path.strip_prefix("/etc/openvibes/"))
+        .collect();
+    keeps.extend(["admin.toml", "setup.toml"]);
+    remove_matching(ctx, "/etc/openvibes", |n| !keeps.contains(&n))?;
+    // systemd's "last ran" stamp of the nightly clean-up timer.
+    remove_matching(ctx, "/var/lib/systemd/timers", |n| {
+        n.starts_with("stamp-openvibes-")
+    })?;
+    // The plan last: without it the tool opens Setup.
+    remove_file_or_dir(&ctx.path(platform_host::SETUP_FILE))?;
+    finish(ctx, &StepState::Done(String::new()));
+    Ok(match gone.len() {
+        0 => "; the appliance is reset".into(),
+        n => format!("; the appliance is reset; {n} earlier backups deleted"),
+    })
+}
+
+/// The folder of this run's backup, else the one the TUI remembered.
+fn backup_folder<R: Runner>(ctx: &Ctx<R>, args: &RemoveArgs) -> Option<String> {
+    let folder = match &args.backup {
+        Some(file) => file.parent()?.to_str()?.to_owned(),
+        None => {
+            let table: toml::Table = ctx.read(super::backup::MEMORY).ok()?.parse().ok()?;
+            table.get("folder")?.as_str()?.to_owned()
+        }
+    };
+    super::backup::check_path(std::path::Path::new(&folder)).ok()?;
+    // Never a folder Reset deletes anyway, nor the system's own.
+    (folder != "/" && super::removed_by_everything(std::path::Path::new(&folder)).is_none())
+        .then_some(folder)
 }
 
 /// The job is over. A finished whole-platform run also drops the lock file

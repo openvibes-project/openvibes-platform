@@ -2,7 +2,8 @@
 //! the data (default) or Remove everything (type the host name, ✓ when it
 //! matches; nothing is left behind); Back up first as in Update; the
 //! standard question. The tool removes itself last, so once it is done,
-//! Enter quits.
+//! Enter quits. On the appliance it is Reset (#667, reset.py; `reset.rs`):
+//! always everything but the appliance itself, and Setup opens next.
 
 use platform_host::{Host, RemoveStep};
 use ratatui::{
@@ -11,7 +12,7 @@ use ratatui::{
     widgets::Paragraph,
 };
 
-use super::{Then, failure, folder, uninstall_run::draw as draw_run};
+use super::{Then, failure, folder, reset, uninstall_run::draw as draw_run};
 use crate::{
     setup::{base::PG_RECORD, plan::Plan},
     tui::{
@@ -27,7 +28,15 @@ use crate::{
     },
 };
 
-pub fn work(plan: &Plan, everything: bool, backup: Option<&str>) -> Work {
+/// How the run goes: Uninstall's choice, or the appliance's Reset.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Mode {
+    pub everything: bool,
+    pub reset: bool,
+    pub delete_old: bool,
+}
+
+pub fn work(plan: &Plan, mode: Mode, backup: Option<&str>) -> Work {
     let components: Vec<&str> = plan.components.iter().map(|c| c.name()).collect();
     let mut args = vec![
         "--components".to_owned(),
@@ -37,30 +46,49 @@ pub fn work(plan: &Plan, everything: bool, backup: Option<&str>) -> Work {
     if let Some(file) = backup {
         args.extend(["--backup".to_owned(), file.to_owned()]);
     }
-    if everything {
+    if mode.everything || mode.reset {
         args.extend(["--confirm".to_owned(), plan.hostname.clone()]);
     }
+    if mode.reset {
+        args.push("--reset".to_owned());
+    }
+    if mode.reset && mode.delete_old {
+        args.push("--delete-old-backups".to_owned());
+    }
+    // Reset keeps the tool: its last step is Purge.
     let calls = RemoveStep::ALL
         .iter()
+        .filter(|s| !(mode.reset && **s == RemoveStep::Admin))
         .map(|s| Call::Remove(*s, args.clone()))
         .collect();
-    Work::new(Kind::Uninstall { everything }, calls)
+    let (everything, reset) = (mode.everything || mode.reset, mode.reset);
+    Work::new(Kind::Uninstall { everything, reset }, calls)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Choice {
+pub(super) enum Choice {
     Keep,
     Everything,
     First,
     Folder,
+    /// Reset only.
+    DeleteOld,
     Confirm,
     Go,
 }
 
 fn choices<H: Host>(app: &App<H>) -> Vec<Choice> {
-    let mut out = vec![Choice::Keep, Choice::Everything, Choice::First];
+    let reset = app.host.is_appliance();
+    let mut out = if reset {
+        vec![Choice::First]
+    } else {
+        vec![Choice::Keep, Choice::Everything, Choice::First]
+    };
     if app.maint.first {
         out.push(Choice::Folder);
+    }
+    if reset {
+        out.push(Choice::DeleteOld);
     }
     if app.maint.everything {
         out.push(Choice::Confirm);
@@ -75,7 +103,7 @@ fn uninstall_run<H: Host>(app: &App<H>) -> Option<&Run> {
         .filter(|r| matches!(r.work.kind, Kind::Uninstall { .. }))
 }
 
-fn hostname<H: Host>(app: &App<H>) -> String {
+pub(super) fn hostname<H: Host>(app: &App<H>) -> String {
     app.maint
         .plan
         .as_ref()
@@ -129,7 +157,15 @@ fn row<H: Host>(app: &App<H>, choice: Choice) -> Row {
                 value,
             }
         }
-        Choice::Go => Row::entry("Uninstall", ""),
+        Choice::DeleteOld => reset::delete_old_row(app),
+        Choice::Go => Row::entry(
+            if app.host.is_appliance() {
+                "Reset"
+            } else {
+                "Uninstall"
+            },
+            "",
+        ),
     }
 }
 
@@ -154,6 +190,11 @@ fn help<H: Host>(app: &App<H>, choice: Choice) -> Vec<Line<'static>> {
             .map(|l| Line::styled(format!("    {l}"), t.dim()))
             .collect()
     };
+    if app.host.is_appliance()
+        && let Some(text) = reset::help(choice)
+    {
+        return dim(text.into());
+    }
     match choice {
         Choice::First if app.maint.memory.first => {
             dim("Ticked because you backed up last time.".into())
@@ -187,10 +228,22 @@ pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
             Bar::edit("Type the host name", &host, &[("Enter", "Done")])
         }
         Some(Choice::Confirm) => Bar::keys(&[("Enter", "Type the host name")]),
+        Some(Choice::Go) if app.host.is_appliance() => Bar::keys(&[("Enter", "Reset")]),
         Some(Choice::Go) => Bar::keys(&[("Enter", "Uninstall")]),
         _ => Bar::keys(&[("Space", "Select/deselect"), ("Enter", "Confirm")]),
     };
-    let area = frame::draw(frame, t, head, Some("Uninstall"), &app.bar(bar));
+    let title = if app.host.is_appliance() {
+        "Reset"
+    } else {
+        "Uninstall"
+    };
+    let area = frame::draw(frame, t, head, Some(title), &app.bar(bar));
+    // Reset says first what goes and what stays.
+    let what = if app.host.is_appliance() {
+        reset::what(t)
+    } else {
+        Vec::new()
+    };
     let rows: Vec<Row> = choices.iter().map(|c| row(app, *c)).collect();
     // The help line(s) sit directly under the list: it gets what they leave.
     let below = match (&app.maint.plan_error, chosen) {
@@ -206,7 +259,7 @@ pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
     };
     let room = area
         .height
-        .saturating_sub(u16::try_from(kept).unwrap_or(u16::MAX));
+        .saturating_sub(u16::try_from(kept + what.len()).unwrap_or(u16::MAX));
     let height = u16::try_from(rows.len() * 2 + 1)
         .unwrap_or(u16::MAX)
         .min(room);
@@ -214,7 +267,8 @@ pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
     // height would leave a second empty line above the help.
     let height = if height % 2 == 0 { height - 1 } else { height };
     let mut scroll = app.nav.scroll.get();
-    let mut lines = list::lines(t, &rows, app.nav.row, &mut scroll, height, 23);
+    let mut lines = what;
+    lines.extend(list::lines(t, &rows, app.nav.row, &mut scroll, height, 23));
     app.nav.scroll.set(scroll);
     if let Some(why) = &app.maint.plan_error {
         lines.extend(failure(t, why, "Nothing was removed."));
@@ -241,6 +295,13 @@ impl<H: Host> App<H> {
         if self.maint.everything {
             self.maint.first = false;
         }
+        // Reset is always everything; earlier backups stay unless asked.
+        if self.host.is_appliance() {
+            self.maint.everything = true;
+            self.maint.delete_old = false;
+            self.maint.old_backups = None;
+            self.read_old_backups();
+        }
         self.maint.typed.clear();
         self.maint.typing = false;
         self.maint.plan_error = None;
@@ -263,7 +324,9 @@ impl<H: Host> App<H> {
     /// After a successful uninstall nothing is left to go to: the tool
     /// removed itself, so no key may reach the helper.
     pub(in crate::tui) fn gone(&self) -> bool {
-        uninstall_run(self).is_some_and(Run::ok)
+        uninstall_run(self).is_some_and(|run| {
+            run.ok() && !matches!(run.work.kind, Kind::Uninstall { reset: true, .. })
+        })
     }
 
     fn typed_key(&mut self, key: Key) {
@@ -283,6 +346,13 @@ impl<H: Host> App<H> {
     }
 
     pub(super) fn uninstall_key(&mut self, key: Key) {
+        self.uninstall_key_inner(key);
+        if self.host.is_appliance() {
+            self.read_old_backups();
+        }
+    }
+
+    fn uninstall_key_inner(&mut self, key: Key) {
         if self.maint.folder.editing() {
             return self.folder_key(key);
         }
@@ -290,6 +360,9 @@ impl<H: Host> App<H> {
             return self.typed_key(key);
         }
         if let Some(run) = uninstall_run(self) {
+            if run.ok() && key == Key::Enter {
+                return self.open_setup_after_reset();
+            }
             if !run.running() && !run.ok() && key == Key::Enter {
                 let (work, at) = (run.work.clone(), run.stopped_at().unwrap_or(0));
                 self.begin(work, at);
@@ -317,6 +390,9 @@ impl<H: Host> App<H> {
             (Some(Choice::First), Key::Char(' ') | Key::Enter) => {
                 self.maint.first = !self.maint.first;
             }
+            (Some(Choice::DeleteOld), Key::Char(' ') | Key::Enter) => {
+                self.maint.delete_old = !self.maint.delete_old;
+            }
             (Some(Choice::Folder), Key::Enter) => self.maint.folder.edit(),
             (Some(Choice::Confirm), Key::Enter) => {
                 self.maint.typed_before = self.maint.typed.clone();
@@ -335,10 +411,12 @@ impl<H: Host> App<H> {
         };
         let choices = choices(self);
         if self.maint.everything && self.maint.typed != plan.hostname {
-            self.outcome = Some((
-                false,
-                format!("Type {} to confirm Remove everything", plan.hostname),
-            ));
+            let what = if self.host.is_appliance() {
+                "Reset"
+            } else {
+                "Remove everything"
+            };
+            self.outcome = Some((false, format!("Type {} to confirm {what}", plan.hostname)));
             self.nav.row = choices
                 .iter()
                 .position(|c| *c == Choice::Confirm)
@@ -376,10 +454,13 @@ impl<H: Host> App<H> {
                 return;
             }
         }
-        let (text, detail) = match (self.maint.everything, self.maint.first) {
-            (true, true) => ("Remove OpenVIBES and all its data?", "backup first"),
-            (true, false) => ("Remove OpenVIBES and all its data?", "no backup"),
-            (false, _) => ("Remove OpenVIBES?", "the data stays"),
+        let reset = self.host.is_appliance();
+        let (text, detail) = match (reset, self.maint.everything, self.maint.first) {
+            (true, _, true) => ("Reset this appliance?", "backup first"),
+            (true, _, false) => ("Reset this appliance?", "no backup"),
+            (false, true, true) => ("Remove OpenVIBES and all its data?", "backup first"),
+            (false, true, false) => ("Remove OpenVIBES and all its data?", "no backup"),
+            (false, false, _) => ("Remove OpenVIBES?", "the data stays"),
         };
         self.question = Some((
             Question::Maint {
@@ -396,6 +477,11 @@ impl<H: Host> App<H> {
             return;
         };
         let file = self.maint.first.then(|| self.backup_file());
-        self.begin(work(&plan, self.maint.everything, file.as_deref()), 0);
+        let mode = Mode {
+            everything: self.maint.everything,
+            reset: self.host.is_appliance(),
+            delete_old: self.maint.delete_old,
+        };
+        self.begin(work(&plan, mode, file.as_deref()), 0);
     }
 }

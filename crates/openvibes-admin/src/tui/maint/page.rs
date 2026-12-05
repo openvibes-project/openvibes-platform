@@ -20,6 +20,8 @@ pub enum Page {
     /// Use your own certificate for the console (certs4c.py #2-#8).
     ConsoleUse,
     Uninstall,
+    /// The appliance's Uninstall (#667): back to a fresh appliance.
+    Reset,
     WhatsNew,
     /// The folder browser, reached with Tab from a typed folder.
     Folder,
@@ -41,6 +43,7 @@ impl Page {
             Page::Replace => "Certificates › Replace",
             Page::Console | Page::ConsoleUse => "Certificates › Console",
             Page::Uninstall => "Uninstall",
+            Page::Reset => "Reset",
             Page::WhatsNew => "What's new",
             Page::Folder => "Choose a folder",
         }
@@ -87,6 +90,9 @@ impl Page {
             }
             Page::Uninstall => {
                 "Space chooses Keep the data or Remove everything; Uninstall asks first."
+            }
+            Page::Reset => {
+                "Space ticks Back up first or Delete old backups; type the host name; Reset asks first."
             }
             Page::WhatsNew => "A list: every package's version and the release notes' address.",
             Page::Folder => "Enter opens a folder; Use this folder picks the one shown.",

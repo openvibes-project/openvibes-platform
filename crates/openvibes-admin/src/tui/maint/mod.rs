@@ -42,6 +42,9 @@ mod repair_tests;
 mod replace;
 #[cfg(test)]
 mod replace_tests;
+mod reset;
+#[cfg(test)]
+mod reset_tests;
 mod shell;
 #[cfg(test)]
 mod shell_tests;
@@ -94,6 +97,11 @@ pub struct Maint {
     pub browse: Option<folder::Browse>,
     /// Uninstall: Remove everything instead of Keep the data.
     pub everything: bool,
+    /// Reset (#667): Delete old backups.
+    pub delete_old: bool,
+    /// Reset: the earlier backups in the backup folder (folder, count,
+    /// bytes), read when a key changes the folder, never per frame.
+    pub old_backups: Option<(String, usize, u64)>,
     /// The host name typed to confirm Remove everything, while typing, and before.
     pub typed: String,
     pub typing: bool,
@@ -242,6 +250,7 @@ fn value<H: Host>(app: &App<H>, entry: Entry) -> String {
         Entry::Page(Page::SignIn) => "reset the admin password, turn single sign-on off".into(),
         Entry::Page(Page::Backup) => "save the database to a folder you choose".into(),
         Entry::Page(Page::Uninstall) => "remove OpenVIBES from this host".into(),
+        Entry::Page(Page::Reset) => "back to a fresh appliance, as after the install".into(),
         Entry::Page(
             Page::Names
             | Page::Replace
@@ -349,6 +358,11 @@ fn entries<H: Host>(app: &App<H>) -> Vec<(Entry, &'static str)> {
         .iter()
         .copied()
         .filter(|(entry, _)| !(appliance && matches!(entry, Entry::Shell)))
+        // On the appliance, Uninstall is Reset (#667, approved.md 62).
+        .map(|(entry, name)| match entry {
+            Entry::Page(Page::Uninstall) if appliance => (Entry::Page(Page::Reset), "Reset"),
+            _ => (entry, name),
+        })
         .collect()
 }
 
@@ -384,7 +398,7 @@ pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>, page: Page)
         Page::Replace => replace::draw(frame, head, app),
         Page::Console => console_cert::draw(frame, head, app),
         Page::ConsoleUse => console_cert::draw_use(frame, head, app),
-        Page::Uninstall => uninstall::draw(frame, head, app),
+        Page::Uninstall | Page::Reset => uninstall::draw(frame, head, app),
         Page::WhatsNew => update::draw_whats_new(frame, head, app),
         Page::Folder => folder::draw(frame, head, app),
     }
@@ -406,6 +420,11 @@ impl<H: Host> App<H> {
     }
 
     pub(super) fn open_page(&mut self, page: Page) {
+        // A half-done uninstall on the appliance is finished as a Reset.
+        let page = match page {
+            Page::Uninstall if self.host.is_appliance() => Page::Reset,
+            _ => page,
+        };
         self.message = None;
         self.nav.go(Screen::Maint(page));
         match page {
@@ -447,7 +466,7 @@ impl<H: Host> App<H> {
             Page::Replace => self.open_replace(),
             Page::Console => self.nav.row = 0,
             Page::ConsoleUse => self.open_console_use(),
-            Page::Uninstall => self.open_uninstall(),
+            Page::Uninstall | Page::Reset => self.open_uninstall(),
             Page::WhatsNew | Page::Folder => {}
         }
     }
@@ -468,7 +487,7 @@ impl<H: Host> App<H> {
             Page::Replace => self.replace_key(key),
             Page::Console => self.console_key(key),
             Page::ConsoleUse => self.console_use_key(key),
-            Page::Uninstall => self.uninstall_key(key),
+            Page::Uninstall | Page::Reset => self.uninstall_key(key),
             Page::WhatsNew => {}
             Page::Folder => self.browse_key(key),
         }

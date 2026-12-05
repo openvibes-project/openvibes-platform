@@ -37,6 +37,16 @@ pub struct RemoveArgs {
     /// Back up first, remembered for next time).
     #[arg(long)]
     pub remember_choice: bool,
+    /// The appliance's Reset (#667): Remove everything, with `--confirm`,
+    /// that keeps the administration tool, the appliance's own files, its
+    /// package source and accounts, so Setup opens next and works offline.
+    #[arg(long)]
+    pub reset: bool,
+    /// With `--reset`: delete earlier backups too (the backup folder's
+    /// `openvibes-*.dump` files and the automatic pre-migration dumps); the
+    /// backup this run makes stays.
+    #[arg(long)]
+    pub delete_old_backups: bool,
 }
 
 impl RemoveArgs {
@@ -46,6 +56,12 @@ impl RemoveArgs {
         }
         if let Some(path) = &self.backup {
             backup::check_path(path)?;
+        }
+        if self.reset && self.confirm.is_none() {
+            return Err("--reset needs --confirm with this host's name".into());
+        }
+        if self.delete_old_backups && !self.reset {
+            return Err("--delete-old-backups goes with --reset".into());
         }
         if let Some(name) = &self.confirm {
             check_name(name)?;
@@ -276,6 +292,11 @@ fn purge<R: Runner>(ctx: &Ctx<R>, args: &RemoveArgs) -> Result<StepState, String
     // So does the PostgreSQL record, until PostgreSQL is gone.
     kept.push(PG_RECORD);
     kept.push(PG_MARK);
+    if args.reset {
+        kept.extend(admin::APPLIANCE_KEEPS);
+        // The tool stays, and so does its configuration.
+        kept.push("/etc/openvibes/admin.toml");
+    }
     let site_key = ctx.exists("/var/lib/openvibes-signer/site.key");
     let feed_key = ctx.exists("/var/lib/openvibes-feed/feed.key");
     // An install stopped before the CA step: the request's copy in the
@@ -307,18 +328,22 @@ fn purge<R: Runner>(ctx: &Ctx<R>, args: &RemoveArgs) -> Result<StepState, String
         }
     }
     let passwd = ctx.read("/etc/passwd")?;
-    for account in ACCOUNTS {
+    // Reset keeps the administration tool, and with it its package's own
+    // account and group.
+    let ours = |name: &&&str| !(args.reset && admin::TOOL_ACCOUNTS.contains(*name));
+    for account in ACCOUNTS.iter().filter(ours) {
         if passwd
             .lines()
             .any(|line| line.starts_with(&format!("{account}:")))
         {
-            ctx.ok(Userdel, &[account])?;
+            ctx.ok(Userdel, &[*account])?;
         }
     }
     let groups = ctx.read("/etc/group")?;
     for group in ACCOUNTS
         .iter()
         .chain(&["openvibes-operators", "openvibes-signer-clients"])
+        .filter(ours)
     {
         if groups
             .lines()
@@ -348,8 +373,13 @@ fn purge<R: Runner>(ctx: &Ctx<R>, args: &RemoveArgs) -> Result<StepState, String
         ""
     };
     let dropped = if server { "database, roles, " } else { "" };
+    let reset = if args.reset {
+        admin::finish_reset(ctx, args)?
+    } else {
+        String::new()
+    };
     Ok(StepState::Done(format!(
-        "{dropped}configuration, data and service accounts removed; {postgresql}{site_key}{feed_key}"
+        "{dropped}configuration, data and service accounts removed; {postgresql}{site_key}{feed_key}{reset}"
     )))
 }
 
@@ -363,6 +393,11 @@ pub fn run<R: Runner>(ctx: &Ctx<R>, step: RemoveStep, args: &RemoveArgs) -> Step
             "the typed name does not match this host's name ({}); nothing removed",
             ctx.plan.hostname
         ));
+    }
+    if args.reset && !super::appliance_fw::on_appliance(ctx) {
+        return StepState::Failed(
+            "Reset is the appliance's: on this host, use Remove everything".into(),
+        );
     }
     // A part removal is refused under any mark, an uninstall's too: it
     // leaves no mark of its own, so it must not finish someone else's job.
@@ -433,6 +468,10 @@ pub fn run<R: Runner>(ctx: &Ctx<R>, step: RemoveStep, args: &RemoveArgs) -> Step
         RemoveStep::Firewall => firewall(ctx, args),
         RemoveStep::Packages => remove_packages(ctx, args),
         RemoveStep::Purge => purge(ctx, args),
+        // Purge finished the reset; the tool stays.
+        RemoveStep::Admin if args.reset => Ok(StepState::Skipped(
+            "Reset keeps the administration tool".into(),
+        )),
         RemoveStep::Admin => {
             let whole = !part::is_part_removal(ctx.plan, &args.components);
             admin::remove_admin(ctx, args).inspect(|state| {
@@ -455,6 +494,9 @@ mod pg;
 #[cfg(test)]
 #[path = "remove_part_tests.rs"]
 mod part_tests;
+#[cfg(test)]
+#[path = "remove_reset_tests.rs"]
+mod reset_tests;
 #[cfg(test)]
 #[path = "remove_tests.rs"]
 mod tests;

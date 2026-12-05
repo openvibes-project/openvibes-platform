@@ -14,22 +14,28 @@ use crate::tui::{
 
 pub(super) fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>, run: &Run) {
     let t = &app.theme;
-    let Kind::Uninstall { everything } = run.work.kind else {
+    let Kind::Uninstall { everything, reset } = run.work.kind else {
         return;
     };
-    let titles: Vec<String> = RemoveStep::ALL
-        .iter()
-        .map(|s| s.title().to_owned())
-        .collect();
+    let titles: Vec<String> = if reset {
+        super::reset::STEPS.map(str::to_owned).to_vec()
+    } else {
+        RemoveStep::ALL
+            .iter()
+            .map(|s| s.title().to_owned())
+            .collect()
+    };
     let bar = match run.current() {
         Some(i) => Bar::Busy {
             text: format!("Step {} of {}: {}", i + 1, titles.len(), titles[i]),
             tick: app.tick_count,
         },
+        None if run.ok() && reset => Bar::only(&[("Enter", "Open Setup")]),
         None if run.ok() => Bar::only(&[("Enter", "Quit")]),
         None => Bar::act(&[("Enter", "Try again")]),
     };
-    let area = frame::draw(frame, t, head, Some("Uninstalling"), &app.bar(bar));
+    let title = if reset { "Resetting" } else { "Uninstalling" };
+    let area = frame::draw(frame, t, head, Some(title), &app.bar(bar));
     let mut lines = vec![Line::raw("")];
     lines.extend(steps::lines(
         t,
@@ -40,7 +46,32 @@ pub(super) fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>, run:
         6,
     ));
     lines.push(Line::raw(""));
-    if run.ok() {
+    let backup = run.work.calls.first().and_then(|c| match c {
+        Call::Remove(_, args) => args
+            .iter()
+            .position(|a| a == "--backup")
+            .and_then(|i| args.get(i + 1)),
+        _ => None,
+    });
+    if run.ok() && reset {
+        lines.push(Line::styled(
+            format!("    ✓ The appliance is reset{}", run.took()),
+            t.green(),
+        ));
+        lines.push(Line::raw(""));
+        let mut notes: Vec<String> = backup
+            .map(|f| format!("Backup: {f}. Copy it off this appliance."))
+            .into_iter()
+            .collect();
+        notes.push("Agents must be enrolled again.".into());
+        for note in notes {
+            lines.extend(
+                wrap(&note, 72, 2)
+                    .into_iter()
+                    .map(|l| Line::styled(format!("    {l}"), t.dim())),
+            );
+        }
+    } else if run.ok() {
         lines.push(Line::styled(
             format!("    ✓ OpenVIBES is removed from this host{}", run.took()),
             t.green(),
@@ -84,13 +115,6 @@ pub(super) fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>, run:
                     })
                 }),
         );
-        let backup = run.work.calls.first().and_then(|c| match c {
-            Call::Remove(_, args) => args
-                .iter()
-                .position(|a| a == "--backup")
-                .and_then(|i| args.get(i + 1)),
-            _ => None,
-        });
         let key = app
             .maint
             .plan
@@ -113,10 +137,10 @@ pub(super) fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>, run:
         }
     } else if let Some(at) = run.stopped_at() {
         let why = run.states[at].as_ref().map_or("", StepState::detail);
-        let todo = if at == 0 {
-            "Nothing was removed."
-        } else {
-            "OpenVIBES is partly removed: Try again finishes it."
+        let todo = match (at, reset) {
+            (0, _) => "Nothing was removed.",
+            (_, true) => "The appliance is partly reset: Try again finishes it.",
+            (_, false) => "OpenVIBES is partly removed: Try again finishes it.",
         };
         lines.extend(failure(t, why, todo));
     }

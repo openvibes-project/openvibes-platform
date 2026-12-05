@@ -41,6 +41,8 @@ pub enum Kind {
     Fix,
     Uninstall {
         everything: bool,
+        /// The appliance's Reset (#667).
+        reset: bool,
     },
     /// The Database page's reads.
     Report,
@@ -113,6 +115,7 @@ impl Kind {
             Kind::Backup { .. } => "Backing up".into(),
             Kind::Check => "Checking every step".into(),
             Kind::Fix => "Repairing".into(),
+            Kind::Uninstall { reset: true, .. } => "Resetting".into(),
             Kind::Uninstall { .. } => "Uninstalling".into(),
             Kind::Report => "Reading the database".into(),
             Kind::Release => "Asking GitHub for the newest release".into(),
@@ -153,6 +156,7 @@ impl Kind {
             Kind::Backup { .. } => "Backed up".into(),
             Kind::Check => "Checked".into(),
             Kind::Fix => "Repaired".into(),
+            Kind::Uninstall { reset: true, .. } => "The appliance is reset".into(),
             Kind::Uninstall { .. } => "OpenVIBES is removed".into(),
             Kind::Report => "Read".into(),
             Kind::Release => "Checked".into(),
@@ -187,6 +191,7 @@ impl Kind {
             Kind::Backup { .. } => "The backup failed".into(),
             Kind::Check => "The check failed".into(),
             Kind::Fix => "The repair stopped".into(),
+            Kind::Uninstall { reset: true, .. } => "The reset stopped".into(),
             Kind::Uninstall { .. } => "The uninstall stopped".into(),
             Kind::Report => "The database could not be read".into(),
             Kind::Release => "GitHub cannot be reached".into(),
@@ -228,6 +233,7 @@ impl Kind {
             Kind::Backup { .. } => "Back up",
             Kind::Check => "Check",
             Kind::Fix => "Fix",
+            Kind::Uninstall { reset: true, .. } => "Reset",
             Kind::Uninstall { .. } => "Uninstall",
             Kind::Report => "Read",
             Kind::Release => "Check",
