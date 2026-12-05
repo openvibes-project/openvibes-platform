@@ -10,6 +10,7 @@ use super::certificates::summaries;
 const NOT_READY: &str = "Set the entity ID, the sign-in address and a certificate first";
 const NO_VALID_CERTIFICATE: &str = "Every stored certificate has expired; add a current one first";
 const IS_ON: &str = "Turn single sign-on off before removing this";
+const CHANGE_WHILE_ON: &str = "Turn single sign-on off before changing this";
 
 /// Whether `key` may take `value` (null puts it back to its default). Only
 /// single sign-on keys have extra rules: certificates must parse, and the
@@ -42,6 +43,26 @@ pub(super) fn check_change_at(
     {
         return Err(message);
     }
+    let on = stored.get(sso_keys::ENABLED) == Some(&Value::Bool(true));
+    let oidc = stored.get(sso_keys::PROTOCOL).and_then(Value::as_str) == Some("oidc");
+    // The protocol, and OpenID Connect's provider and client, change only
+    // while single sign-on is off: turning it on again checks them (#690).
+    if on
+        && [
+            sso_keys::PROTOCOL,
+            sso_keys::OIDC_ISSUER,
+            sso_keys::OIDC_CLIENT_ID,
+        ]
+        .contains(&key)
+        && stored.get(key) != Some(value)
+    {
+        return Err(CHANGE_WHILE_ON.into());
+    }
+    // With OpenID Connect chosen, SAML's values are not needed, and turning
+    // it on is checked against the provider by the settings handler.
+    if oidc && (key == sso_keys::ENABLED || needed.contains(&key)) {
+        return Ok(());
+    }
     if key != sso_keys::ENABLED && !needed.contains(&key) {
         return Ok(());
     }
@@ -70,7 +91,6 @@ pub(super) fn check_change_at(
             Ok(())
         };
     }
-    let on = stored.get(sso_keys::ENABLED) == Some(&Value::Bool(true));
     if on && !text(key, value) {
         Err(IS_ON.into())
     } else {

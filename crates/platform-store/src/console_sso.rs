@@ -314,21 +314,30 @@ pub async fn sign_in(client: &mut Client, person: &Person<'_>) -> Result<SignIn,
 pub async fn refuse(
     client: &Client,
     context: &AuditContext<'_>,
+    method: &str,
     reason: &str,
 ) -> Result<(), StoreError> {
+    // `auth.saml.refused` or `auth.oidc.refused` (#690); a fixed word only.
+    let (action, method) = if method == "oidc" {
+        ("auth.oidc.refused", "oidc")
+    } else {
+        ("auth.saml.refused", "saml")
+    };
     client
         .execute(
             "INSERT INTO audit_log
                 (actor, action, result, detail, request_id, actor_kind, authentication_method,
                  reason_code, source_address, user_agent)
-             VALUES ('console-sso', 'auth.saml.refused', 'failure',
-                     jsonb_build_object('reason_code', $1::text), $2, 'anonymous', 'saml',
+             VALUES ('console-sso', $5, 'failure',
+                     jsonb_build_object('reason_code', $1::text), $2, 'anonymous', $6,
                      $1, $3::text::inet, $4)",
             &[
                 &reason,
                 &context.request_id,
                 &context.source_address,
                 &context.user_agent,
+                &action,
+                &method,
             ],
         )
         .await?;

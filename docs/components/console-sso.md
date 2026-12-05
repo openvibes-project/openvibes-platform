@@ -1,4 +1,4 @@
-# Console single sign-on (SAML 2.0)
+# Console single sign-on (SAML 2.0 and OpenID Connect)
 
 People can sign in through an identity provider (Entra ID, Keycloak, Okta and
 the like) instead of a password. Settings are in
@@ -98,6 +98,74 @@ made with samael's own identity provider, then broken one way at a time),
   change nothing). The TUI's Maintenance › Console sign-in shows the state
   and has "Turn single sign-on off" (helper verb `sso-off`, asks for the sudo
   password like the password reset).
+
+## OpenID Connect (#690)
+
+The second adapter, chosen instead of SAML with `sso.protocol` (`saml` or
+`oidc`; one at a time, each keeping its own values). Settings:
+`sso.oidc_issuer`, `sso.oidc_client_id`, `sso.oidc_client_secret` (a
+secret in `console_secrets`, which the console reads), and the claims
+`sso.oidc_groups_claim` (`groups`), `sso.oidc_name_claim` (`name`) and
+`sso.oidc_email_claim` (`email`). Code: `crates/openvibes-console/src/sso/oidc/`.
+
+- **Discovery** (`discovery.rs`): `/.well-known/openid-configuration` under
+  the issuer and its JWKS, with a 10 s timeout, no redirects and a 512 KiB
+  limit. The issuer it names must equal the configured one exactly, and
+  every endpoint must be https (plain http only to this machine, for
+  tests). It's kept for an hour and fetched again when a token names a key
+  we don't have (at most once a minute).
+- **Check the provider** (`POST /api/v1/sso/oidc/check`, `settings.manage`):
+  reads both now and answers `{ok, message}`, for example "Keycloak at … ·
+  2 signing keys · PKCE supported · it lists a groups claim". Turning
+  `sso.enabled` on with OpenID Connect chosen needs the issuer, client ID
+  and secret, and runs the same check (the settings handler, `check.rs`).
+  While single sign-on is on, the protocol, issuer and client ID can't
+  change.
+- **Sign-in** (`flow.rs`):
+  - The login button goes to `GET /auth/sso/start`, which sends the browser
+    on to the chosen protocol.
+  - `GET /auth/oidc/start` stores a `state` (as a hash), a `nonce` and a
+    PKCE verifier in `console_saml_requests` (single use, 5 minutes, tied
+    to the browser by `__Host-openvibes-oidc`, SameSite=Lax). It sends the
+    browser to the authorization endpoint with the code challenge (S256),
+    scopes `openid profile email` and the redirect URI
+    `{public_origin}/auth/oidc/callback`.
+  - The callback takes up that request and exchanges the code at the token
+    endpoint (client secret as HTTP Basic, with the verifier).
+  - It then checks the ID token (`jwt.rs`):
+    - signature with a JWKS key: RS256/384/512, PS256, ES256/384, EdDSA; no
+      `none`, no HMAC, and the key's own `alg` and `use` must agree;
+    - `iss`, `aud`, and `azp` when there are several audiences;
+    - `exp`, `iat` and `nbf`, with 2 minutes of skew;
+    - `nonce`;
+    - a non-empty `sub`.
+- **Who gets in:** as with SAML (`console_sso::sign_in`):
+  - People are linked by issuer and `sub`, never by email.
+  - Roles come from the groups claim (a list or one name, lower case, at
+    most 200), set again at each sign-in. No matching group is refused and
+    nobody is created.
+  - The token's SHA-256 is remembered against a second use.
+  - The session and `auth.login.succeeded` carry method `oidc`.
+- **Refusals:** the same login page; `auth.oidc.refused` with one reason:
+  `provider_error`, `incomplete`, `other_browser`, `sso_off`,
+  `unknown_request`, `provider_unreachable`, `token_refused`,
+  `invalid_token`, `unknown_key`, `bad_algorithm`, `bad_signature`,
+  `wrong_issuer`, `wrong_audience`, `expired`, `not_yet_valid`,
+  `wrong_nonce`, `too_many_groups`, `replay`, `no_role`, `disabled` or
+  `unavailable`.
+- **Session view:** a single sign-on session reports the protocol chosen
+  now. Sessions don't store how they began, so one from before a switch of
+  protocol shows the new one for the rest of its eight hours.
+- **The off switch:** `openvibes-admin sso off`, `sso status` (with OpenID
+  Connect, "set up" means issuer and client ID) and the TUI work for both.
+- **Tests:**
+  - `src/sso/oidc/jwt_tests.rs`: Ed25519, ECDSA and RSA tokens, and every
+    check's reason.
+  - `tests/sso_oidc_http.rs`: a provider served on 127.0.0.1. It covers a
+    good sign-in (PKCE and the secret at the token endpoint, method
+    `oidc`, issuer and `sub` stored), every refusal path, and the switch
+    that needs a provider that answers.
+  - Not yet tried against a real Keycloak or hosted provider.
 
 ## Known limits
 

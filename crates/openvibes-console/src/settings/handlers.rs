@@ -149,6 +149,15 @@ pub(crate) async fn update_setting(
         if let Err(message) = crate::sso::check_change(&stored, def.key, &request.value) {
             return Ok(invalid(&message));
         }
+        // Turning OpenID Connect on needs its values and a provider that
+        // answers now (#690).
+        if def.key == platform_settings::sso_keys::ENABLED
+            && request.value == serde_json::Value::Bool(true)
+            && crate::sso::oidc::flow::chosen(&stored)
+            && let Err(message) = crate::sso::oidc::check::ready(&client, &stored).await
+        {
+            return Ok(invalid(&message));
+        }
     }
     if def.is_secret() {
         let text = request.value.as_str();

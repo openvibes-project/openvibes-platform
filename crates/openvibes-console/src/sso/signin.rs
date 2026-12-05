@@ -90,16 +90,31 @@ pub(crate) struct SsoStatus {
 #[utoipa::path(get, path = "/auth/v1/sso", tag = "authentication",
     responses((status = 200, description = "Whether single sign-on is offered", body = SsoStatus)))]
 pub(crate) async fn status(State(state): State<AuthHttpState>) -> Response {
+    // SAML's or OpenID Connect's, whichever is chosen and set up (#690).
     let enabled = state.public_origin_valid
-        && stored(&state)
-            .await
-            .and_then(|stored| provider::config(&stored, Utc::now()))
-            .is_some();
+        && stored(&state).await.is_some_and(|stored| {
+            provider::config(&stored, Utc::now()).is_some()
+                || super::oidc::flow::config(&stored).is_some()
+        });
     let mut response = axum::Json(SsoStatus { enabled }).into_response();
     response
         .headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response
+}
+
+/// The login page's button: on to the protocol chosen (#690).
+#[utoipa::path(get, path = "/auth/sso/start", tag = "authentication",
+    responses((status = 303, description = "To the chosen protocol's start")))]
+pub(crate) async fn start_chosen(State(state): State<AuthHttpState>) -> Response {
+    let oidc = stored(&state)
+        .await
+        .is_some_and(|stored| super::oidc::flow::chosen(&stored));
+    go(if oidc {
+        "/auth/oidc/start"
+    } else {
+        "/auth/saml/start"
+    })
 }
 
 /// Starts a sign-in: remembers the request and sends the browser on.
@@ -196,7 +211,7 @@ pub(crate) async fn acs(
             response
         }
         Err(reason) => {
-            record_refusal(&state, &headers, reason).await;
+            record_refusal(&state, &headers, "saml", reason).await;
             go(FAILED)
         }
     };
@@ -204,7 +219,12 @@ pub(crate) async fn acs(
     response
 }
 
-async fn record_refusal(state: &AuthHttpState, headers: &HeaderMap, reason: &'static str) {
+pub(super) async fn record_refusal(
+    state: &AuthHttpState,
+    headers: &HeaderMap,
+    method: &'static str,
+    reason: &'static str,
+) {
     let Ok(client) = state.pool.get().await else {
         return;
     };
@@ -214,7 +234,7 @@ async fn record_refusal(state: &AuthHttpState, headers: &HeaderMap, reason: &'st
         source_address: None,
         user_agent: user_agent.as_deref(),
     };
-    let _ = console_sso::refuse(&client, &context, reason).await;
+    let _ = console_sso::refuse(&client, &context, method, reason).await;
 }
 
 /// The reason code is a fixed word; it is the only thing recorded about why.
@@ -261,6 +281,18 @@ async fn sign_in(
     )
     .await
     .map_err(|_| "unavailable")?;
+    open_session(&mut client, headers, outcome, "saml", now).await
+}
+
+/// After `console_sso::sign_in`: a session for the person allowed in, or
+/// the refusal's reason word. Shared by SAML and OpenID Connect.
+pub(super) async fn open_session(
+    client: &mut platform_store::Client,
+    headers: &HeaderMap,
+    outcome: console_sso::SignIn,
+    method: &'static str,
+    now: chrono::DateTime<Utc>,
+) -> Result<String, &'static str> {
     let (user_id, auth_generation) = match outcome {
         console_sso::SignIn::Allowed {
             user_id,
@@ -277,7 +309,7 @@ async fn sign_in(
     let session_hash = session_digest(secret.cookie_value());
     let user_agent = bounded_user_agent(headers);
     let created = console_auth::create_session(
-        &mut client,
+        client,
         &console_auth::NewSession {
             session_sha256: &session_hash,
             previous_session_sha256: None,
@@ -287,7 +319,7 @@ async fn sign_in(
             now,
             idle_expires_at: now + Duration::minutes(30),
             absolute_expires_at: now + Duration::hours(8),
-            authentication_method: "saml",
+            authentication_method: method,
             audit: console_auth::AuditContext {
                 request_id: None,
                 source_address: None,
@@ -440,7 +472,7 @@ fn facts(
     })
 }
 
-fn plausible_email(email: &str) -> bool {
+pub(crate) fn plausible_email(email: &str) -> bool {
     email.len() <= 254
         && !email.chars().any(char::is_whitespace)
         && email.split_once('@').is_some_and(|(local, domain)| {

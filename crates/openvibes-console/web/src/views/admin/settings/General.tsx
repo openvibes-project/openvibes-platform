@@ -29,6 +29,16 @@ const SECTION_NOTES: Record<string, string> = {
 /** Server tuning (#582): listed last and folded, so the page opens on what people change. */
 const ADVANCED = new Set(["Agent connections", "Rule distribution"]);
 const CERTIFICATES = "sso.idp_certificates";
+/** Single sign-on: each protocol's own rows (#690); the other's are hidden. */
+const SAML_KEYS = new Set(["sso.idp_entity_id", "sso.idp_sso_url", CERTIFICATES, "sso.group_attribute", "sso.name_attribute", "sso.email_attribute"]);
+const OIDC_KEYS = new Set(["sso.oidc_issuer", "sso.oidc_client_id", "sso.oidc_client_secret", "sso.oidc_groups_claim", "sso.oidc_name_claim", "sso.oidc_email_claim"]);
+/** Words for choice values that are codes. */
+const CHOICE_LABELS: Record<string, string> = { saml: "SAML", oidc: "OpenID Connect" };
+/** Whether OpenID Connect is the chosen single sign-on protocol. */
+const oidcChosen = (items: readonly SettingView[]) => {
+  const p = items.find((i) => i.key === "sso.protocol");
+  return (p?.value ?? p?.default) === "oidc";
+};
 const slug = (section: string) => `general-${section.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
 
 export type Saved = { ok: boolean; message: string };
@@ -68,7 +78,7 @@ function Row({ setting, restartSaid }: { setting: SettingView; restartSaid: bool
           ? <Switch bare label={setting.label} checked={setting.value === true} busy={busy} disabled={off} onChange={(checked) => void ed.save(checked)} />
           : setting.kind === "choice"
           ? <Select label={setting.label} value={String(setting.value ?? setting.default ?? "")} disabled={off || busy} onChange={(word) => void ed.save(word)}
-              options={(setting.options ?? []).map((word) => ({ value: word, label: word }))} />
+              options={(setting.options ?? []).map((word) => ({ value: word, label: CHOICE_LABELS[word] ?? word }))} />
           : setting.key === CERTIFICATES
           ? <textarea className="textarea mono general-row__wide" rows={6} aria-label={setting.label} spellCheck={false} placeholder={"-----BEGIN CERTIFICATE-----\n…\n-----END CERTIFICATE-----"}
               value={text ?? String(setting.value ?? "")} disabled={off} readOnly={busy} aria-invalid={result?.ok === false || undefined}
@@ -118,10 +128,48 @@ function Certificates({ setting }: { setting: SettingView }) {
   );
 }
 
+/** Check the provider (#690): its configuration and keys, read now; nobody is signed in. */
+function OidcCheckRow() {
+  const [said, setSaid] = useState<{ ok: boolean; message: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const { can } = useSession();
+  const run = async () => {
+    setBusy(true);
+    try {
+      setSaid(await request<{ ok: boolean; message: string }>("POST", "/api/v1/sso/oidc/check"));
+    } catch (e) {
+      setSaid({ ok: false, message: e instanceof Error ? e.message : "The check could not run." });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="row row--between general-row">
+      <div className="stack general-row__text">
+        <strong>Check the provider</strong>
+        <span className="subtle">Reads its configuration and signing keys now; nobody is signed in. Single sign-on can be turned on once it passes.</span>
+        {said && <span className={said.ok ? "general-row__ok" : "general-row__error"} role={said.ok ? "status" : "alert"}>{said.ok ? "✓ " : "✗ "}{said.message}</span>}
+      </div>
+      <div className="stack general-row__control">
+        <button type="button" className="button button--primary" disabled={busy || !can("settings.manage")} onClick={() => void run()}>Check</button>
+      </div>
+    </div>
+  );
+}
+
 /** Our side of the connection, to copy into the identity provider. */
-function ServiceProvider() {
+function ServiceProvider({ oidc }: { oidc: boolean }) {
   const { data } = useResource<ServiceProviderView>("/api/v1/sso/service-provider");
   if (!data) return null;
+  if (oidc) return (
+    <div className="stack">
+      <strong>Enter this in your identity provider</strong>
+      <span className="subtle">Client type</span><span>Confidential, authorization code flow with PKCE</span>
+      <span className="subtle">Redirect URI</span><span className="mono">{data.oidc_redirect_uri}</span>
+      <span className="subtle">Scopes</span><span className="mono">{data.oidc_scopes}</span>
+      <span className="subtle">Groups in the ID token</span><span>Add a groups claim (Keycloak: a “Group Membership” mapper; Entra ID: “groups” in the token configuration).</span>
+    </div>
+  );
   return (
     <div className="stack">
       <strong>Enter this in your identity provider</strong>
@@ -136,7 +184,8 @@ export function GeneralBody({ settings, roles, names = new Map() }: { settings: 
   const every = [...new Set(settings.items.map((s) => s.section))];
   const sections = [...every.filter((s) => !ADVANCED.has(s)), ...every.filter((s) => ADVANCED.has(s))];
   const approvers = roles?.filter((r) => r.permissions.includes(APPROVE)).map((r) => r.name);
-  const rows = (s: string) => settings.items.filter((i) => i.section === s);
+  const oidc = oidcChosen(settings.items);
+  const rows = (s: string) => settings.items.filter((i) => i.section === s && !(oidc ? SAML_KEYS : OIDC_KEYS).has(i.key));
   const list = (s: string) => rows(s).map((item) => (
                     <div key={item.key} className="stack">
                       <Row setting={item} restartSaid={(SECTION_NOTES[s] ?? "").includes("applies the next time")} />
@@ -158,7 +207,7 @@ export function GeneralBody({ settings, roles, names = new Map() }: { settings: 
               {sections.map((s) => (
                 <li key={s}>
                   <a href={`#${slug(s)}`} onClick={(e) => { e.preventDefault(); document.getElementById(slug(s))?.scrollIntoView(); }}>{s}</a>
-                  <span className="subtle num">{settings.items.filter((i) => i.section === s).length}</span>
+                  <span className="subtle num">{rows(s).length}</span>
                 </li>
               ))}
             </ul>
@@ -174,7 +223,8 @@ export function GeneralBody({ settings, roles, names = new Map() }: { settings: 
                   {ADVANCED.has(s)
                     ? <details><summary className="link-button">Show the {rows(s).length} settings</summary><div className="stack">{list(s)}</div></details>
                     : list(s)}
-                  {s === "Single sign-on" && <ServiceProvider />}
+                  {s === "Single sign-on" && oidc && <OidcCheckRow />}
+                  {s === "Single sign-on" && <ServiceProvider oidc={oidc} />}
                 </div>
               </Card>
             </div>
