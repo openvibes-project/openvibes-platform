@@ -12,6 +12,7 @@ use crate::http::AuthHttpState;
 
 mod certificates;
 mod change;
+pub(crate) mod oidc;
 mod provider;
 pub(crate) mod service_provider;
 pub(crate) mod signin;
@@ -35,10 +36,12 @@ pub(crate) fn managed_by_sso() -> axum::response::Response {
 
 /// The console's API paths.
 pub(crate) fn api_routes() -> Router<AuthHttpState> {
-    Router::new().route(
-        "/v1/sso/service-provider",
-        get(service_provider::service_provider),
-    )
+    Router::new()
+        .route(
+            "/v1/sso/service-provider",
+            get(service_provider::service_provider),
+        )
+        .route("/v1/sso/oidc/check", post(oidc::check::check))
 }
 
 /// The paths under `/auth` that need no session: the identity provider
@@ -47,6 +50,9 @@ pub(crate) fn auth_routes() -> Router<AuthHttpState> {
     Router::new()
         .route("/saml/metadata", get(service_provider::metadata))
         .route("/saml/start", get(signin::start))
+        .route("/sso/start", get(signin::start_chosen))
+        .route("/oidc/start", get(oidc::flow::start))
+        .route("/oidc/callback", get(oidc::flow::callback))
         .route(
             "/saml/acs",
             post(signin::acs).layer(DefaultBodyLimit::max(1024 * 1024)),

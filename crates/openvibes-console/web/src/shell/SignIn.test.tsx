@@ -5,7 +5,7 @@ import { SsoOption } from "./SignIn";
 describe("SsoOption", () => {
   it("offers single sign-on only when it is on", () => {
     const on = renderToStaticMarkup(<SsoOption enabled failed={false} />);
-    expect(on).toContain('href="/auth/saml/start"');
+    expect(on).toContain('href="/auth/sso/start"');
     expect(on).toContain("Sign in with single sign-on");
     expect(renderToStaticMarkup(<SsoOption enabled={false} failed={false} />)).toBe("");
   });

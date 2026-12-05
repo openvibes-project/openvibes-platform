@@ -10670,6 +10670,36 @@
         }
       }
     },
+    "/api/v1/sso/oidc/check": {
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "operationId": "check",
+        "responses": {
+          "200": {
+            "description": "What the check found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OidcCheck"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Needs settings.manage",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sso/service-provider": {
       "get": {
         "tags": [
@@ -20191,6 +20221,24 @@
           }
         }
       },
+      "OidcCheck": {
+        "type": "object",
+        "description": "What the check found.",
+        "required": [
+          "ok",
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "What it found, or what is wrong and where to look."
+          },
+          "ok": {
+            "type": "boolean",
+            "description": "The provider answered with a usable configuration and keys."
+          }
+        }
+      },
       "OneTimePassword": {
         "type": "object",
         "description": "A reset password, shown only in this response.",
@@ -23341,7 +23389,9 @@
         "required": [
           "entity_id",
           "acs_url",
-          "metadata_url"
+          "metadata_url",
+          "oidc_redirect_uri",
+          "oidc_scopes"
         ],
         "properties": {
           "acs_url": {
@@ -23355,6 +23405,14 @@
           "metadata_url": {
             "type": "string",
             "description": "The metadata document with both, for importing."
+          },
+          "oidc_redirect_uri": {
+            "type": "string",
+            "description": "OpenID Connect (#690): the redirect URI to register."
+          },
+          "oidc_scopes": {
+            "type": "string",
+            "description": "OpenID Connect: the scopes the console asks for."
           }
         }
       },

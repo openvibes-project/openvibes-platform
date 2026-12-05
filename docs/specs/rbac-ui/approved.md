@@ -389,3 +389,10 @@ host page (17) and the shared layout.
         activity, False positive, Fixed; the spec adds Risk accepted, which
         exists today);
       - Notes and timeline: write a note at the top, newest first.
+33. **Sign in through OpenID Connect** (user, 2026-12-05, all 6 "LGTM"; #690; screens in `docs/specs/oidc-ui/oidc-1.png` to `oidc-6.png`, drawn over the demo build's Settings › General).
+    - **Single sign-on card:** a new **Protocol** row under the switch, SAML or OpenID Connect, one provider at a time; each keeps its own values, so switching back finds them again.
+    - **OpenID Connect's rows:** Issuer (endpoints and signing keys read from `/.well-known/openid-configuration` under it), Client ID, Client secret (stored like the other secrets, shown only as set, with Replace), Groups claim (`groups`), Name claim (`name`), Email claim (`email`), Remove inactive single sign-on users.
+    - **Check the provider:** reads the configuration and signing keys now, nobody signed in; says what it found ("✓ Keycloak at … · 2 signing keys · PKCE supported · the ID token carries groups") or what is wrong and where to look (a 404 on the configuration names the issuer to check).
+    - **The switch** stays off until issuer, client ID and secret are in and a check passed.
+    - **Enter this in your identity provider:** confidential client, authorization code flow with PKCE; the redirect URI (`…/auth/oidc/callback`); scopes `openid profile email`; how to put groups in the ID token (Keycloak's Group Membership mapper, Entra ID's groups claim).
+    - **Sign-in page and refusal notice:** unchanged ("Sign in with single sign-on"). People linked by issuer and subject, never email; roles from the groups claim at every sign-in; no matching group is refused and not created; audit method `oidc`, a reason code on refusals.

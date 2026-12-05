@@ -127,6 +127,19 @@ pub(crate) async fn authenticated_session(
     if !crate::assistant::shown(&state.assistant).await {
         capabilities.retain(|capability| capability.permission != crate::Permission::AssistantUse);
     }
+    // Single sign-on: the protocol chosen now (one at a time, #690). A
+    // session from before a switch of protocol may show the new one for the
+    // rest of its eight hours: sessions do not store how they began.
+    let method = if active.auth_source != "sso" {
+        crate::AuthenticationMethod::LocalPassword
+    } else if platform_store::console_settings::oidc_chosen(&client)
+        .await
+        .unwrap_or(false)
+    {
+        crate::AuthenticationMethod::Oidc
+    } else {
+        crate::AuthenticationMethod::Saml
+    };
     let picture = console_people::picture_etag(&client, &active.user_id)
         .await
         .unwrap_or(None);
@@ -137,11 +150,7 @@ pub(crate) async fn authenticated_session(
             display_name: active.display_name,
             username: Some(active.username),
         },
-        authentication_method: if active.auth_source == "sso" {
-            crate::AuthenticationMethod::Saml
-        } else {
-            crate::AuthenticationMethod::LocalPassword
-        },
+        authentication_method: method,
         authentication_level: crate::AuthenticationLevel::SingleFactor,
         capabilities,
         csrf_token: csrf,

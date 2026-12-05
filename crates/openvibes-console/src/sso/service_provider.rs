@@ -24,6 +24,10 @@ pub(crate) struct ServiceProviderView {
     pub acs_url: String,
     /// The metadata document with both, for importing.
     pub metadata_url: String,
+    /// OpenID Connect (#690): the redirect URI to register.
+    pub oidc_redirect_uri: String,
+    /// OpenID Connect: the scopes the console asks for.
+    pub oidc_scopes: String,
 }
 
 pub(super) fn addresses(origin: &str) -> ServiceProviderView {
@@ -32,6 +36,8 @@ pub(super) fn addresses(origin: &str) -> ServiceProviderView {
         entity_id: format!("{origin}/auth/saml/metadata"),
         acs_url: format!("{origin}/auth/saml/acs"),
         metadata_url: format!("{origin}/auth/saml/metadata"),
+        oidc_redirect_uri: super::oidc::flow::redirect_uri(origin),
+        oidc_scopes: super::oidc::flow::SCOPES.into(),
     }
 }
 

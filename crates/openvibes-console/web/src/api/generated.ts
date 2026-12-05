@@ -2083,6 +2083,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sso/oidc/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sso/service-provider": {
         parameters: {
             query?: never;
@@ -5751,6 +5767,13 @@ export interface components {
              */
             value: number;
         };
+        /** @description What the check found. */
+        OidcCheck: {
+            /** @description What it found, or what is wrong and where to look. */
+            message: string;
+            /** @description The provider answered with a usable configuration and keys. */
+            ok: boolean;
+        };
         /** @description A reset password, shown only in this response. */
         OneTimePassword: {
             /** Format: password */
@@ -7090,6 +7113,10 @@ export interface components {
             entity_id: string;
             /** @description The metadata document with both, for importing. */
             metadata_url: string;
+            /** @description OpenID Connect (#690): the redirect URI to register. */
+            oidc_redirect_uri: string;
+            /** @description OpenID Connect: the scopes the console asks for. */
+            oidc_scopes: string;
         };
         /** @description Open alarms from the service's programs. */
         ServiceRelatedAlarmsView: {
@@ -16713,6 +16740,35 @@ export interface operations {
             };
             /** @description No visible host has it */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    check: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the check found */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OidcCheck"];
+                };
+            };
+            /** @description Needs settings.manage */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

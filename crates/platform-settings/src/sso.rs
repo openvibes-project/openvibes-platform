@@ -16,16 +16,41 @@ pub const NAME_ATTRIBUTE: &str = "sso.name_attribute";
 pub const EMAIL_ATTRIBUTE: &str = "sso.email_attribute";
 /// Days without a sign-in before a single sign-on user is removed.
 pub const REMOVE_INACTIVE_DAYS: &str = "sso.remove_inactive_days";
+/// SAML or OpenID Connect (#690): one provider at a time.
+pub const PROTOCOL: &str = "sso.protocol";
+/// The OpenID Connect provider's issuer.
+pub const OIDC_ISSUER: &str = "sso.oidc_issuer";
+/// The console's client ID there.
+pub const OIDC_CLIENT_ID: &str = "sso.oidc_client_id";
+/// The console's client secret there (a secret the console reads).
+pub const OIDC_CLIENT_SECRET: &str = "sso.oidc_client_secret";
+/// The ID token claim that lists the groups.
+pub const OIDC_GROUPS_CLAIM: &str = "sso.oidc_groups_claim";
+/// The ID token claim with the display name.
+pub const OIDC_NAME_CLAIM: &str = "sso.oidc_name_claim";
+/// The ID token claim with the email address.
+pub const OIDC_EMAIL_CLAIM: &str = "sso.oidc_email_claim";
 
 const SECTION: &str = "Single sign-on";
 
-pub(crate) static DEFINITIONS: [Definition; 8] = [
+pub(crate) static DEFINITIONS: [Definition; 15] = [
     Definition {
         key: ENABLED,
         section: SECTION,
         label: "Single sign-on",
-        help: "Needs the entity ID, sign-in address and a current certificate below. The login page then offers single sign-on. The local admin always signs in with a password.",
+        help: "Needs the entity ID, sign-in address and a current certificate below (SAML), or the issuer, client ID and secret and a passing check (OpenID Connect). The login page then offers single sign-on. The local admin always signs in with a password.",
         kind: Kind::Bool { default: false },
+        applies: Applies::Live,
+    },
+    Definition {
+        key: PROTOCOL,
+        section: SECTION,
+        label: "Protocol",
+        help: "SAML or OpenID Connect, one at a time. Each keeps its own values: switching back finds them again.",
+        kind: Kind::Choice {
+            options: &["saml", "oidc"],
+            default: "saml",
+        },
         applies: Applies::Live,
     },
     Definition {
@@ -88,6 +113,69 @@ pub(crate) static DEFINITIONS: [Definition; 8] = [
         section: SECTION,
         label: "Email attribute name",
         help: "The attribute that holds the person's email address.",
+        kind: Kind::Text {
+            check: Text::Plain,
+            default: "email",
+        },
+        applies: Applies::Live,
+    },
+    Definition {
+        key: OIDC_ISSUER,
+        section: SECTION,
+        label: "Issuer",
+        help: "The provider's address. Its endpoints and signing keys are read from /.well-known/openid-configuration under it.",
+        kind: Kind::Text {
+            check: Text::HttpsUrlOrEmpty,
+            default: "",
+        },
+        applies: Applies::Live,
+    },
+    Definition {
+        key: OIDC_CLIENT_ID,
+        section: SECTION,
+        label: "Client ID",
+        help: "The application's ID in the provider.",
+        kind: Kind::Text {
+            check: Text::Plain,
+            default: "",
+        },
+        applies: Applies::Live,
+    },
+    Definition {
+        key: OIDC_CLIENT_SECRET,
+        section: SECTION,
+        label: "Client secret",
+        help: "Stored like the console's other secrets; shown only as set or not set.",
+        kind: Kind::Secret,
+        applies: Applies::Live,
+    },
+    Definition {
+        key: OIDC_GROUPS_CLAIM,
+        section: SECTION,
+        label: "Groups claim",
+        help: "The ID token claim that lists a person's groups. A group named like a role gives that role.",
+        kind: Kind::Text {
+            check: Text::Plain,
+            default: "groups",
+        },
+        applies: Applies::Live,
+    },
+    Definition {
+        key: OIDC_NAME_CLAIM,
+        section: SECTION,
+        label: "Name claim",
+        help: "The claim that holds the person's display name.",
+        kind: Kind::Text {
+            check: Text::Plain,
+            default: "name",
+        },
+        applies: Applies::Live,
+    },
+    Definition {
+        key: OIDC_EMAIL_CLAIM,
+        section: SECTION,
+        label: "Email claim",
+        help: "The claim that holds the person's email address.",
         kind: Kind::Text {
             check: Text::Plain,
             default: "email",

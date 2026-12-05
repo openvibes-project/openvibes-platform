@@ -171,11 +171,13 @@ pub struct SecretInfo {
     pub changed_by: String,
 }
 
-/// The table a secret lives in: the console's own (`assistant.*`, which the
+/// The table a secret lives in: the console's own (`assistant.*` and the
+/// OpenID Connect client secret, which the
 /// console process must read to use) or the services' (`service_secrets`,
 /// which the console role can write but not read).
 fn secret_table(key: &str) -> &'static str {
-    if key.starts_with("assistant.") {
+    // The OpenID Connect client secret is the console's to send (#690).
+    if key.starts_with("assistant.") || key == "sso.oidc_client_secret" {
         "console_secrets"
     } else {
         "service_secrets"
@@ -318,4 +320,18 @@ pub async fn require_approval(tx: &impl GenericClient) -> Result<bool, StoreErro
         )
         .await?;
     Ok(row.is_some_and(|row| row.get::<_, Value>(0).as_bool().unwrap_or(false)))
+}
+
+/// Whether OpenID Connect is the chosen single sign-on protocol (#690).
+///
+/// # Errors
+/// The database could not be read.
+pub async fn oidc_chosen(client: &impl GenericClient) -> Result<bool, StoreError> {
+    let row = client
+        .query_opt(
+            "SELECT value FROM console_settings WHERE key = 'sso.protocol'",
+            &[],
+        )
+        .await?;
+    Ok(row.is_some_and(|row| row.get::<_, Value>(0).as_str() == Some("oidc")))
 }
