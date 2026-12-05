@@ -3,14 +3,15 @@
 use axum::{
     extract::{Path, Query, State, rejection::QueryRejection},
     http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
+    response::IntoResponse,
 };
 use chrono::{SecondsFormat, Utc};
 use serde::Deserialize;
 
+use crate::http::failure::{Handled, internal};
 use crate::http::validate::invalid_finding_query;
 use crate::{
-    access::guard::{authenticated_agent_scope, unavailable_auth},
+    access::guard::authenticated_agent_scope,
     http::{
         AuthHttpState,
         problem::{ProblemDetails, problem_response},
@@ -52,32 +53,23 @@ struct LatestFindingCursorToken {
 pub(crate) async fn authenticated_finding_summary(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
-) -> Response {
-    let scope = match authenticated_agent_scope(&state, &headers, crate::Permission::ComplianceRead)
-        .await
-    {
-        Ok(scope) => scope,
-        Err(response) => return response,
-    };
-    let client = match state.pool.get().await {
-        Ok(client) => client,
-        Err(_) => return unavailable_auth(),
-    };
-    match platform_store::console_read::finding_summary_in_scope(&client, &scope).await {
-        Ok(summary) => (
-            StatusCode::OK,
-            axum::Json(crate::FindingSummary {
-                total: summary.total.try_into().unwrap_or_default(),
-                impacted_agents: summary.impacted_agents.try_into().unwrap_or_default(),
-                critical: summary.critical.try_into().unwrap_or_default(),
-                high: summary.high.try_into().unwrap_or_default(),
-                medium: summary.medium.try_into().unwrap_or_default(),
-                low: summary.low.try_into().unwrap_or_default(),
-            }),
-        )
-            .into_response(),
-        Err(_) => unavailable_auth(),
-    }
+) -> Handled {
+    let scope =
+        authenticated_agent_scope(&state, &headers, crate::Permission::ComplianceRead).await?;
+    let client = state.pool.get().await?;
+    let summary = platform_store::console_read::finding_summary_in_scope(&client, &scope).await?;
+    Ok((
+        StatusCode::OK,
+        axum::Json(crate::FindingSummary {
+            total: summary.total.try_into().unwrap_or_default(),
+            impacted_agents: summary.impacted_agents.try_into().unwrap_or_default(),
+            critical: summary.critical.try_into().unwrap_or_default(),
+            high: summary.high.try_into().unwrap_or_default(),
+            medium: summary.medium.try_into().unwrap_or_default(),
+            low: summary.low.try_into().unwrap_or_default(),
+        }),
+    )
+        .into_response())
 }
 
 #[utoipa::path(
@@ -102,24 +94,20 @@ pub(crate) async fn authenticated_latest_findings(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     query: Result<Query<LatestFindingListParams>, QueryRejection>,
-) -> Response {
+) -> Handled {
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     use platform_store::console_read::{
         LatestCursor, LatestQuery, PageLimit, Severity, latest_findings_in_scope,
     };
 
-    let scope = match authenticated_agent_scope(&state, &headers, crate::Permission::ComplianceRead)
-        .await
-    {
-        Ok(scope) => scope,
-        Err(response) => return response,
-    };
+    let scope =
+        authenticated_agent_scope(&state, &headers, crate::Permission::ComplianceRead).await?;
     let Query(params) = match query {
         Ok(query) => query,
-        Err(_) => return invalid_finding_query(),
+        Err(_) => return Ok(invalid_finding_query()),
     };
     let Some(limit) = PageLimit::new(params.limit.unwrap_or(crate::DEFAULT_PAGE_SIZE)) else {
-        return invalid_finding_query();
+        return Ok(invalid_finding_query());
     };
     let severity = match params.severity.as_deref() {
         None => None,
@@ -127,23 +115,23 @@ pub(crate) async fn authenticated_latest_findings(
         Some("high") => Some(Severity::High),
         Some("medium") => Some(Severity::Medium),
         Some("low") => Some(Severity::Low),
-        Some(_) => return invalid_finding_query(),
+        Some(_) => return Ok(invalid_finding_query()),
     };
     let after = match params.cursor.as_deref() {
         None => None,
         Some(encoded) if encoded.len() <= crate::MAX_CURSOR_LENGTH => {
             let decoded = match URL_SAFE_NO_PAD.decode(encoded) {
                 Ok(decoded) => decoded,
-                Err(_) => return invalid_finding_query(),
+                Err(_) => return Ok(invalid_finding_query()),
             };
             let token = match serde_json::from_slice::<LatestFindingCursorToken>(&decoded) {
                 Ok(token) if token.severity == params.severity && token.scope == scope => token,
-                _ => return invalid_finding_query(),
+                _ => return Ok(invalid_finding_query()),
             };
             let last_observed_at =
                 match chrono::DateTime::parse_from_rfc3339(&token.last_observed_at) {
                     Ok(value) => value.with_timezone(&Utc),
-                    Err(_) => return invalid_finding_query(),
+                    Err(_) => return Ok(invalid_finding_query()),
                 };
             Some(LatestCursor {
                 last_observed_at,
@@ -152,13 +140,10 @@ pub(crate) async fn authenticated_latest_findings(
                 rule_id: token.rule_id,
             })
         }
-        Some(_) => return invalid_finding_query(),
+        Some(_) => return Ok(invalid_finding_query()),
     };
-    let client = match state.pool.get().await {
-        Ok(client) => client,
-        Err(_) => return unavailable_auth(),
-    };
-    let page = match latest_findings_in_scope(
+    let client = state.pool.get().await?;
+    let page = latest_findings_in_scope(
         &client,
         &LatestQuery {
             severity,
@@ -171,11 +156,7 @@ pub(crate) async fn authenticated_latest_findings(
         },
         &scope,
     )
-    .await
-    {
-        Ok(page) => page,
-        Err(_) => return unavailable_auth(),
-    };
+    .await?;
     let items = page.items.into_iter().map(latest_finding_view).collect();
     let next_cursor = match page.next {
         None => None,
@@ -190,13 +171,12 @@ pub(crate) async fn authenticated_latest_findings(
                 rule_set_id: cursor.rule_set_id,
                 rule_id: cursor.rule_id,
             };
-            match serde_json::to_vec(&token) {
-                Ok(token) => Some(URL_SAFE_NO_PAD.encode(token)),
-                Err(_) => return unavailable_auth(),
-            }
+            let token =
+                serde_json::to_vec(&token).map_err(|error| internal("cursor token", error))?;
+            Some(URL_SAFE_NO_PAD.encode(token))
         }
     };
-    (
+    Ok((
         StatusCode::OK,
         axum::Json(crate::FindingPage {
             items,
@@ -204,7 +184,7 @@ pub(crate) async fn authenticated_latest_findings(
             generated_at: Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true),
         }),
     )
-        .into_response()
+        .into_response())
 }
 
 pub(super) fn latest_finding_view(
@@ -271,17 +251,10 @@ pub(crate) async fn authenticated_latest_finding(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path((agent_id, rule_set_id, rule_id)): Path<(String, String, String)>,
-) -> Response {
-    let scope = match authenticated_agent_scope(&state, &headers, crate::Permission::ComplianceRead)
-        .await
-    {
-        Ok(scope) => scope,
-        Err(response) => return response,
-    };
-    let client = match state.pool.get().await {
-        Ok(client) => client,
-        Err(_) => return unavailable_auth(),
-    };
+) -> Handled {
+    let scope =
+        authenticated_agent_scope(&state, &headers, crate::Permission::ComplianceRead).await?;
+    let client = state.pool.get().await?;
     let rule_set_id = if rule_set_id == "~unknown" {
         ""
     } else {
@@ -294,13 +267,12 @@ pub(crate) async fn authenticated_latest_finding(
         &rule_id,
         &scope,
     )
-    .await
+    .await?
     {
-        Ok(Some(finding)) => axum::Json(latest_finding_view(finding)).into_response(),
-        Ok(None) => problem_response(ProblemDetails::not_found(
+        Some(finding) => Ok(axum::Json(latest_finding_view(finding)).into_response()),
+        None => Ok(problem_response(ProblemDetails::not_found(
             "compliance_finding_not_found",
             "Compliance finding not found",
-        )),
-        Err(_) => unavailable_auth(),
+        ))),
     }
 }

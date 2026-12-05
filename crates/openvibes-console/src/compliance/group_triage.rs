@@ -3,13 +3,14 @@
 use axum::{
     extract::{Json, Path, State},
     http::{HeaderMap, HeaderName, HeaderValue, StatusCode},
-    response::{IntoResponse, Response},
+    response::IntoResponse,
 };
 use chrono::Utc;
 
 use super::triage::triage_view;
+use crate::http::failure::Handled;
 use crate::{
-    access::guard::{authenticated_permission, unavailable_auth},
+    access::guard::authenticated_permission,
     http::{
         AuthHttpState,
         problem::{ProblemDetails, next_request_id, problem_response},
@@ -22,22 +23,18 @@ pub(crate) async fn update_authenticated_finding_group_triage(
     headers: HeaderMap,
     Path((rule_set_id, rule_id)): Path<(String, String)>,
     payload: Result<Json<crate::BulkFindingTriageRequest>, axum::extract::rejection::JsonRejection>,
-) -> Response {
+) -> Handled {
     let (scope, user_id) =
-        match authenticated_permission(&state, &headers, crate::Permission::ComplianceTriage, true)
-            .await
-        {
-            Ok(v) => v,
-            Err(r) => return r,
-        };
+        authenticated_permission(&state, &headers, crate::Permission::ComplianceTriage, true)
+            .await?;
     let Json(payload) = match payload {
         Ok(v) => v,
         Err(_) => {
-            return problem_response(ProblemDetails::new(
+            return Ok(problem_response(ProblemDetails::new(
                 StatusCode::BAD_REQUEST,
                 "invalid_request",
                 "Triage request is invalid",
-            ));
+            )));
         }
     };
     if payload.changes.is_empty()
@@ -48,11 +45,11 @@ pub(crate) async fn update_authenticated_finding_group_triage(
                 || x.agent_id.chars().any(char::is_control)
         })
     {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::BAD_REQUEST,
             "invalid_triage",
             "Select between 1 and 100 endpoints",
-        ));
+        )));
     }
     let expiry = match payload
         .accepted_until
@@ -62,11 +59,11 @@ pub(crate) async fn update_authenticated_finding_group_triage(
     {
         Ok(v) => v.map(|v| v.with_timezone(&Utc)),
         Err(_) => {
-            return problem_response(ProblemDetails::new(
+            return Ok(problem_response(ProblemDetails::new(
                 StatusCode::BAD_REQUEST,
                 "invalid_expiry",
                 "accepted_until must be an RFC 3339 timestamp",
-            ));
+            )));
         }
     };
     let actual_rule_set = if rule_set_id == "~unknown" {
@@ -79,10 +76,7 @@ pub(crate) async fn update_authenticated_finding_group_triage(
         .iter()
         .map(|v| (v.agent_id.clone(), v.version))
         .collect();
-    let mut client = match state.pool.get().await {
-        Ok(v) => v,
-        Err(_) => return unavailable_auth(),
-    };
+    let mut client = state.pool.get().await?;
     let request_id = next_request_id();
     match platform_store::console_triage::update_many_with_request_id(
         &mut client,
@@ -98,9 +92,9 @@ pub(crate) async fn update_authenticated_finding_group_triage(
         Some(&request_id),
         Utc::now(),
     )
-    .await
+    .await?
     {
-        Ok(platform_store::console_triage::BulkTriageUpdate::Updated(records)) => {
+        platform_store::console_triage::BulkTriageUpdate::Updated(records) => {
             let updated = changes
                 .iter()
                 .zip(records)
@@ -112,9 +106,9 @@ pub(crate) async fn update_authenticated_finding_group_triage(
                 HeaderValue::from_str(&request_id)
                     .expect("generated request IDs are valid headers"),
             );
-            response
+            Ok(response)
         }
-        Ok(platform_store::console_triage::BulkTriageUpdate::Stale(items)) => {
+        platform_store::console_triage::BulkTriageUpdate::Stale(items) => {
             let mut p = ProblemDetails::new(
                 StatusCode::PRECONDITION_FAILED,
                 "stale_triage",
@@ -133,35 +127,34 @@ pub(crate) async fn update_authenticated_finding_group_triage(
                     })
                     .collect(),
             );
-            problem_response(p)
+            Ok(problem_response(p))
         }
-        Ok(platform_store::console_triage::BulkTriageUpdate::NotFound) => {
-            problem_response(ProblemDetails::not_found(
+        platform_store::console_triage::BulkTriageUpdate::NotFound => {
+            Ok(problem_response(ProblemDetails::not_found(
                 "compliance_finding_not_found",
                 "Compliance finding group or endpoint not found",
-            ))
+            )))
         }
-        Ok(platform_store::console_triage::BulkTriageUpdate::InvalidTransition) => {
-            problem_response(ProblemDetails::new(
+        platform_store::console_triage::BulkTriageUpdate::InvalidTransition => {
+            Ok(problem_response(ProblemDetails::new(
                 StatusCode::CONFLICT,
                 "invalid_transition",
                 "Requested triage transition is not allowed",
-            ))
+            )))
         }
-        Ok(platform_store::console_triage::BulkTriageUpdate::InvalidFields) => {
-            problem_response(ProblemDetails::new(
+        platform_store::console_triage::BulkTriageUpdate::InvalidFields => {
+            Ok(problem_response(ProblemDetails::new(
                 StatusCode::BAD_REQUEST,
                 "invalid_triage",
                 "Triage state, note, expiry, or selection is invalid",
-            ))
+            )))
         }
-        Ok(platform_store::console_triage::BulkTriageUpdate::AssigneeUnavailable) => {
-            problem_response(ProblemDetails::new(
+        platform_store::console_triage::BulkTriageUpdate::AssigneeUnavailable => {
+            Ok(problem_response(ProblemDetails::new(
                 StatusCode::BAD_REQUEST,
                 "invalid_assignee",
                 "Assignee must be an enabled analyst or admin",
-            ))
+            )))
         }
-        Err(_) => unavailable_auth(),
     }
 }

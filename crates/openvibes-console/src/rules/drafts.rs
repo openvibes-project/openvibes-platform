@@ -21,10 +21,9 @@ use serde_json::Value;
 
 use super::draft_check::{check, known_set, other_programs, rule_json};
 use super::draft_types::{RuleCheck, RuleDraftInput, RuleDraftList, RuleDraftView};
+use crate::http::failure::{Handled, internal};
 use crate::{
-    Permission, ProblemDetails,
-    access::guard::{authenticated_permission, unavailable_auth},
-    http::AuthHttpState,
+    Permission, ProblemDetails, access::guard::authenticated_permission, http::AuthHttpState,
     http::problem::problem_response,
 };
 
@@ -77,28 +76,21 @@ pub(crate) async fn list_drafts(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path(rule_set_id): Path<String>,
-) -> Response {
+) -> Handled {
     let (scope, _) =
-        match authenticated_permission(&state, &headers, Permission::SiteRulesRead, false).await {
-            Ok(context) => context,
-            Err(response) => return response,
-        };
+        authenticated_permission(&state, &headers, Permission::SiteRulesRead, false).await?;
     if !matches!(scope, platform_store::console_read::AgentScope::Global) {
-        return global_only();
+        return Ok(global_only());
     }
     if !known_set(&rule_set_id) {
-        return unknown_set();
+        return Ok(unknown_set());
     }
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    match store::list(&client, &rule_set_id).await {
-        Ok(drafts) => Json(RuleDraftList {
-            items: drafts.into_iter().filter_map(view).collect(),
-        })
-        .into_response(),
-        Err(_) => unavailable_auth(),
-    }
+    let client = state.pool.get().await?;
+    let drafts = store::list(&client, &rule_set_id).await?;
+    Ok(Json(RuleDraftList {
+        items: drafts.into_iter().filter_map(view).collect(),
+    })
+    .into_response())
 }
 
 #[utoipa::path(post, path = "/api/v1/rule-drafts/{rule_set_id}/{rule_id}/check", tag = "rules",
@@ -111,38 +103,31 @@ pub(crate) async fn check_draft(
     headers: HeaderMap,
     Path((rule_set_id, rule_id)): Path<(String, String)>,
     payload: Result<Json<RuleDraftInput>, JsonRejection>,
-) -> Response {
+) -> Handled {
     let (scope, _) =
-        match authenticated_permission(&state, &headers, Permission::SiteRulesWrite, true).await {
-            Ok(context) => context,
-            Err(response) => return response,
-        };
+        authenticated_permission(&state, &headers, Permission::SiteRulesWrite, true).await?;
     if !matches!(scope, platform_store::console_read::AgentScope::Global) {
-        return global_only();
+        return Ok(global_only());
     }
     if !known_set(&rule_set_id) {
-        return unknown_set();
+        return Ok(unknown_set());
     }
     let Ok(Json(input)) = payload else {
-        return invalid_body();
+        return Ok(invalid_body());
     };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    let Ok(drafts) = store::list(&client, &rule_set_id).await else {
-        return unavailable_auth();
-    };
+    let client = state.pool.get().await?;
+    let drafts = store::list(&client, &rule_set_id).await?;
     let problems = check(
         &rule_set_id,
         &rule_id,
         &input,
         &other_programs(&drafts, &rule_id),
     );
-    Json(RuleCheck {
+    Ok(Json(RuleCheck {
         ok: problems.is_empty(),
         problems,
     })
-    .into_response()
+    .into_response())
 }
 
 fn invalid_body() -> Response {
@@ -164,27 +149,20 @@ pub(crate) async fn save_draft(
     headers: HeaderMap,
     Path((rule_set_id, rule_id)): Path<(String, String)>,
     payload: Result<Json<RuleDraftInput>, JsonRejection>,
-) -> Response {
+) -> Handled {
     let (scope, actor) =
-        match authenticated_permission(&state, &headers, Permission::SiteRulesWrite, true).await {
-            Ok(context) => context,
-            Err(response) => return response,
-        };
+        authenticated_permission(&state, &headers, Permission::SiteRulesWrite, true).await?;
     if !matches!(scope, platform_store::console_read::AgentScope::Global) {
-        return global_only();
+        return Ok(global_only());
     }
     if !known_set(&rule_set_id) {
-        return unknown_set();
+        return Ok(unknown_set());
     }
     let Ok(Json(input)) = payload else {
-        return invalid_body();
+        return Ok(invalid_body());
     };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    let Ok(drafts) = store::list(&client, &rule_set_id).await else {
-        return unavailable_auth();
-    };
+    let client = state.pool.get().await?;
+    let drafts = store::list(&client, &rule_set_id).await?;
     let problems = check(
         &rule_set_id,
         &rule_id,
@@ -192,45 +170,37 @@ pub(crate) async fn save_draft(
         &other_programs(&drafts, &rule_id),
     );
     if !problems.is_empty() {
-        return (
+        return Ok((
             StatusCode::UNPROCESSABLE_ENTITY,
             Json(RuleCheck {
                 ok: false,
                 problems,
             }),
         )
-            .into_response();
+            .into_response());
     }
     let earlier = drafts.iter().find(|draft| draft.rule_id == rule_id);
     if earlier.is_none() && drafts.len() >= MAX_DRAFTS {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::CONFLICT,
             "too_many_rules",
             "A rule set keeps at most 512 rules",
-        ));
+        )));
     }
     let version = next_version(&rule_set_id, &rule_id, &input, earlier);
     let rule = rule_json(&rule_set_id, &rule_id, version, &input);
-    let saved = match store::put(&client, &rule_set_id, &rule_id, &rule, &actor, Utc::now()).await {
-        Ok(saved) => saved,
-        Err(_) => return unavailable_auth(),
-    };
-    if platform_store::audit::record(
+    let saved = store::put(&client, &rule_set_id, &rule_id, &rule, &actor, Utc::now()).await?;
+    platform_store::audit::record(
         &client,
         &actor,
         "rule_draft.saved",
         Some(&format!("{rule_set_id}/{rule_id} v{version}")),
         "success",
     )
-    .await
-    .is_err()
-    {
-        return unavailable_auth();
-    }
-    match view(saved) {
-        Some(saved) => Json(saved).into_response(),
-        None => unavailable_auth(),
-    }
+    .await?;
+    let saved =
+        view(saved).ok_or_else(|| internal("rule draft view", "stored draft does not parse"))?;
+    Ok(Json(saved).into_response())
 }
 
 /// 1 for a new rule; the earlier version when nothing changed; else one more.
@@ -263,41 +233,31 @@ pub(crate) async fn delete_draft(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path((rule_set_id, rule_id)): Path<(String, String)>,
-) -> Response {
+) -> Handled {
     let (scope, actor) =
-        match authenticated_permission(&state, &headers, Permission::SiteRulesWrite, true).await {
-            Ok(context) => context,
-            Err(response) => return response,
-        };
+        authenticated_permission(&state, &headers, Permission::SiteRulesWrite, true).await?;
     if !matches!(scope, platform_store::console_read::AgentScope::Global) {
-        return global_only();
+        return Ok(global_only());
     }
     if !known_set(&rule_set_id) {
-        return unknown_set();
+        return Ok(unknown_set());
     }
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    match store::delete(&client, &rule_set_id, &rule_id).await {
-        Ok(true) => {
-            if platform_store::audit::record(
+    let client = state.pool.get().await?;
+    match store::delete(&client, &rule_set_id, &rule_id).await? {
+        true => {
+            platform_store::audit::record(
                 &client,
                 &actor,
                 "rule_draft.deleted",
                 Some(&format!("{rule_set_id}/{rule_id}")),
                 "success",
             )
-            .await
-            .is_err()
-            {
-                return unavailable_auth();
-            }
-            StatusCode::NO_CONTENT.into_response()
+            .await?;
+            Ok(StatusCode::NO_CONTENT.into_response())
         }
-        Ok(false) => problem_response(ProblemDetails::not_found(
+        false => Ok(problem_response(ProblemDetails::not_found(
             "draft_not_found",
             "No such draft",
-        )),
-        Err(_) => unavailable_auth(),
+        ))),
     }
 }

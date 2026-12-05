@@ -433,3 +433,42 @@ async fn triage_states_are_counted_and_an_expired_acceptance_is_open() {
     }
     fx.db.drop().await;
 }
+
+#[tokio::test]
+async fn a_failing_read_is_the_databases_problem_not_sign_in() {
+    // #573: after sign-in, a read that fails (here its table is gone) says
+    // so, not "Authentication is temporarily unavailable".
+    let Some(fx) = Fx::new().await else { return };
+    seed(&fx).await;
+    let uris = [
+        URL,
+        "/api/v1/compliance/groups",
+        "/api/v1/rule-sets",
+        "/api/v1/rule-set-assignments",
+    ];
+    for uri in uris {
+        assert_eq!(
+            fx.call(&fx.admin, "GET", uri, None).await.0,
+            StatusCode::OK,
+            "{uri}"
+        );
+    }
+    let client = fx.db.pool.get().await.unwrap();
+    client
+        .batch_execute(
+            "ALTER TABLE current_findings RENAME TO current_findings_gone;
+             ALTER TABLE rule_sets RENAME TO rule_sets_gone;
+             ALTER TABLE rule_set_assignment RENAME TO rule_set_assignment_gone",
+        )
+        .await
+        .unwrap();
+    for uri in uris {
+        let (status, body) = fx.call(&fx.admin, "GET", uri, None).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{uri}: {body}");
+        assert_eq!(body["code"], "store_unavailable", "{uri}");
+    }
+    // Sign-in itself still works: the session answers.
+    let (status, _) = fx.call(&fx.admin, "GET", "/api/v1/session", None).await;
+    assert_eq!(status, StatusCode::OK);
+    fx.db.drop().await;
+}

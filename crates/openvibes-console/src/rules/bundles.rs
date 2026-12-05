@@ -1,12 +1,13 @@
 use axum::{
     extract::{Json, Path, State},
     http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
+    response::IntoResponse,
 };
 
 use super::envelope::{digest_hex, verify_console_rule_envelope};
+use crate::http::failure::Handled;
 use crate::{
-    access::guard::{authenticated_permission, unavailable_auth},
+    access::guard::authenticated_permission,
     http::headers::no_store,
     http::{
         AuthHttpState,
@@ -19,34 +20,20 @@ use crate::{
 pub(crate) async fn authenticated_rule_sets(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
-) -> Response {
+) -> Handled {
     let actor =
-        match super::assignment::rules_reader(&state, &headers, crate::Permission::RulesRead).await
-        {
-            Ok(actor) => actor,
-            Err(response) => return response,
-        };
-    let client = match state.pool.get().await {
-        Ok(value) => value,
-        Err(_) => return unavailable_auth(),
-    };
-    let sets = match platform_store::rules::list(&client).await {
-        Ok(value) => value,
-        Err(_) => return unavailable_auth(),
-    };
-    if platform_store::audit::record(
+        super::assignment::rules_reader(&state, &headers, crate::Permission::RulesRead).await?;
+    let client = state.pool.get().await?;
+    let sets = platform_store::rules::list(&client).await?;
+    platform_store::audit::record(
         &client,
         &actor,
         "rule_sets.viewed",
         Some("rule_sets"),
         "success",
     )
-    .await
-    .is_err()
-    {
-        return unavailable_auth();
-    }
-    no_store(
+    .await?;
+    Ok(no_store(
         Json(crate::RuleSetPage {
             items: sets
                 .into_iter()
@@ -62,7 +49,7 @@ pub(crate) async fn authenticated_rule_sets(
                 .collect(),
         })
         .into_response(),
-    )
+    ))
 }
 
 /// Lists a rule set's published bundle metadata.
@@ -71,46 +58,29 @@ pub(crate) async fn authenticated_rule_bundles(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path(rule_set_id): Path<String>,
-) -> Response {
+) -> Handled {
     use chrono::SecondsFormat;
     let actor =
-        match super::assignment::rules_reader(&state, &headers, crate::Permission::RulesRead).await
-        {
-            Ok(actor) => actor,
-            Err(response) => return response,
-        };
-    let client = match state.pool.get().await {
-        Ok(value) => value,
-        Err(_) => return unavailable_auth(),
-    };
-    let sets = match platform_store::rules::list(&client).await {
-        Ok(value) => value,
-        Err(_) => return unavailable_auth(),
-    };
+        super::assignment::rules_reader(&state, &headers, crate::Permission::RulesRead).await?;
+    let client = state.pool.get().await?;
+    let sets = platform_store::rules::list(&client).await?;
     if !sets.iter().any(|set| set.rule_set_id == rule_set_id) {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::NOT_FOUND,
             "rule_set_not_found",
             "Rule set not found",
-        ));
+        )));
     }
-    let bundles = match platform_store::rules::bundles(&client, &rule_set_id).await {
-        Ok(value) => value,
-        Err(_) => return unavailable_auth(),
-    };
-    if platform_store::audit::record(
+    let bundles = platform_store::rules::bundles(&client, &rule_set_id).await?;
+    platform_store::audit::record(
         &client,
         &actor,
         "rule_bundles.viewed",
         Some(&rule_set_id),
         "success",
     )
-    .await
-    .is_err()
-    {
-        return unavailable_auth();
-    }
-    no_store(
+    .await?;
+    Ok(no_store(
         Json(crate::RuleBundlePage {
             items: bundles
                 .into_iter()
@@ -129,7 +99,7 @@ pub(crate) async fn authenticated_rule_bundles(
                 .collect(),
         })
         .into_response(),
-    )
+    ))
 }
 
 /// Verifies an uploaded signed bundle and returns an exact-bytes confirmation token.
@@ -138,67 +108,53 @@ pub(crate) async fn preview_authenticated_rule_bundle(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     body: axum::body::Bytes,
-) -> Response {
+) -> Handled {
     let (scope, actor) =
-        match authenticated_permission(&state, &headers, crate::Permission::RulesPublish, false)
-            .await
-        {
-            Ok(value) => value,
-            Err(response) => return response,
-        };
+        authenticated_permission(&state, &headers, crate::Permission::RulesPublish, false).await?;
     if !matches!(scope, platform_store::console_read::AgentScope::Global) {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::FORBIDDEN,
             "permission_denied",
             "Access is not available",
-        ));
+        )));
     }
-    let client = match state.pool.get().await {
-        Ok(value) => value,
-        Err(_) => return unavailable_auth(),
-    };
+    let client = state.pool.get().await?;
     let (envelope, hash) = match verify_console_rule_envelope(&client, &body).await {
         Ok(value) => value,
         Err(()) => {
-            return problem_response(ProblemDetails::new(
+            return Ok(problem_response(ProblemDetails::new(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "invalid_signed_envelope",
                 "The envelope is invalid, expired, or not signed by a currently trusted key",
-            ));
+            )));
         }
     };
     let set = envelope.rule_set_id.as_str().to_owned();
     let version = match i64::try_from(envelope.rule_set_version) {
         Ok(value) => value,
         Err(_) => {
-            return problem_response(ProblemDetails::new(
+            return Ok(problem_response(ProblemDetails::new(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "invalid_signed_envelope",
                 "The envelope version is out of range",
-            ));
+            )));
         }
     };
-    let current_version = match platform_store::rules::list(&client).await {
-        Ok(sets) => sets
-            .into_iter()
-            .find(|row| row.rule_set_id == set)
-            .and_then(|row| row.current_version),
-        Err(_) => return unavailable_auth(),
-    };
+    let sets = platform_store::rules::list(&client).await?;
+    let current_version = sets
+        .into_iter()
+        .find(|row| row.rule_set_id == set)
+        .and_then(|row| row.current_version);
     let preview_token = digest_hex(&hash);
-    if platform_store::audit::record(
+    platform_store::audit::record(
         &client,
         &actor,
         "rule_bundle.previewed",
         Some(&format!("{set} v{}", envelope.rule_set_version)),
         "success",
     )
-    .await
-    .is_err()
-    {
-        return unavailable_auth();
-    }
-    no_store(
+    .await?;
+    Ok(no_store(
         Json(crate::RuleBundlePreview {
             rule_set_id: set,
             version,
@@ -209,7 +165,7 @@ pub(crate) async fn preview_authenticated_rule_bundle(
             current_version,
         })
         .into_response(),
-    )
+    ))
 }
 
 /// Re-verifies a previewed envelope before publishing its exact signed bytes.
@@ -218,62 +174,54 @@ pub(crate) async fn publish_authenticated_rule_bundle(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     body: axum::body::Bytes,
-) -> Response {
+) -> Handled {
     let (scope, actor) =
-        match authenticated_permission(&state, &headers, crate::Permission::RulesPublish, true)
-            .await
-        {
-            Ok(value) => value,
-            Err(response) => return response,
-        };
+        authenticated_permission(&state, &headers, crate::Permission::RulesPublish, true).await?;
     if !matches!(scope, platform_store::console_read::AgentScope::Global) {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::FORBIDDEN,
             "permission_denied",
             "Access is not available",
-        ));
+        )));
     }
     let Some(preview) = headers
         .get("x-rule-preview-token")
         .and_then(|value| value.to_str().ok())
     else {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::BAD_REQUEST,
             "preview_token_required",
             "Confirm the exact signed bytes returned by preview",
-        ));
+        )));
     };
-    let mut client = match state.pool.get().await {
-        Ok(value) => value,
-        Err(_) => return unavailable_auth(),
-    };
+    let mut client = state.pool.get().await?;
     let (envelope, hash) = match verify_console_rule_envelope(&client, &body).await {
         Ok(value) => value,
         Err(()) => {
-            return problem_response(ProblemDetails::new(
+            return Ok(problem_response(ProblemDetails::new(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "invalid_signed_envelope",
                 "The envelope is invalid, expired, or not signed by a currently trusted key",
-            ));
+            )));
         }
     };
     let expected = digest_hex(&hash);
     if preview != expected {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::CONFLICT,
             "stale_preview",
             "The uploaded bytes differ from the verified preview",
-        ));
+        )));
     }
     let set = envelope.rule_set_id.as_str().to_owned();
     let version = match i64::try_from(envelope.rule_set_version) {
         Ok(value) => value,
         Err(_) => {
-            return problem_response(ProblemDetails::new(
+            return Ok(problem_response(ProblemDetails::new(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "invalid_signed_envelope",
                 "The envelope version is out of range",
-            ));
+            )));
         }
     };
     let bundle = platform_store::rules::NewBundle {
@@ -286,22 +234,18 @@ pub(crate) async fn publish_authenticated_rule_bundle(
         expires_at_ms: envelope.expires_at_unix_ms,
         published_by: &actor,
     };
-    let published =
-        match platform_store::rules::publish_and_audit(&mut client, &bundle, &actor).await {
-            Ok(value) => value,
-            Err(_) => return unavailable_auth(),
-        };
+    let published = platform_store::rules::publish_and_audit(&mut client, &bundle, &actor).await?;
     let status = match published {
         platform_store::rules::Published::Stored => StatusCode::CREATED,
         platform_store::rules::Published::Unchanged => StatusCode::NO_CONTENT,
         _ => {
-            return problem_response(ProblemDetails::new(
+            return Ok(problem_response(ProblemDetails::new(
                 StatusCode::CONFLICT,
                 "rule_bundle_conflict",
                 "The version, set lifecycle, or signer changed after preview",
-            ));
+            )));
         }
     };
     super::meta::index_published(&client, &set, version).await;
-    no_store(status.into_response())
+    Ok(no_store(status.into_response()))
 }

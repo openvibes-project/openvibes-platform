@@ -3,14 +3,15 @@
 use axum::{
     extract::{Path, Query, State, rejection::QueryRejection},
     http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
+    response::IntoResponse,
 };
 use chrono::{SecondsFormat, Utc};
 use serde::Deserialize;
 
+use crate::http::failure::{Handled, internal};
 use crate::http::validate::invalid_finding_query;
 use crate::{
-    access::guard::{authenticated_agent_scope, unavailable_auth},
+    access::guard::authenticated_agent_scope,
     http::{
         AuthHttpState,
         problem::{ProblemDetails, problem_response},
@@ -65,45 +66,41 @@ pub(crate) async fn authenticated_finding_history(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     query: Result<Query<FindingHistoryListParams>, QueryRejection>,
-) -> Response {
+) -> Handled {
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     use platform_store::console_read::{
         HistoryCursor, HistoryQuery, PageLimit, finding_history_in_scope,
     };
 
-    let scope = match authenticated_agent_scope(&state, &headers, crate::Permission::ComplianceRead)
-        .await
-    {
-        Ok(scope) => scope,
-        Err(response) => return response,
-    };
+    let scope =
+        authenticated_agent_scope(&state, &headers, crate::Permission::ComplianceRead).await?;
     let Query(params) = match query {
         Ok(query) => query,
-        Err(_) => return invalid_finding_query(),
+        Err(_) => return Ok(invalid_finding_query()),
     };
     if [&params.agent_id, &params.rule_set_id, &params.rule_id]
         .into_iter()
         .flatten()
         .any(|value| value.is_empty() || value.len() > 128 || value.chars().any(char::is_control))
     {
-        return invalid_finding_query();
+        return Ok(invalid_finding_query());
     }
     let since = match chrono::DateTime::parse_from_rfc3339(&params.since) {
         Ok(value) => value.with_timezone(&Utc),
-        Err(_) => return invalid_finding_query(),
+        Err(_) => return Ok(invalid_finding_query()),
     };
     if since > Utc::now() {
-        return invalid_finding_query();
+        return Ok(invalid_finding_query());
     }
     let Some(limit) = PageLimit::new(params.limit.unwrap_or(crate::DEFAULT_PAGE_SIZE)) else {
-        return invalid_finding_query();
+        return Ok(invalid_finding_query());
     };
     let after = match params.cursor.as_deref() {
         None => None,
         Some(encoded) if encoded.len() <= crate::MAX_CURSOR_LENGTH => {
             let decoded = match URL_SAFE_NO_PAD.decode(encoded) {
                 Ok(decoded) => decoded,
-                Err(_) => return invalid_finding_query(),
+                Err(_) => return Ok(invalid_finding_query()),
             };
             let token = match serde_json::from_slice::<FindingHistoryCursorToken>(&decoded) {
                 Ok(token)
@@ -115,15 +112,15 @@ pub(crate) async fn authenticated_finding_history(
                 {
                     token
                 }
-                _ => return invalid_finding_query(),
+                _ => return Ok(invalid_finding_query()),
             };
             let observed_at = match chrono::DateTime::parse_from_rfc3339(&token.observed_at) {
                 Ok(value) => value.with_timezone(&Utc),
-                Err(_) => return invalid_finding_query(),
+                Err(_) => return Ok(invalid_finding_query()),
             };
             let observed_day = match chrono::NaiveDate::parse_from_str(&token.observed_day, "%F") {
                 Ok(value) => value,
-                Err(_) => return invalid_finding_query(),
+                Err(_) => return Ok(invalid_finding_query()),
             };
             Some(HistoryCursor {
                 observed_at,
@@ -131,7 +128,7 @@ pub(crate) async fn authenticated_finding_history(
                 finding_id: token.finding_id,
             })
         }
-        Some(_) => return invalid_finding_query(),
+        Some(_) => return Ok(invalid_finding_query()),
     };
     let rule_set_id = params.rule_set_id.as_deref().map(|value| {
         if value == "~unknown" {
@@ -140,11 +137,8 @@ pub(crate) async fn authenticated_finding_history(
             value.to_owned()
         }
     });
-    let client = match state.pool.get().await {
-        Ok(client) => client,
-        Err(_) => return unavailable_auth(),
-    };
-    let page = match finding_history_in_scope(
+    let client = state.pool.get().await?;
+    let page = finding_history_in_scope(
         &client,
         &HistoryQuery {
             since,
@@ -156,11 +150,7 @@ pub(crate) async fn authenticated_finding_history(
         },
         &scope,
     )
-    .await
-    {
-        Ok(page) => page,
-        Err(_) => return unavailable_auth(),
-    };
+    .await?;
     let items = page.items.into_iter().map(history_event_view).collect();
     let next_cursor = match page.next {
         None => None,
@@ -177,13 +167,12 @@ pub(crate) async fn authenticated_finding_history(
                 observed_day: cursor.observed_day.to_string(),
                 finding_id: cursor.finding_id,
             };
-            match serde_json::to_vec(&token) {
-                Ok(token) => Some(URL_SAFE_NO_PAD.encode(token)),
-                Err(_) => return unavailable_auth(),
-            }
+            let token =
+                serde_json::to_vec(&token).map_err(|error| internal("cursor token", error))?;
+            Some(URL_SAFE_NO_PAD.encode(token))
         }
     };
-    (
+    Ok((
         StatusCode::OK,
         axum::Json(crate::FindingHistoryPage {
             items,
@@ -191,7 +180,7 @@ pub(crate) async fn authenticated_finding_history(
             generated_at: Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true),
         }),
     )
-        .into_response()
+        .into_response())
 }
 
 #[utoipa::path(
@@ -215,35 +204,27 @@ pub(crate) async fn authenticated_finding_event(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path((observed_day, finding_id)): Path<(String, String)>,
-) -> Response {
-    let scope = match authenticated_agent_scope(&state, &headers, crate::Permission::ComplianceRead)
-        .await
-    {
-        Ok(scope) => scope,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let scope =
+        authenticated_agent_scope(&state, &headers, crate::Permission::ComplianceRead).await?;
     let observed_day = match chrono::NaiveDate::parse_from_str(&observed_day, "%F") {
         Ok(value) => value,
-        Err(_) => return invalid_finding_query(),
+        Err(_) => return Ok(invalid_finding_query()),
     };
-    let client = match state.pool.get().await {
-        Ok(client) => client,
-        Err(_) => return unavailable_auth(),
-    };
+    let client = state.pool.get().await?;
     match platform_store::console_read::finding_event_in_scope(
         &client,
         observed_day,
         &finding_id,
         &scope,
     )
-    .await
+    .await?
     {
-        Ok(Some(event)) => axum::Json(history_event_view(event)).into_response(),
-        Ok(None) => problem_response(ProblemDetails::not_found(
+        Some(event) => Ok(axum::Json(history_event_view(event)).into_response()),
+        None => Ok(problem_response(ProblemDetails::not_found(
             "compliance_finding_not_found",
             "Compliance finding not found",
-        )),
-        Err(_) => unavailable_auth(),
+        ))),
     }
 }
 

@@ -15,12 +15,10 @@ use platform_store::{console_read::AgentScope, rule_assignment as store};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
+use crate::http::failure::Handled;
 use crate::{
-    Permission, ProblemDetails,
-    access::guard::{authenticated_permission, unavailable_auth},
-    http::AuthHttpState,
-    http::headers::no_store,
-    http::problem::problem_response,
+    Permission, ProblemDetails, access::guard::authenticated_permission, http::AuthHttpState,
+    http::headers::no_store, http::problem::problem_response,
 };
 
 /// One asset group's override.
@@ -174,18 +172,17 @@ pub(super) async fn rules_reader(
     }
 }
 
-fn change_response(result: Result<store::Change, platform_store::StoreError>) -> Response {
-    match result {
-        Ok(store::Change::Done(assignment)) => no_store(Json(view(assignment)).into_response()),
-        Ok(store::Change::UnknownSet) => problem_response(ProblemDetails::not_found(
+fn change_response(result: Result<store::Change, platform_store::StoreError>) -> Handled {
+    match result? {
+        store::Change::Done(assignment) => Ok(no_store(Json(view(assignment)).into_response())),
+        store::Change::UnknownSet => Ok(problem_response(ProblemDetails::not_found(
             "rule_set_not_assignable",
             "Rule set is not assignable",
-        )),
-        Ok(store::Change::UnknownGroup) => problem_response(ProblemDetails::not_found(
+        ))),
+        store::Change::UnknownGroup => Ok(problem_response(ProblemDetails::not_found(
             "asset_group_not_found",
             "Asset group not found",
-        )),
-        Err(_) => unavailable_auth(),
+        ))),
     }
 }
 
@@ -206,37 +203,33 @@ fn invalid() -> Response {
 pub(crate) async fn list_assignments(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
-) -> Response {
+) -> Handled {
     if let Err(response) = rules_reader(&state, &headers, Permission::RulesAssignmentRead).await {
-        return response;
+        return Ok(response);
     }
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    match store::overview(&client).await {
-        Ok(overview) => no_store(
-            Json(RuleSetAssignmentsView {
-                items: overview.sets.into_iter().map(view).collect(),
-                asset_groups: overview
-                    .groups
-                    .into_iter()
-                    .map(|g| AssignableGroupView {
-                        asset_group_id: g.asset_group_id,
-                        name: g.name,
-                        kind: g.kind.into(),
-                        summary: crate::hosts::group_words::membership_sentence(
-                            g.kind,
-                            &g.conditions,
-                            g.picked,
-                        ),
-                        hosts: g.hosts,
-                    })
-                    .collect(),
-            })
-            .into_response(),
-        ),
-        Err(_) => unavailable_auth(),
-    }
+    let client = state.pool.get().await?;
+    let overview = store::overview(&client).await?;
+    Ok(no_store(
+        Json(RuleSetAssignmentsView {
+            items: overview.sets.into_iter().map(view).collect(),
+            asset_groups: overview
+                .groups
+                .into_iter()
+                .map(|g| AssignableGroupView {
+                    asset_group_id: g.asset_group_id,
+                    name: g.name,
+                    kind: g.kind.into(),
+                    summary: crate::hosts::group_words::membership_sentence(
+                        g.kind,
+                        &g.conditions,
+                        g.picked,
+                    ),
+                    hosts: g.hosts,
+                })
+                .collect(),
+        })
+        .into_response(),
+    ))
 }
 
 #[utoipa::path(put, path = "/api/v1/rule-set-assignments/{rule_set_id}", tag = "rules",
@@ -255,17 +248,12 @@ pub(crate) async fn set_default(
     headers: HeaderMap,
     Path(rule_set_id): Path<String>,
     payload: Result<Json<SetRuleSetDefaultRequest>, JsonRejection>,
-) -> Response {
-    let actor = match writer(&state, &headers).await {
-        Ok(actor) => actor,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let actor = writer(&state, &headers).await?;
     let Ok(Json(request)) = payload else {
-        return invalid();
+        return Ok(invalid());
     };
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let mut client = state.pool.get().await?;
     change_response(
         store::set_default(&mut client, &actor, &rule_set_id, request.default_enabled).await,
     )
@@ -287,17 +275,12 @@ pub(crate) async fn set_group(
     headers: HeaderMap,
     Path((rule_set_id, asset_group_id)): Path<(String, String)>,
     payload: Result<Json<SetRuleSetGroupRequest>, JsonRejection>,
-) -> Response {
-    let actor = match writer(&state, &headers).await {
-        Ok(actor) => actor,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let actor = writer(&state, &headers).await?;
     let Ok(Json(request)) = payload else {
-        return invalid();
+        return Ok(invalid());
     };
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let mut client = state.pool.get().await?;
     change_response(
         store::set_group(
             &mut client,
@@ -323,14 +306,9 @@ pub(crate) async fn clear_group(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path((rule_set_id, asset_group_id)): Path<(String, String)>,
-) -> Response {
-    let actor = match writer(&state, &headers).await {
-        Ok(actor) => actor,
-        Err(response) => return response,
-    };
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+) -> Handled {
+    let actor = writer(&state, &headers).await?;
+    let mut client = state.pool.get().await?;
     change_response(
         store::set_group(&mut client, &actor, &rule_set_id, &asset_group_id, None).await,
     )
@@ -347,29 +325,21 @@ pub(crate) async fn host_assignments(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path(agent_id): Path<String>,
-) -> Response {
+) -> Handled {
     let (scope, _) =
-        match authenticated_permission(&state, &headers, Permission::HostsRead, false).await {
-            Ok(context) => context,
-            Err(response) => return response,
-        };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    let sets = match store::for_agent(&client, &scope, &agent_id).await {
-        Ok(Some(sets)) => sets,
-        Ok(None) => {
-            return problem_response(ProblemDetails::not_found(
+        authenticated_permission(&state, &headers, Permission::HostsRead, false).await?;
+    let client = state.pool.get().await?;
+    let sets = match store::for_agent(&client, &scope, &agent_id).await? {
+        Some(sets) => sets,
+        None => {
+            return Ok(problem_response(ProblemDetails::not_found(
                 "agent_not_found",
                 "Agent not found",
-            ));
+            )));
         }
-        Err(_) => return unavailable_auth(),
     };
-    let Ok((hardening_facts, ok_at)) = store::hardening_facts(&client, &agent_id).await else {
-        return unavailable_auth();
-    };
-    no_store(
+    let (hardening_facts, ok_at) = store::hardening_facts(&client, &agent_id).await?;
+    Ok(no_store(
         Json(HostRuleSetAssignmentsView {
             items: sets
                 .into_iter()
@@ -390,5 +360,5 @@ pub(crate) async fn host_assignments(
                 .map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
         })
         .into_response(),
-    )
+    ))
 }
