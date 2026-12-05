@@ -37,6 +37,8 @@ pub struct Person {
     pub role_ids: Vec<String>,
     /// Whether they confirmed an authenticator app (#691).
     pub two_step_app: bool,
+    /// How many security keys they added (#691).
+    pub security_keys: i64,
 }
 
 /// One audited action a person took.
@@ -77,7 +79,8 @@ const SELECT_PEOPLE: &str = "SELECT u.user_id::text, u.username, u.display_name,
     COALESCE((SELECT array_agg(b.role_id ORDER BY b.role_id) FROM console_role_bindings b
               WHERE b.user_id = u.user_id AND b.revoked_at IS NULL), '{}'),
     EXISTS (SELECT 1 FROM console_totp t
-            WHERE t.user_id = u.user_id AND t.confirmed_at IS NOT NULL)
+            WHERE t.user_id = u.user_id AND t.confirmed_at IS NOT NULL),
+    (SELECT count(*) FROM console_security_keys k WHERE k.user_id = u.user_id)
   FROM console_users u";
 
 fn person_from(row: &Row) -> Person {
@@ -92,6 +95,7 @@ fn person_from(row: &Row) -> Person {
         created_at: row.get(7),
         role_ids: row.get(8),
         two_step_app: row.get(9),
+        security_keys: row.get(10),
     }
 }
 

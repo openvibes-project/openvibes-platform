@@ -1,8 +1,9 @@
 //! The sign-in's second step (#691): after a right password the browser
 //! holds a step cookie (bound to its browser cookie, ten minutes, used
-//! once) instead of a session. It then sends a code, or, when the step is
-//! required and not set up, sets an app up first. A wrong code counts
-//! against the account's sign-in limit and lockout like a wrong password.
+//! once) instead of a session. It then sends a code or uses a key
+//! (`step_keys`), or, when the step is required and not set up, sets an
+//! app or a key up first. A wrong code or key counts against the account's
+//! sign-in limit and lockout like a wrong password.
 
 use axum::{
     Json,
@@ -13,7 +14,7 @@ use axum::{
 use chrono::{Duration, Utc};
 use platform_store::{Client, console_auth, console_people, console_two_step};
 
-use super::{CodeRequest, Needed};
+use super::{CodeRequest, Methods, Needed};
 use crate::access::auth::{
     PresentedSecret, SessionSecret, browser_origin_allowed, csrf_token_matches, named_cookie,
     session_csrf, session_digest,
@@ -61,6 +62,8 @@ pub(crate) async fn begin(
         authenticated: false,
         second_step: Some(crate::SecondStepNeeded {
             kind: needed.word().to_owned(),
+            app: needed.methods().app,
+            key: needed.methods().key,
             name: credential.display_name.clone(),
             csrf_token: session_csrf(step_secret.cookie_value()).0,
         }),
@@ -88,12 +91,12 @@ pub(crate) async fn begin(
 }
 
 /// A live step this browser holds.
-struct Held {
-    client: Client,
+pub(super) struct Held {
+    pub client: Client,
     token: [u8; 32],
-    user_id: String,
+    pub user_id: String,
     auth_generation: i64,
-    username: String,
+    pub username: String,
 }
 
 fn rejected() -> Response {
@@ -104,7 +107,7 @@ fn rejected() -> Response {
     ))
 }
 
-fn expired() -> Response {
+pub(super) fn expired() -> Response {
     problem_response(ProblemDetails::new(
         StatusCode::UNAUTHORIZED,
         "second_step_expired",
@@ -112,7 +115,7 @@ fn expired() -> Response {
     ))
 }
 
-fn locked() -> Response {
+pub(super) fn locked() -> Response {
     problem_response(ProblemDetails::new(
         StatusCode::UNAUTHORIZED,
         "second_step_locked",
@@ -120,7 +123,7 @@ fn locked() -> Response {
     ))
 }
 
-async fn held(state: &AuthHttpState, headers: &HeaderMap) -> Result<Held, Response> {
+pub(super) async fn held(state: &AuthHttpState, headers: &HeaderMap) -> Result<Held, Response> {
     if !state.public_origin_valid
         || !browser_origin_allowed(headers, &request_origin(state, headers))
         || headers.contains_key(header::AUTHORIZATION)
@@ -171,8 +174,20 @@ fn code_of(payload: Result<Json<CodeRequest>, JsonRejection>) -> Result<String, 
     }
 }
 
-/// Counts a wrong code and says how many tries are left.
-async fn wrong(held: &mut Held, headers: &HeaderMap, source: &str) -> Response {
+/// What failed, for the tries-left message.
+#[derive(Clone, Copy)]
+pub(super) enum Tried {
+    Code,
+    Key,
+}
+
+/// Counts a wrong code or key and says how many tries are left.
+pub(super) async fn wrong(
+    held: &mut Held,
+    headers: &HeaderMap,
+    source: &str,
+    tried: Tried,
+) -> Response {
     let (bucket, _) = login_throttle_buckets(Some(&held.username), None);
     let user_agent = bounded_user_agent(headers);
     let failures = console_auth::record_second_step_failure(
@@ -197,20 +212,18 @@ async fn wrong(held: &mut Held, headers: &HeaderMap, source: &str) -> Response {
     if left <= 0 {
         return locked();
     }
-    let mut problem = ProblemDetails::new(StatusCode::UNAUTHORIZED, "wrong_code", "");
-    problem.title = match left {
-        1 => {
-            "That code is not right. 1 try left before sign-in is locked for 15 minutes.".to_owned()
-        }
-        n => format!(
-            "That code is not right. {n} tries left before sign-in is locked for 15 minutes."
-        ),
+    let (code, what) = match tried {
+        Tried::Code => ("wrong_code", "That code is not right."),
+        Tried::Key => ("key_not_accepted", "That key did not work."),
     };
+    let tries = if left == 1 { "try" } else { "tries" };
+    let mut problem = ProblemDetails::new(StatusCode::UNAUTHORIZED, code, "");
+    problem.title = format!("{what} {left} {tries} left before sign-in is locked for 15 minutes.");
     problem_response(problem)
 }
 
 /// Ends the step with a session: used up, the throttle cleared.
-async fn finish(
+pub(super) async fn finish(
     held: &mut Held,
     headers: &HeaderMap,
     (source, for_limit): (&str, Option<&str>),
@@ -246,7 +259,7 @@ async fn finish(
     .await
 }
 
-async fn throttled(held: &Held) -> Result<bool, Response> {
+pub(super) async fn throttled(held: &Held) -> Result<bool, Response> {
     let (bucket, _) = login_throttle_buckets(Some(&held.username), None);
     console_auth::login_is_throttled(&held.client, &[&bucket], Utc::now())
         .await
@@ -279,7 +292,11 @@ pub(crate) async fn verify(
         Err(response) => return response,
     }
     let (source, for_limit) = source(&peer, proxy_client.as_ref());
-    match super::check(&mut held.client, &held.user_id.clone(), &code).await {
+    let app_allowed = match allowed(&held).await {
+        Ok(allowed) => allowed.app,
+        Err(response) => return response,
+    };
+    match super::check(&mut held.client, &held.user_id.clone(), &code, app_allowed).await {
         Ok(Some(method)) => {
             let body = serde_json::json!({"authenticated": true});
             finish(
@@ -291,31 +308,52 @@ pub(crate) async fn verify(
             )
             .await
         }
-        Ok(None) => wrong(&mut held, &headers, &source).await,
+        Ok(None) => wrong(&mut held, &headers, &source, Tried::Code).await,
         Err(_) => auth_unavailable(),
     }
+}
+
+/// The methods allowed (keys as if WebAuthn works: the key handlers check
+/// that themselves).
+async fn allowed(held: &Held) -> Result<Methods, Response> {
+    platform_store::console_settings::values(&held.client)
+        .await
+        .map(|stored| super::allowed(&stored, true))
+        .map_err(|_| auth_unavailable())
+}
+
+/// Whether this step is a set-up in which `pick` is offered.
+pub(super) async fn set_up_offers(
+    held: &Held,
+    keys_work: bool,
+    pick: fn(Methods) -> bool,
+) -> Result<(), Response> {
+    match super::after_password(&held.client, &held.user_id, keys_work).await {
+        Ok(Some(Needed::SetUp(offered))) if pick(offered) => Ok(()),
+        Ok(_) => Err(not_needed()),
+        Err(_) => Err(auth_unavailable()),
+    }
+}
+
+pub(super) fn not_needed() -> Response {
+    problem_response(ProblemDetails::new(
+        StatusCode::CONFLICT,
+        "set_up_not_needed",
+        "Two-step sign-in is already set up, or this method is not allowed",
+    ))
 }
 
 /// Required and not set up: starts setting an app up.
 #[utoipa::path(post, path = "/auth/v1/second-step/app", operation_id = "second_step_app_set_up", tag = "authentication",
     responses((status = 200, description = "The key and QR code", body = super::AppSetup),
-        (status = 409, description = "set_up_not_needed: they have an app, or it is not required", body = ProblemDetails, content_type = "application/problem+json")))]
+        (status = 409, description = "set_up_not_needed: set up already, not required, or apps are not allowed", body = ProblemDetails, content_type = "application/problem+json")))]
 pub(crate) async fn set_up(State(state): State<AuthHttpState>, headers: HeaderMap) -> Response {
     let held = match held(&state, &headers).await {
         Ok(held) => held,
         Err(response) => return response,
     };
-    let not_needed = || {
-        problem_response(ProblemDetails::new(
-            StatusCode::CONFLICT,
-            "set_up_not_needed",
-            "Two-step sign-in is already set up",
-        ))
-    };
-    match super::after_password(&held.client, &held.user_id).await {
-        Ok(Some(Needed::SetUp)) => {}
-        Ok(_) => return not_needed(),
-        Err(_) => return auth_unavailable(),
+    if let Err(response) = set_up_offers(&held, false, |m| m.app).await {
+        return response;
     }
     match super::start_app(&held.client, &held.user_id, &held.username).await {
         Ok(Some(setup)) => no_store(Json(setup).into_response()),
@@ -325,7 +363,8 @@ pub(crate) async fn set_up(State(state): State<AuthHttpState>, headers: HeaderMa
 }
 
 /// Required and not set up: confirms the new app with its code, then signs
-/// in; the answer carries the recovery codes, shown once.
+/// in; the answer carries the recovery codes, shown once (none when an
+/// earlier method made them).
 #[utoipa::path(post, path = "/auth/v1/second-step/app/confirm", operation_id = "second_step_app_confirm", tag = "authentication",
     request_body = CodeRequest,
     responses((status = 200, description = "Signed in, with the recovery codes", body = super::RecoveryCodes),
@@ -368,12 +407,12 @@ pub(crate) async fn confirm(
             )
             .await
         }
-        Ok(None) => wrong(&mut held, &headers, &source).await,
+        Ok(None) => wrong(&mut held, &headers, &source, Tried::Code).await,
         Err(_) => auth_unavailable(),
     }
 }
 
-fn no_store(mut response: Response) -> Response {
+pub(super) fn no_store(mut response: Response) -> Response {
     response
         .headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));

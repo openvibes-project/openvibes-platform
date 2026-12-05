@@ -103,7 +103,7 @@ export function registerAccessRoutes(ctx: DemoContext & { roles: RoleHelpers }) 
     }
     const username = raw.toLowerCase();
     if (data.access.users.some((u) => u.username === username)) return problem(409, "user_conflict", "A user with this username already exists");
-    const user: User = { user_id: `u-${crypto.randomUUID()}`, username, display_name: name, email: address.ok, enabled: true, auth_source: "password", two_step: "none", last_sign_in_at: null, created_at: iso() };
+    const user: User = { user_id: `u-${crypto.randomUUID()}`, username, display_name: name, email: address.ok, enabled: true, auth_source: "password", two_step: "none", two_step_keys: 0, last_sign_in_at: null, created_at: iso() };
     data.access.users.push(user);
     for (const roleId of roleIds) data.access.bindings.push({ user_id: user.user_id, role_id: roleId });
     audit("user.created", username, "user");

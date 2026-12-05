@@ -68,6 +68,11 @@ fn passwords<H: Host>(app: &App<H>) -> Option<&str> {
     }
 }
 
+/// Whether the admin has an app or a key to reset.
+fn set_up<H: Host>(app: &App<H>) -> bool {
+    admin_two_step(app).is_some_and(|s| s != "not set up")
+}
+
 fn admin_two_step<H: Host>(app: &App<H>) -> Option<&str> {
     match change_run(app) {
         Some(r) if r.work.kind == Kind::TwoStepReset && r.ok() => Some("not set up"),
@@ -96,9 +101,8 @@ fn rows<H: Host>(app: &App<H>) -> [Row; 4] {
         _ => unknown(),
     };
     let two_step = match admin_two_step(app) {
-        Some("app") => value(("the admin: app", t.dim()), ""),
-        Some("not set up") => value(("the admin: not set up", t.dim()), ""),
-        _ => unknown(),
+        Some(state) => value((&format!("the admin: {state}"), t.dim()), ""),
+        None => unknown(),
     };
     let entry = |name: &str, value| Row::Entry {
         name: vec![Span::raw(name.to_owned())],
@@ -153,9 +157,7 @@ fn menu_bar<H: Host>(app: &App<H>) -> Bar {
             Bar::keys(&[("Enter", "Turn single sign-on off")])
         }
         2 if passwords(app) == Some("off") => Bar::keys(&[("Enter", "Turn password sign-in on")]),
-        3 if admin_two_step(app) == Some("app") => {
-            Bar::keys(&[("Enter", "Reset the two-step sign-in")])
-        }
+        3 if set_up(app) => Bar::keys(&[("Enter", "Reset the two-step sign-in")]),
         _ => Bar::keys(&[]),
     }
 }
@@ -373,9 +375,9 @@ impl<H: Host> App<H> {
                 Then::PasswordsOn,
                 true,
             ),
-            3 if admin_two_step(self) == Some("app") => (
+            3 if set_up(self) => (
                 "Reset the admin's two-step sign-in?",
-                "app and recovery codes go",
+                "app, keys and recovery codes go",
                 Then::TwoStepReset,
                 false,
             ),

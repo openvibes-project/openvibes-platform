@@ -1,6 +1,7 @@
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
-import { AppSetup, type AppSetupAnswer, CodeInput, RecoveryCodes } from "./TwoStep";
+import { AppSetup, type AppSetupAnswer, CodeInput, KeyAdd, RecoveryCodes } from "./TwoStep";
+import { askKey, createKey, keyRefusal, keysSupported } from "./webauthn";
 
 // The sign-in token (preauth) is single-use and lives 5 minutes, so a fresh
 // one is taken for every attempt (#260): a typo or a page left open after an
@@ -27,8 +28,10 @@ export function SsoOption({ enabled }: { enabled: boolean }) {
   );
 }
 
-/** What the server asks for after a right password (#691). */
-type Step = { kind: "code" | "set_up"; name: string; csrf_token: string };
+/** What the server asks for after a right password (#691): with `code`,
+ * the methods they may use; with `set_up`, the ones they may set up. */
+type Step = { kind: "code" | "set_up"; name: string; csrf_token: string; app: boolean; key: boolean };
+type KeyOptions = { publicKey: Record<string, unknown> };
 type Problem = { code?: string; title?: string };
 
 function Card({ title, children, onSubmit }: Readonly<{ title: string; children: ReactNode; onSubmit?: (event: FormEvent) => void }>) {
@@ -58,7 +61,8 @@ export function SignIn({ onDemo, onSignedIn }: { onDemo?: (() => void) | undefin
   const [recovery, setRecovery] = useState(false);
   const [code, setCode] = useState("");
   const [setup, setSetup] = useState<AppSetupAnswer>();
-  const [codes, setCodes] = useState<string[]>();
+  const [codes, setCodes] = useState<{ list: string[]; note: string }>();
+  const [keySetup, setKeySetup] = useState(false);
   // Kept until the second step is passed, for the one-time password flow.
   const typed = useRef("");
   const failed = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("sso") === "failed";
@@ -87,6 +91,7 @@ export function SignIn({ onDemo, onSignedIn }: { onDemo?: (() => void) | undefin
     setStep(undefined);
     setSetup(undefined);
     setCodes(undefined);
+    setKeySetup(false);
     setRecovery(false);
     setCode("");
     typed.current = "";
@@ -150,6 +155,34 @@ export function SignIn({ onDemo, onSignedIn }: { onDemo?: (() => void) | undefin
     }
   };
 
+  const signInWithKey = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const credential = await askKey(await stepCall<KeyOptions>("/auth/v1/second-step/key/start"));
+      await stepCall("/auth/v1/second-step/key", { credential });
+      onSignedIn(typed.current);
+    } catch (e) {
+      if (step) setError(keyRefusal(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // The first method brings the recovery codes; with none (an earlier
+  // method made them) the sign-in is done.
+  const setUpDone = (list: string[] | undefined, note: string) => {
+    if (list?.length) setCodes({ list, note });
+    else onSignedIn(typed.current);
+  };
+
+  const addKey = async (name: string) => {
+    const credential = await createKey(await stepCall<KeyOptions>("/auth/v1/second-step/key/set-up/start"));
+    const answer = await stepCall<{ recovery_codes?: string[] }>("/auth/v1/second-step/key/set-up", { name, credential });
+    setUpDone(answer.recovery_codes, "The key is added");
+  };
+
   const startSetup = async () => {
     setBusy(true);
     setError(undefined);
@@ -157,13 +190,16 @@ export function SignIn({ onDemo, onSignedIn }: { onDemo?: (() => void) | undefin
   };
 
   if (codes) {
-    return <Card title="Save your recovery codes"><RecoveryCodes codes={codes} note="The authenticator app is set up" onDone={() => onSignedIn(typed.current)} /></Card>;
+    return <Card title="Save your recovery codes"><RecoveryCodes codes={codes.list} note={codes.note} onDone={() => onSignedIn(typed.current)} /></Card>;
+  }
+  if (step?.kind === "set_up" && keySetup) {
+    return <Card title="Add a security key or passkey"><KeyAdd add={addKey} onCancel={() => setKeySetup(false)} /></Card>;
   }
   if (step?.kind === "set_up" && setup) {
     return (
       <Card title="Set up an authenticator app">
         <AppSetup setup={setup} onCancel={() => setSetup(undefined)}
-          confirm={async (typedCode) => setCodes((await stepCall<{ recovery_codes: string[] }>("/auth/v1/second-step/app/confirm", { code: typedCode })).recovery_codes)} />
+          confirm={async (typedCode) => setUpDone((await stepCall<{ recovery_codes?: string[] }>("/auth/v1/second-step/app/confirm", { code: typedCode })).recovery_codes, "The authenticator app is set up")} />
       </Card>
     );
   }
@@ -172,23 +208,39 @@ export function SignIn({ onDemo, onSignedIn }: { onDemo?: (() => void) | undefin
       <Card title="Set up two-step sign-in">
         <p className="subtle">Your role needs a second step after the password. Set one up to go on; it takes a minute.</p>
         {error && <p className="confirm__error" role="alert">{error}</p>}
-        <button className="button button--primary" type="button" disabled={busy} onClick={() => void startSetup()}>Use an authenticator app</button>
+        {step.app && <button className="button button--primary" type="button" disabled={busy} onClick={() => void startSetup()}>Use an authenticator app</button>}
+        {step.key && keysSupported() && (
+          <button className={step.app ? "button" : "button button--primary"} type="button" disabled={busy} onClick={() => { setError(undefined); setKeySetup(true); }}>
+            Use a security key or passkey
+          </button>
+        )}
         <p className="subtle">Then save the recovery codes it shows. Questions? Ask your administrator.</p>
         <button className="link-button" type="button" onClick={() => restart()}>Sign out</button>
       </Card>
     );
   }
   if (step) {
+    const key = step.key && keysSupported();
+    const typing = recovery || step.app;
+    const ask = recovery ? "Now type one of your recovery codes." : step.app ? "Now type the code from your authenticator app." : "Now use your security key or passkey.";
     return (
-      <Card title="Two-step sign-in" onSubmit={() => void sendCode()}>
-        <p className="subtle">Password accepted for {step.name}. {recovery ? "Now type one of your recovery codes." : "Now type the code from your authenticator app."}</p>
+      <Card title="Two-step sign-in" onSubmit={() => void (typing ? sendCode() : signInWithKey())}>
+        <p className="subtle">Password accepted for {step.name}. {ask}</p>
         {recovery
           ? <label className="field">Recovery code<input className="input mono" autoComplete="off" required autoFocus value={code} onChange={(e) => setCode(e.target.value)} /></label>
-          : <CodeInput value={code} onChange={setCode} />}
+          : step.app && <CodeInput value={code} onChange={setCode} />}
         {error && <p className="confirm__error" role="alert">{error}</p>}
-        <button className="button button--primary" type="submit" disabled={busy || (!recovery && code.length !== 6)}>{busy ? "Checking…" : "Continue"}</button>
+        {typing && <button className="button button--primary" type="submit" disabled={busy || (!recovery && code.length !== 6)}>{busy ? "Checking…" : "Continue"}</button>}
+        {key && !recovery && (
+          <>
+            {typing && <p className="signin__or">or</p>}
+            <button className={typing ? "button" : "button button--primary"} type="button" disabled={busy} onClick={() => void signInWithKey()}>
+              {busy && !typing ? "Waiting for your key…" : "Use a security key or passkey"}
+            </button>
+          </>
+        )}
         <button className="link-button" type="button" onClick={() => { setRecovery(!recovery); setCode(""); setError(undefined); }}>
-          {recovery ? "Use the authenticator app" : "Use a recovery code"}
+          {!recovery ? "Use a recovery code" : step.app ? "Use the authenticator app" : "Use a security key"}
         </button>
         <button className="link-button" type="button" onClick={() => restart()}>Sign in as someone else</button>
       </Card>

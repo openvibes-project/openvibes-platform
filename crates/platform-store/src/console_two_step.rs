@@ -1,6 +1,8 @@
 //! Two-step sign-in (#691): a person's authenticator app (the TOTP secret,
 //! confirmed or still being set up), their recovery codes (hashes only),
 //! and the half-signed-in step between a right password and the session.
+//! Security keys are in [`crate::console_security_keys`]. Recovery codes
+//! come with the first method set up and go with the last one removed.
 //! Every change is audited in its own transaction.
 
 use chrono::{DateTime, Utc};
@@ -17,6 +19,8 @@ pub struct Totp {
     pub confirmed: bool,
     /// The newest 30-second step accepted.
     pub last_step: Option<i64>,
+    /// When it was confirmed.
+    pub confirmed_at: Option<DateTime<Utc>>,
 }
 
 /// The half-signed-in step: whose password was right.
@@ -48,7 +52,7 @@ pub struct NewSecondStep<'a> {
 pub async fn totp(client: &impl GenericClient, user_id: &str) -> Result<Option<Totp>, StoreError> {
     Ok(client
         .query_opt(
-            "SELECT secret, confirmed_at IS NOT NULL, last_step FROM console_totp
+            "SELECT secret, confirmed_at IS NOT NULL, last_step, confirmed_at FROM console_totp
              WHERE user_id = $1::text::uuid",
             &[&user_id],
         )
@@ -57,6 +61,7 @@ pub async fn totp(client: &impl GenericClient, user_id: &str) -> Result<Option<T
             secret: row.get(0),
             confirmed: row.get(1),
             last_step: row.get(2),
+            confirmed_at: row.get(3),
         }))
 }
 
@@ -81,9 +86,10 @@ pub async fn start_totp(
     Ok(changed == 1)
 }
 
-/// Confirms the app being set up with the code of `step`, and replaces the
-/// recovery codes with `codes` (their hashes). False when there is nothing
-/// to confirm.
+/// Confirms the app being set up with the code of `step`; when it is the
+/// person's first method, `codes` (their hashes) become their recovery
+/// codes. `None` when there is nothing to confirm, else whether the codes
+/// were kept.
 pub async fn confirm_totp(
     client: &mut Client,
     user_id: &str,
@@ -91,8 +97,9 @@ pub async fn confirm_totp(
     codes: &[[u8; 32]],
     actor: &str,
     now: DateTime<Utc>,
-) -> Result<bool, StoreError> {
+) -> Result<Option<bool>, StoreError> {
     let tx = client.transaction().await?;
+    let first = !has_method(&tx, user_id).await?;
     let confirmed = tx
         .execute(
             "UPDATE console_totp SET confirmed_at = $2, last_step = $3
@@ -102,12 +109,14 @@ pub async fn confirm_totp(
         .await?;
     if confirmed == 0 {
         tx.rollback().await?;
-        return Ok(false);
+        return Ok(None);
     }
-    put_codes(&tx, user_id, codes).await?;
+    if first {
+        put_codes(&tx, user_id, codes).await?;
+    }
     audit(&tx, "auth.two_step.app_added", actor, user_id, now).await?;
     tx.commit().await?;
-    Ok(true)
+    Ok(Some(first))
 }
 
 /// Takes the code of `step` from a confirmed app: false when that step or a
@@ -166,8 +175,8 @@ pub async fn recovery_codes_left(client: &Client, user_id: &str) -> Result<i64, 
         .get(0))
 }
 
-/// Replaces the recovery codes ("Make new codes"); false without a
-/// confirmed app.
+/// Replaces the recovery codes ("Make new codes"); false without a method
+/// set up.
 pub async fn replace_recovery_codes(
     client: &mut Client,
     user_id: &str,
@@ -175,7 +184,7 @@ pub async fn replace_recovery_codes(
     now: DateTime<Utc>,
 ) -> Result<bool, StoreError> {
     let tx = client.transaction().await?;
-    if !totp(&tx, user_id).await?.is_some_and(|t| t.confirmed) {
+    if !has_method(&tx, user_id).await? {
         tx.rollback().await?;
         return Ok(false);
     }
@@ -192,17 +201,13 @@ pub async fn replace_recovery_codes(
     Ok(true)
 }
 
-/// Removes the person's second step: the app and the recovery codes. Your
-/// own removal keeps your sessions; a reset by someone else (an
-/// administrator, or the admin tool) ends them all. False when there was
-/// nothing to remove.
-pub async fn remove(
+/// Removes your own app; the recovery codes go too when no key is left.
+/// Your sessions stay. False when there was no app.
+pub async fn remove_app(
     client: &mut Client,
     user_id: &str,
-    actor: &str,
     now: DateTime<Utc>,
 ) -> Result<bool, StoreError> {
-    let own = actor == user_id;
     let tx = client.transaction().await?;
     let removed = tx
         .execute(
@@ -210,35 +215,57 @@ pub async fn remove(
             &[&user_id],
         )
         .await?;
-    tx.execute(
-        "DELETE FROM console_recovery_codes WHERE user_id = $1::text::uuid",
-        &[&user_id],
-    )
-    .await?;
     if removed == 0 {
         tx.rollback().await?;
         return Ok(false);
     }
-    if !own {
-        tx.execute(
-            "UPDATE console_users SET auth_generation = auth_generation + 1
-             WHERE user_id = $1::text::uuid",
-            &[&user_id],
-        )
-        .await?;
-        tx.execute(
-            "UPDATE console_sessions SET revoked_at = COALESCE(revoked_at, $2)
-             WHERE user_id = $1::text::uuid",
-            &[&user_id, &now],
-        )
-        .await?;
+    drop_codes_if_last(&tx, user_id).await?;
+    audit(&tx, "auth.two_step.app_removed", user_id, user_id, now).await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+/// Resets someone's second step (an administrator, or the admin tool): the
+/// app, every key and the recovery codes go, and their sessions end. False
+/// when there was nothing to reset.
+pub async fn reset(
+    client: &mut Client,
+    user_id: &str,
+    actor: &str,
+    now: DateTime<Utc>,
+) -> Result<bool, StoreError> {
+    let tx = client.transaction().await?;
+    let mut removed = 0;
+    for table in [
+        "console_totp",
+        "console_security_keys",
+        "console_recovery_codes",
+        "console_key_ceremonies",
+    ] {
+        removed += tx
+            .execute(
+                &format!("DELETE FROM {table} WHERE user_id = $1::text::uuid"),
+                &[&user_id],
+            )
+            .await?;
     }
-    let action = if own {
-        "auth.two_step.removed"
-    } else {
-        "auth.two_step.reset"
-    };
-    audit(&tx, action, actor, user_id, now).await?;
+    if removed == 0 {
+        tx.rollback().await?;
+        return Ok(false);
+    }
+    tx.execute(
+        "UPDATE console_users SET auth_generation = auth_generation + 1
+         WHERE user_id = $1::text::uuid",
+        &[&user_id],
+    )
+    .await?;
+    tx.execute(
+        "UPDATE console_sessions SET revoked_at = COALESCE(revoked_at, $2)
+         WHERE user_id = $1::text::uuid",
+        &[&user_id, &now],
+    )
+    .await?;
+    audit(&tx, "auth.two_step.reset", actor, user_id, now).await?;
     tx.commit().await?;
     Ok(true)
 }
@@ -311,7 +338,35 @@ pub async fn consume_second_step(
     Ok(used == 1)
 }
 
-async fn put_codes(
+/// Whether the person has a confirmed app or a key.
+pub(crate) async fn has_method(tx: &Transaction<'_>, user_id: &str) -> Result<bool, StoreError> {
+    Ok(tx
+        .query_one(
+            "SELECT EXISTS (SELECT 1 FROM console_totp
+                            WHERE user_id = $1::text::uuid AND confirmed_at IS NOT NULL)
+                 OR EXISTS (SELECT 1 FROM console_security_keys WHERE user_id = $1::text::uuid)",
+            &[&user_id],
+        )
+        .await?
+        .get(0))
+}
+
+/// Drops the recovery codes once no method is left.
+pub(crate) async fn drop_codes_if_last(
+    tx: &Transaction<'_>,
+    user_id: &str,
+) -> Result<(), StoreError> {
+    if !has_method(tx, user_id).await? {
+        tx.execute(
+            "DELETE FROM console_recovery_codes WHERE user_id = $1::text::uuid",
+            &[&user_id],
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+pub(crate) async fn put_codes(
     tx: &Transaction<'_>,
     user_id: &str,
     codes: &[[u8; 32]],
@@ -331,7 +386,7 @@ async fn put_codes(
     Ok(())
 }
 
-async fn audit(
+pub(crate) async fn audit(
     tx: &Transaction<'_>,
     action: &str,
     actor: &str,

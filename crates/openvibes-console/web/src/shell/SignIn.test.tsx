@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { SsoFailed, SsoOption } from "./SignIn";
-import { CodeInput, QrCode, RecoveryCodes } from "./TwoStep";
+import { CodeInput, KeyAdd, QrCode, RecoveryCodes } from "./TwoStep";
 
 describe("SsoOption", () => {
   it("offers single sign-on below the password form, after or, only when it is on", () => {
@@ -33,5 +33,12 @@ describe("two-step pieces", () => {
     expect(codes).toContain("aaaaa-bbbbb");
     expect(codes).toContain("Download as text");
     expect(codes).toContain("I have saved them");
+  });
+
+  it("asks a new key's name before the browser's part", () => {
+    const html = renderToStaticMarkup(<KeyAdd add={async () => undefined} onCancel={() => undefined} />);
+    expect(html).toContain("Give it a name you will recognise");
+    expect(html).toContain('maxLength="64"');
+    expect(html).toContain(">Add<");
   });
 });

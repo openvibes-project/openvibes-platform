@@ -75,10 +75,11 @@ fn two_step(
 ) -> String {
     let required =
         crate::access::two_step::required_for(stored, &person.auth_source, &person.role_ids);
-    match (person.two_step_app, required) {
-        (true, _) => "app",
-        (false, true) => "required_not_set_up",
-        (false, false) => "none",
+    match (person.two_step_app, person.security_keys > 0, required) {
+        (true, _, _) => "app",
+        (false, true, _) => "keys",
+        (false, false, true) => "required_not_set_up",
+        (false, false, false) => "none",
     }
     .to_owned()
 }
@@ -103,6 +104,7 @@ pub(crate) async fn list_people(State(state): State<AuthHttpState>, headers: Hea
             let mine = held(&person.role_ids, &roles);
             roles_fit(&editor, &mine).then(|| PersonRow {
                 two_step: two_step(&stored, &person),
+                two_step_keys: person.security_keys,
                 roles: views(&mine),
                 picture: pictures.remove(&person.user_id),
                 last_sign_in_at: person.last_sign_in_at.map(rfc3339),
@@ -144,6 +146,7 @@ pub(crate) async fn get_person(
     let stored = platform_store::console_settings::values(&client).await?;
     Ok(Json(PersonView {
         two_step: two_step(&stored, &person),
+        two_step_keys: person.security_keys,
         picture,
         roles: views(&mine),
         access: access_lines(&mine),

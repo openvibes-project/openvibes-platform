@@ -70,6 +70,18 @@ pub(crate) fn routes() -> Router<AuthHttpState> {
             post(two_step::account::confirm),
         )
         .route(
+            "/v1/session/two-step/keys/start",
+            post(two_step::account_keys::start),
+        )
+        .route(
+            "/v1/session/two-step/keys",
+            post(two_step::account_keys::add),
+        )
+        .route(
+            "/v1/session/two-step/keys/{key_id}",
+            axum::routing::delete(two_step::account_keys::remove),
+        )
+        .route(
             "/v1/session/two-step/recovery-codes",
             post(two_step::account::new_codes),
         )

@@ -427,3 +427,5 @@ dialog.bulk-modal::backdrop { background: var(--backdrop); backdrop-filter: blur
 .code-input { text-align: center; font-size: 18px; letter-spacing: 0.3em; font-variant-numeric: tabular-nums; }
 .recovery-codes { list-style: none; margin: 0; padding: 14px 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 24px; border: 1px solid var(--line); border-radius: var(--r-2); background: var(--canvas); }
 .two-step__row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid var(--line); }
+.two-step__key { display: flex; align-items: baseline; gap: 12px; }
+.key-wait { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-2); background: var(--canvas); }

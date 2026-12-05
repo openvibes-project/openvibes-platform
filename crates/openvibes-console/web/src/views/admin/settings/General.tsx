@@ -224,7 +224,7 @@ export function twoStepFooter(items: readonly SettingView[], people: readonly Pe
   const chosen = String(valueOf(items, REQUIRED_ROLES) ?? "").split(",").filter(Boolean);
   const must = people.filter((p) => p.enabled && p.auth_source === "password"
     && (required === "everyone" || p.roles.some((r) => chosen.includes(r.role_id))));
-  const missing = must.filter((p) => p.two_step !== "app");
+  const missing = must.filter((p) => p.two_step !== "app" && p.two_step !== "keys");
   const whom = required === "roles" ? "people with these roles" : "people";
   if (missing.length === 0) return must.length === 0 ? "Nobody it applies to signs in with a password yet." : "Everyone it applies to has set it up.";
   return `${missing.length} of ${must.length} ${whom} have not set it up yet: ${missing.map((p) => p.display_name).join(", ")}. They are asked at their next sign-in.`;

@@ -1,54 +1,128 @@
 //! Two-step sign-in (#691; rbac-ui approved.md 34): after a right
-//! password, a code from an authenticator app or a single-use recovery
-//! code. Who must use it is a setting (nobody, everyone, chosen roles);
-//! whoever must and has not set it up does so at the next sign-in. Single
-//! sign-on leaves the second step to the identity provider.
+//! password, a code from an authenticator app, a security key or passkey
+//! (WebAuthn), or a single-use recovery code. Who must use it is a setting
+//! (nobody, everyone, chosen roles), and so is which methods are allowed;
+//! whoever must and has nothing allowed set up does so at the next
+//! sign-in. Single sign-on leaves the second step to the identity provider.
 
 use std::collections::HashMap;
 
 use chrono::Utc;
-use platform_settings::two_step_keys::{REQUIRED, REQUIRED_ROLES};
-use platform_store::{Client, StoreError, console_people, console_settings, console_two_step};
+use platform_settings::two_step_keys::{APPS, KEYS, REQUIRED, REQUIRED_ROLES};
+use platform_store::{
+    Client, StoreError, console_people, console_security_keys, console_settings, console_two_step,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
 
 pub(crate) mod account;
+pub(crate) mod account_keys;
+pub(crate) mod keys;
 mod qr;
 mod recovery;
 pub(crate) mod step;
+pub(crate) mod step_keys;
 mod totp;
+
+/// An app and a key: which are allowed, set up, or offered.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct Methods {
+    pub app: bool,
+    pub key: bool,
+}
+
+impl Methods {
+    fn any(self) -> bool {
+        self.app || self.key
+    }
+}
 
 /// What comes after a right password.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Needed {
-    /// A code: they have an app.
-    Code,
-    /// They must use it and have no app yet: set one up now.
-    SetUp,
+    /// The second step, with the methods they have and may use.
+    Code(Methods),
+    /// They must use it (or have only methods no longer allowed): set one
+    /// of the allowed methods up now.
+    SetUp(Methods),
 }
 
 impl Needed {
     fn word(self) -> &'static str {
         match self {
-            Self::Code => "code",
-            Self::SetUp => "set_up",
+            Self::Code(_) => "code",
+            Self::SetUp(_) => "set_up",
+        }
+    }
+
+    fn methods(self) -> Methods {
+        match self {
+            Self::Code(m) | Self::SetUp(m) => m,
         }
     }
 }
 
-/// Whether `user_id`'s sign-in needs a second step, and which.
+/// The methods the settings allow; keys only when WebAuthn works here
+/// (`keys_work`: the console is reached by a name, not an address).
+pub(crate) fn allowed(stored: &HashMap<String, Value>, keys_work: bool) -> Methods {
+    let on = |key| stored.get(key).and_then(Value::as_bool).unwrap_or(true);
+    Methods {
+        app: on(APPS),
+        key: on(KEYS) && keys_work,
+    }
+}
+
+/// The methods `user_id` has set up.
+pub(crate) async fn set_up(client: &Client, user_id: &str) -> Result<Methods, StoreError> {
+    Ok(Methods {
+        app: console_two_step::totp(client, user_id)
+            .await?
+            .is_some_and(|t| t.confirmed),
+        key: !console_security_keys::keys(client, user_id)
+            .await?
+            .is_empty(),
+    })
+}
+
+/// Whether `user_id`'s sign-in needs a second step, and which. Someone
+/// whose only methods are no longer allowed sets an allowed one up rather
+/// than losing the second step.
 pub(crate) async fn after_password(
     client: &Client,
     user_id: &str,
+    keys_work: bool,
 ) -> Result<Option<Needed>, StoreError> {
-    if console_two_step::totp(client, user_id)
-        .await?
-        .is_some_and(|t| t.confirmed)
-    {
-        return Ok(Some(Needed::Code));
+    let allowed = allowed(&console_settings::values(client).await?, keys_work);
+    let have = set_up(client, user_id).await?;
+    let usable = Methods {
+        app: have.app && allowed.app,
+        key: have.key && allowed.key,
+    };
+    if usable.any() {
+        return Ok(Some(Needed::Code(usable)));
     }
-    Ok(required(client, user_id).await?.then_some(Needed::SetUp))
+    let must = have.any() || required(client, user_id).await?;
+    Ok(must.then_some(Needed::SetUp(allowed)))
+}
+
+/// Refuses a change to the allowed methods that would leave none (#691).
+pub(crate) fn check_change(
+    stored: &HashMap<String, Value>,
+    key: &str,
+    value: &Value,
+    keys_work: bool,
+) -> Result<(), String> {
+    if value != &Value::Bool(false) {
+        return Ok(());
+    }
+    let now = allowed(stored, keys_work);
+    match key {
+        APPS if !now.key && !keys_work => Err("Security keys cannot work while the console is reached by an IP address, so authenticator apps stay allowed.".into()),
+        APPS if !now.key => Err("Allow security keys first: at least one kind of second step stays allowed.".into()),
+        KEYS if !now.app => Err("Allow authenticator apps first: at least one kind of second step stays allowed.".into()),
+        _ => Ok(()),
+    }
 }
 
 /// Whether `user_id` must use two-step sign-in.
@@ -105,7 +179,8 @@ pub(crate) struct CodeRequest {
 /// New recovery codes, shown once.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct RecoveryCodes {
-    /// Ten single-use codes.
+    /// Ten single-use codes; empty when a method set up earlier made them
+    /// already and they stay.
     pub recovery_codes: Vec<String>,
 }
 
@@ -128,8 +203,9 @@ async fn start_app(
     }))
 }
 
-/// Confirms the app being set up with `code`; the new recovery codes, or
-/// `None` when the code is wrong or nothing is being set up.
+/// Confirms the app being set up with `code`; the new recovery codes
+/// (none when another method made them already), or `None` when the code
+/// is wrong or nothing is being set up.
 async fn confirm_app(
     client: &mut Client,
     user_id: &str,
@@ -148,20 +224,22 @@ async fn confirm_app(
     let (codes, hashes) = recovery::new_codes().ok_or(StoreError::Query)?;
     let confirmed =
         console_two_step::confirm_totp(client, user_id, step, &hashes, actor, Utc::now()).await?;
-    Ok(confirmed.then_some(RecoveryCodes {
-        recovery_codes: codes,
+    Ok(confirmed.map(|kept| RecoveryCodes {
+        recovery_codes: if kept { codes } else { Vec::new() },
     }))
 }
 
-/// Whether `typed` passes `user_id`'s second step now: an app code (taken,
-/// so it never works twice) or an unused recovery code (used up). The
-/// method for the audit log, or `None`.
+/// Whether `typed` passes `user_id`'s second step now: an app code when
+/// apps are allowed (taken, so it never works twice) or an unused recovery
+/// code (used up). The method for the audit log, or `None`.
 async fn check(
     client: &mut Client,
     user_id: &str,
     typed: &str,
+    app_allowed: bool,
 ) -> Result<Option<&'static str>, StoreError> {
-    if let Some(app) = console_two_step::totp(&*client, user_id).await?
+    if app_allowed
+        && let Some(app) = console_two_step::totp(&*client, user_id).await?
         && app.confirmed
         && let Some(step) =
             totp::matching_step(&app.secret, typed, Utc::now().timestamp(), app.last_step)

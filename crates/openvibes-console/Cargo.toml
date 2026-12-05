@@ -44,6 +44,7 @@ tracing-subscriber.workspace = true
 x509-parser.workspace = true
 utoipa = { version = "=6.0.0", default-features = false, features = ["macros"] }
 zeroize = "=1.9.1"
+webauthn-rs = { version = "=0.6.2", default-features = false, features = ["danger-allow-state-serialisation"] }
 
 [build-dependencies]
 serde_json.workspace = true

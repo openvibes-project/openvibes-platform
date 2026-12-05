@@ -203,4 +203,7 @@ fn two_step_roles_are_role_ids_separated_by_commas() {
         find("sso.password_signin").unwrap().default_value(),
         json!(true)
     );
+    for key in ["two_step.apps", "two_step.keys"] {
+        assert_eq!(find(key).unwrap().default_value(), json!(true), "{key}");
+    }
 }

@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Capability, Permission, Role } from "../../../api/types";
-import { fitsShare } from "./people";
+import { fitsShare, signsIn } from "./people";
 
 const global = (permission: Permission): Capability => ({ permission, scope: { kind: "global" } });
 const on = (permission: Permission, ...asset_group_ids: string[]): Capability => ({ permission, scope: { kind: "asset_groups", asset_group_ids } });
@@ -22,4 +22,17 @@ describe("fitsShare", () => {
     ["role reaching no hosts", [on("hosts.read", "g1")], role(["hosts.read"], { kind: "none" }), true],
   ];
   it.each(cases)("%s", (_, caps, r, fits) => expect(fitsShare(caps, r)).toBe(fits));
+});
+
+describe("signsIn (#691)", () => {
+  it("names the second step: app, keys, both, or missing", () => {
+    expect(signsIn("sso", "none")).toBe("Single sign-on");
+    expect(signsIn("password", "none")).toBe("Password");
+    expect(signsIn("password", "app")).toBe("Password + app");
+    expect(signsIn("password", "app", 2)).toBe("Password + app, 2 keys");
+    expect(signsIn("password", "app", 1)).toBe("Password + app, 1 key");
+    expect(signsIn("password", "keys", 1)).toBe("Password + key");
+    expect(signsIn("password", "keys", 3)).toBe("Password + 3 keys");
+    expect(signsIn("password", "required_not_set_up")).toBe("Password · not set up");
+  });
 });
