@@ -354,3 +354,33 @@ async fn requests_are_validated_and_the_list_pages_and_filters() {
     assert!(none["items"].as_array().unwrap().is_empty());
     fx.db.drop().await;
 }
+
+#[tokio::test]
+async fn a_failing_read_is_the_databases_problem_not_sign_in() {
+    // #573: after sign-in, a read that fails (here its table is gone) says
+    // so, not "Authentication is temporarily unavailable".
+    let fx = fixture!();
+    let alice = fx.session("alice").await;
+    let case = fx
+        .open(&alice, "Gone", json!([{"kind": "host", "ref": WEB}]))
+        .await;
+    let uris = [
+        "/api/v1/cases".to_owned(),
+        "/api/v1/case-list".to_owned(),
+        case_uri(&case),
+        "/api/v1/alarms".to_owned(),
+    ];
+    for uri in &uris {
+        assert_eq!(fx.get(&alice, uri).await.0, StatusCode::OK, "{uri}");
+    }
+    fx.sql("ALTER TABLE cases RENAME TO cases_gone; ALTER TABLE alarms RENAME TO alarms_gone")
+        .await;
+    for uri in &uris {
+        let (status, body) = fx.get(&alice, uri).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{uri}: {body}");
+        assert_eq!(body["code"], "store_unavailable", "{uri}");
+    }
+    // Sign-in itself still works: the session answers.
+    assert_eq!(fx.get(&alice, "/api/v1/session").await.0, StatusCode::OK);
+    fx.db.drop().await;
+}

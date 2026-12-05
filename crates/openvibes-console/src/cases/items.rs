@@ -2,7 +2,7 @@ use axum::{
     Json,
     extract::{Path, Query, State, rejection::JsonRejection, rejection::QueryRejection},
     http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
+    response::IntoResponse,
 };
 use chrono::Utc;
 use platform_store::console_cases::{self as store, OutcomeChange};
@@ -14,7 +14,8 @@ use super::types::{
     AddCaseNoteRequest, CaseItemRef, ForItemParams, ItemCasesView, SetCaseItemOutcomeRequest,
 };
 use super::views::{event_view, item_case_view, item_view};
-use crate::{ProblemDetails, access::guard::unavailable_auth, http::AuthHttpState};
+use crate::http::failure::Handled;
+use crate::{ProblemDetails, http::AuthHttpState};
 
 #[utoipa::path(post, path = "/api/v1/cases/{case_id}/notes", tag = "cases", params(("case_id" = String, Path)), request_body = crate::cases::AddCaseNoteRequest,
     responses((status = 201, description = "Added to the timeline", body = crate::cases::CaseEventView),
@@ -29,17 +30,15 @@ pub(crate) async fn add_note(
     headers: HeaderMap,
     Path(id): Path<String>,
     payload: Result<Json<AddCaseNoteRequest>, JsonRejection>,
-) -> Response {
-    let (scope, user_id) = match manager(&state, &headers).await {
-        Ok(context) => context,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let (scope, user_id) = manager(&state, &headers).await?;
     let Ok(Json(request)) = payload else {
-        return bad_request("invalid_request", "The request body is invalid");
+        return Ok(bad_request(
+            "invalid_request",
+            "The request body is invalid",
+        ));
     };
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let mut client = state.pool.get().await?;
     match store::add_note(
         &mut client,
         &scope,
@@ -48,11 +47,10 @@ pub(crate) async fn add_note(
         &request.body,
         Utc::now(),
     )
-    .await
+    .await?
     {
-        Ok(Ok(event)) => answer(StatusCode::CREATED, None, event_view(event)),
-        Ok(Err(refusal)) => refused(refusal),
-        Err(_) => unavailable_auth(),
+        Ok(event) => Ok(answer(StatusCode::CREATED, None, event_view(event))),
+        Err(refusal) => Ok(refused(refusal)),
     }
 }
 
@@ -70,17 +68,15 @@ pub(crate) async fn add_item(
     headers: HeaderMap,
     Path(id): Path<String>,
     payload: Result<Json<CaseItemRef>, JsonRejection>,
-) -> Response {
-    let (scope, user_id) = match manager(&state, &headers).await {
-        Ok(context) => context,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let (scope, user_id) = manager(&state, &headers).await?;
     let Ok(Json(request)) = payload else {
-        return bad_request("invalid_request", "The request body is invalid");
+        return Ok(bad_request(
+            "invalid_request",
+            "The request body is invalid",
+        ));
     };
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let mut client = state.pool.get().await?;
     match store::add_item(
         &mut client,
         &scope,
@@ -90,11 +86,10 @@ pub(crate) async fn add_item(
         &request.reference,
         Utc::now(),
     )
-    .await
+    .await?
     {
-        Ok(Ok(item)) => answer(StatusCode::CREATED, None, item_view(item)),
-        Ok(Err(refusal)) => refused(refusal),
-        Err(_) => unavailable_auth(),
+        Ok(item) => Ok(answer(StatusCode::CREATED, None, item_view(item))),
+        Err(refusal) => Ok(refused(refusal)),
     }
 }
 
@@ -109,18 +104,12 @@ pub(crate) async fn remove_item(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path((id, item_id)): Path<(String, String)>,
-) -> Response {
-    let (scope, user_id) = match manager(&state, &headers).await {
-        Ok(context) => context,
-        Err(response) => return response,
-    };
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    match store::remove_item(&mut client, &scope, &user_id, &id, &item_id, Utc::now()).await {
-        Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
-        Ok(Err(refusal)) => refused(refusal),
-        Err(_) => unavailable_auth(),
+) -> Handled {
+    let (scope, user_id) = manager(&state, &headers).await?;
+    let mut client = state.pool.get().await?;
+    match store::remove_item(&mut client, &scope, &user_id, &id, &item_id, Utc::now()).await? {
+        Ok(()) => Ok(StatusCode::NO_CONTENT.into_response()),
+        Err(refusal) => Ok(refused(refusal)),
     }
 }
 
@@ -138,18 +127,22 @@ pub(crate) async fn set_item_outcome(
     headers: HeaderMap,
     Path((id, item_id)): Path<(String, String)>,
     payload: Result<Json<SetCaseItemOutcomeRequest>, JsonRejection>,
-) -> Response {
-    let (scope, user_id) = match manager(&state, &headers).await {
-        Ok(context) => context,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let (scope, user_id) = manager(&state, &headers).await?;
     let Ok(Json(request)) = payload else {
-        return bad_request("invalid_request", "The request body is invalid");
+        return Ok(bad_request(
+            "invalid_request",
+            "The request body is invalid",
+        ));
     };
     let note = blank_is_absent(request.note.as_deref());
     let outcome_until = match request.outcome_until.as_deref().map(parse_time) {
         Some(None) => {
-            return invalid("outcome_until", "invalid_timestamp", "Use an RFC 3339 time");
+            return Ok(invalid(
+                "outcome_until",
+                "invalid_timestamp",
+                "Use an RFC 3339 time",
+            ));
         }
         until => until.flatten(),
     };
@@ -158,9 +151,7 @@ pub(crate) async fn set_item_outcome(
         note,
         outcome_until,
     });
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let mut client = state.pool.get().await?;
     match store::set_outcome(
         &mut client,
         &scope,
@@ -170,11 +161,10 @@ pub(crate) async fn set_item_outcome(
         change.as_ref(),
         Utc::now(),
     )
-    .await
+    .await?
     {
-        Ok(Ok(item)) => answer(StatusCode::OK, None, item_view(item)),
-        Ok(Err(refusal)) => refused(refusal),
-        Err(_) => unavailable_auth(),
+        Ok(item) => Ok(answer(StatusCode::OK, None, item_view(item))),
+        Err(refusal) => Ok(refused(refusal)),
     }
 }
 
@@ -189,26 +179,20 @@ pub(crate) async fn cases_for_item(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     query: Result<Query<ForItemParams>, QueryRejection>,
-) -> Response {
-    let (scope, user_id) = match reader(&state, &headers).await {
-        Ok(context) => context,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let (scope, user_id) = reader(&state, &headers).await?;
     let Ok(Query(params)) = query else {
-        return bad_request("invalid_query", "kind and ref are required");
+        return Ok(bad_request("invalid_query", "kind and ref are required"));
     };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    match store::for_item(&client, &scope, &user_id, &params.kind, &params.reference).await {
-        Ok(Ok(found)) => answer(
+    let client = state.pool.get().await?;
+    match store::for_item(&client, &scope, &user_id, &params.kind, &params.reference).await? {
+        Ok(found) => Ok(answer(
             StatusCode::OK,
             None,
             ItemCasesView {
                 items: found.into_iter().map(item_case_view).collect(),
             },
-        ),
-        Ok(Err(refusal)) => refused(refusal),
-        Err(_) => unavailable_auth(),
+        )),
+        Err(refusal) => Ok(refused(refusal)),
     }
 }

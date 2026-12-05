@@ -18,12 +18,10 @@ use platform_store::console_alarms::{
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
+use crate::http::failure::Handled;
 use crate::{
-    Permission, ProblemDetails,
-    access::guard::{authenticated_permission, unavailable_auth},
-    http::AuthHttpState,
-    http::headers::parse_if_match_version,
-    http::problem::problem_response,
+    Permission, ProblemDetails, access::guard::authenticated_permission, http::AuthHttpState,
+    http::headers::parse_if_match_version, http::problem::problem_response,
 };
 
 /// One alarm in the list.
@@ -248,21 +246,18 @@ pub(crate) async fn list_alarms(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     query: Result<Query<AlarmListParams>, QueryRejection>,
-) -> Response {
+) -> Handled {
     let (scope, _) =
-        match authenticated_permission(&state, &headers, Permission::AlarmsRead, false).await {
-            Ok(context) => context,
-            Err(response) => return response,
-        };
+        authenticated_permission(&state, &headers, Permission::AlarmsRead, false).await?;
     let Ok(Query(params)) = query else {
-        return bad("invalid_query", "Alarm query is invalid");
+        return Ok(bad("invalid_query", "Alarm query is invalid"));
     };
     let limit = params.limit.unwrap_or(50);
     if !(1..=100).contains(&limit) {
-        return bad("invalid_query", "limit must be 1 to 100");
+        return Ok(bad("invalid_query", "limit must be 1 to 100"));
     }
     let after = match params.cursor.as_deref().map(decode_cursor) {
-        Some(None) => return bad("invalid_cursor", "cursor is invalid"),
+        Some(None) => return Ok(bad("invalid_cursor", "cursor is invalid")),
         Some(cursor) => cursor,
         None => None,
     };
@@ -273,22 +268,17 @@ pub(crate) async fn list_alarms(
         state: params.state,
         suppressed: params.suppressed.unwrap_or(false),
     };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let client = state.pool.get().await?;
     // One extra row says whether another page follows.
-    let Ok(mut rows) = store::list(&client, &scope, &filters, after, i64::from(limit) + 1).await
-    else {
-        return unavailable_auth();
-    };
+    let mut rows = store::list(&client, &scope, &filters, after, i64::from(limit) + 1).await?;
     let more = rows.len() > usize::from(limit);
     rows.truncate(usize::from(limit));
     let next_cursor = more.then(|| rows.last().map(encode_cursor)).flatten();
-    Json(AlarmPage {
+    Ok(Json(AlarmPage {
         items: rows.into_iter().map(summary_view).collect(),
         next_cursor,
     })
-    .into_response()
+    .into_response())
 }
 
 #[utoipa::path(get, path = "/api/v1/alarms/{alarm_id}", tag = "alarms", params(("alarm_id" = String, Path)),
@@ -298,25 +288,19 @@ pub(crate) async fn get_alarm(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path(id): Path<String>,
-) -> Response {
+) -> Handled {
     let (scope, _) =
-        match authenticated_permission(&state, &headers, Permission::AlarmsRead, false).await {
-            Ok(context) => context,
-            Err(response) => return response,
-        };
+        authenticated_permission(&state, &headers, Permission::AlarmsRead, false).await?;
     let Some(id) = alarm_id(&id) else {
-        return not_found();
+        return Ok(not_found());
     };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    match store::detail(&client, &scope, id).await {
-        Ok(Some(alarm)) => {
+    let client = state.pool.get().await?;
+    match store::detail(&client, &scope, id).await? {
+        Some(alarm) => {
             let version = alarm.triage.version;
-            with_etag(StatusCode::OK, version, detail_view(alarm))
+            Ok(with_etag(StatusCode::OK, version, detail_view(alarm)))
         }
-        Ok(None) => not_found(),
-        Err(_) => unavailable_auth(),
+        None => Ok(not_found()),
     }
 }
 
@@ -333,33 +317,30 @@ pub(crate) async fn update_alarm_triage(
     headers: HeaderMap,
     Path(id): Path<String>,
     payload: Result<Json<UpdateAlarmTriageRequest>, JsonRejection>,
-) -> Response {
+) -> Handled {
     let (scope, user_id) =
-        match authenticated_permission(&state, &headers, Permission::AlarmsTriage, true).await {
-            Ok(context) => context,
-            Err(response) => return response,
-        };
+        authenticated_permission(&state, &headers, Permission::AlarmsTriage, true).await?;
     let expected = match parse_if_match_version(&headers) {
         Ok(Some(version)) => version,
         Ok(None) => {
-            return problem_response(ProblemDetails::new(
+            return Ok(problem_response(ProblemDetails::new(
                 StatusCode::PRECONDITION_REQUIRED,
                 "precondition_required",
                 "If-Match is required",
-            ));
+            )));
         }
         Err(()) => {
-            return bad(
+            return Ok(bad(
                 "invalid_precondition",
                 "If-Match must be one quoted version",
-            );
+            ));
         }
     };
     let Some(id) = alarm_id(&id) else {
-        return not_found();
+        return Ok(not_found());
     };
     let Ok(Json(payload)) = payload else {
-        return bad("invalid_request", "Triage request is invalid");
+        return Ok(bad("invalid_request", "Triage request is invalid"));
     };
     let accepted_until = match payload
         .accepted_until
@@ -367,7 +348,7 @@ pub(crate) async fn update_alarm_triage(
         .map(DateTime::parse_from_rfc3339)
     {
         Some(Ok(at)) => Some(at.with_timezone(&Utc)),
-        Some(Err(_)) => return bad("invalid_expiry", "accepted_until must be RFC 3339"),
+        Some(Err(_)) => return Ok(bad("invalid_expiry", "accepted_until must be RFC 3339")),
         None => None,
     };
     let change = TriageChange {
@@ -377,32 +358,30 @@ pub(crate) async fn update_alarm_triage(
         note: payload.note.as_deref(),
         accepted_until,
     };
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    match store::update_triage(&mut client, &scope, id, &change, &user_id, Utc::now()).await {
-        Ok(TriageOutcome::Updated(triage)) => {
+    let mut client = state.pool.get().await?;
+    match store::update_triage(&mut client, &scope, id, &change, &user_id, Utc::now()).await? {
+        TriageOutcome::Updated(triage) => {
             let version = triage.version;
-            with_etag(StatusCode::OK, version, triage_view(triage))
+            Ok(with_etag(StatusCode::OK, version, triage_view(triage)))
         }
-        Ok(TriageOutcome::NotFound) => not_found(),
-        Ok(TriageOutcome::Stale) => problem_response(ProblemDetails::new(
+        TriageOutcome::NotFound => Ok(not_found()),
+        TriageOutcome::Stale => Ok(problem_response(ProblemDetails::new(
             StatusCode::PRECONDITION_FAILED,
             "stale_triage",
             "Triage changed; reload before saving",
-        )),
-        Ok(TriageOutcome::InvalidTransition) => problem_response(ProblemDetails::new(
+        ))),
+        TriageOutcome::InvalidTransition => Ok(problem_response(ProblemDetails::new(
             StatusCode::CONFLICT,
             "invalid_transition",
             "Requested triage transition is not allowed",
+        ))),
+        TriageOutcome::InvalidFields => Ok(bad(
+            "invalid_triage",
+            "Triage state, note, or expiry is invalid",
         )),
-        Ok(TriageOutcome::InvalidFields) => {
-            bad("invalid_triage", "Triage state, note, or expiry is invalid")
-        }
-        Ok(TriageOutcome::AssigneeUnavailable) => bad(
+        TriageOutcome::AssigneeUnavailable => Ok(bad(
             "invalid_assignee",
             "Assignee must be an enabled analyst or admin",
-        ),
-        Err(_) => unavailable_auth(),
+        )),
     }
 }

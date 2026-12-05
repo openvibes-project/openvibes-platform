@@ -9,9 +9,10 @@ use axum::{
     Json,
     extract::{Query, State, rejection::JsonRejection},
     http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
+    response::IntoResponse,
 };
 use chrono::Utc;
+use platform_store::StoreError;
 use platform_store::{
     alarm_suppressions::{
         self as store, Change, ListFilter, Request, State as SuppressionState, What, Where,
@@ -26,11 +27,8 @@ use super::suppression_types::{
     AlarmSuppressionGroup, AlarmSuppressionList, AlarmSuppressionOptions,
     CreateAlarmSuppressionRequest, SuppressWhat, SuppressWhere, answer, invalid, views,
 };
-use crate::{
-    Permission,
-    access::guard::{authenticated_permission, unavailable_auth},
-    http::AuthHttpState,
-};
+use crate::http::failure::Handled;
+use crate::{Permission, access::guard::authenticated_permission, http::AuthHttpState};
 
 /// Filters of the list.
 #[derive(Debug, Default, Deserialize, IntoParams)]
@@ -49,41 +47,30 @@ pub(crate) async fn list_suppressions(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Query(query): Query<SuppressionQuery>,
-) -> Response {
+) -> Handled {
     let (scope, me) =
-        match authenticated_permission(&state, &headers, Permission::AlarmsSuppressionsRead, false)
-            .await
-        {
-            Ok(context) => context,
-            Err(response) => return response,
-        };
+        authenticated_permission(&state, &headers, Permission::AlarmsSuppressionsRead, false)
+            .await?;
     let state_filter = match query.state.as_deref() {
         None => None,
         Some("waiting") => Some(SuppressionState::Waiting),
         Some("active") => Some(SuppressionState::Active),
         Some("rejected") => Some(SuppressionState::Rejected),
-        Some(_) => return invalid("state"),
+        Some(_) => return Ok(invalid("state")),
     };
     let alarm_id = match query.alarm_id.as_deref().map(str::parse::<i64>) {
         None => None,
         Some(Ok(id)) => Some(id),
-        Some(Err(_)) => return invalid("alarm_id"),
+        Some(Err(_)) => return Ok(invalid("alarm_id")),
     };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let client = state.pool.get().await?;
     let filter = ListFilter {
         state: state_filter,
         alarm_id,
     };
-    let rows = match store::list(&client, &scope, &filter, Utc::now()).await {
-        Ok(rows) => rows,
-        Err(_) => return unavailable_auth(),
-    };
-    match views(&client, &headers, &me, rows).await {
-        Ok(items) => Json(AlarmSuppressionList { items }).into_response(),
-        Err(_) => unavailable_auth(),
-    }
+    let rows = store::list(&client, &scope, &filter, Utc::now()).await?;
+    let items = views(&client, &headers, &me, rows).await?;
+    Ok(Json(AlarmSuppressionList { items }).into_response())
 }
 
 #[utoipa::path(get, path = "/api/v1/alarm-suppressions/options", tag = "alarms",
@@ -91,32 +78,24 @@ pub(crate) async fn list_suppressions(
 pub(crate) async fn suppression_options(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
-) -> Response {
+) -> Handled {
     let (scope, _) =
-        match authenticated_permission(&state, &headers, Permission::AlarmsSuppress, false).await {
-            Ok(context) => context,
-            Err(response) => return response,
-        };
+        authenticated_permission(&state, &headers, Permission::AlarmsSuppress, false).await?;
     let (all_hosts, groups) = match scope {
         AgentScope::Global => (true, Vec::new()),
         AgentScope::AssetGroups(groups) => (false, groups),
     };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    let (Ok(require_approval), Ok(rows)) = (
-        console_settings::require_approval(&client).await,
-        client
-            .query(
-                "SELECT asset_group_id::text, name FROM console_asset_groups
-                 WHERE $1 OR asset_group_id::text = ANY($2) ORDER BY lower(name), name",
-                &[&all_hosts, &groups],
-            )
-            .await,
-    ) else {
-        return unavailable_auth();
-    };
-    Json(AlarmSuppressionOptions {
+    let client = state.pool.get().await?;
+    let require_approval = console_settings::require_approval(&client).await?;
+    let rows = client
+        .query(
+            "SELECT asset_group_id::text, name FROM console_asset_groups
+             WHERE $1 OR asset_group_id::text = ANY($2) ORDER BY lower(name), name",
+            &[&all_hosts, &groups],
+        )
+        .await
+        .map_err(StoreError::from)?;
+    Ok(Json(AlarmSuppressionOptions {
         require_approval,
         all_hosts,
         groups: rows
@@ -127,7 +106,7 @@ pub(crate) async fn suppression_options(
             })
             .collect(),
     })
-    .into_response()
+    .into_response())
 }
 
 #[utoipa::path(post, path = "/api/v1/alarm-suppressions", tag = "alarms",
@@ -140,18 +119,13 @@ pub(crate) async fn create_suppression(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     payload: Result<Json<CreateAlarmSuppressionRequest>, JsonRejection>,
-) -> Response {
+) -> Handled {
     let (scope, me) =
-        match authenticated_permission(&state, &headers, Permission::AlarmsSuppress, true).await {
-            Ok(context) => context,
-            Err(response) => return response,
-        };
+        authenticated_permission(&state, &headers, Permission::AlarmsSuppress, true).await?;
     let Ok(Json(body)) = payload else {
-        return invalid("body");
+        return Ok(invalid("body"));
     };
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let mut client = state.pool.get().await?;
     let change = match body.alarm_id.parse::<i64>().ok().filter(|id| *id > 0) {
         None => Ok(Change::NotFound),
         Some(alarm_row_id) => {

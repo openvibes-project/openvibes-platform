@@ -14,9 +14,10 @@ use serde::Deserialize;
 use utoipa::IntoParams;
 
 use super::list_types::AlarmListView;
+use crate::http::failure::Handled;
 use crate::{
     Permission,
-    access::guard::{authenticated_capabilities, permission_denied, scope_of, unavailable_auth},
+    access::guard::{authenticated_capabilities, permission_denied, scope_of},
     http::{
         AuthHttpState,
         problem::{FieldError, ProblemDetails, problem_response},
@@ -164,16 +165,13 @@ pub(crate) async fn list_alarm_page(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     query: Result<Query<AlarmListParams>, QueryRejection>,
-) -> Response {
-    let (capabilities, actor_id) = match authenticated_capabilities(&state, &headers, false).await {
-        Ok(caller) => caller,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let (capabilities, actor_id) = authenticated_capabilities(&state, &headers, false).await?;
     let Some(scope) = scope_of(&capabilities, Permission::AlarmsRead) else {
-        return permission_denied();
+        return Ok(permission_denied());
     };
     let Ok(Query(mut p)) = query else {
-        return invalid_query("query");
+        return Ok(invalid_query("query"));
     };
     for v in [
         &mut p.q,
@@ -262,7 +260,7 @@ pub(crate) async fn list_alarm_page(
         limit,
     ) = match parsed {
         Ok(v) => v,
-        Err(field) => return invalid_query(field),
+        Err(field) => return Ok(invalid_query(field)),
     };
     let assignee = match p.assignee.as_deref() {
         None => None,
@@ -285,12 +283,10 @@ pub(crate) async fn list_alarm_page(
         offset,
         limit,
     };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let client = state.pool.get().await?;
     let now = Utc::now();
     let hosts_read = scope_of(&capabilities, Permission::HostsRead);
-    match alarm_list(
+    let page = alarm_list(
         &client,
         &alarm_query,
         &scope,
@@ -298,9 +294,6 @@ pub(crate) async fn list_alarm_page(
         &actor_id,
         now,
     )
-    .await
-    {
-        Ok(page) => axum::Json(AlarmListView::new(page, hosts_read.is_some(), now)).into_response(),
-        Err(_) => unavailable_auth(),
-    }
+    .await?;
+    Ok(axum::Json(AlarmListView::new(page, hosts_read.is_some(), now)).into_response())
 }

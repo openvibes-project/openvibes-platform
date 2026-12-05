@@ -14,13 +14,13 @@ use platform_store::{
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
+use crate::http::failure::Handled;
 use crate::{
     FieldError, Permission, ProblemDetails,
     access::{
         auth::{PresentedCredentials, presented_credentials},
         editor::authenticated_editor,
         guard::scope_of,
-        guard::unavailable_auth,
     },
     http::problem::problem_response,
 };
@@ -279,44 +279,41 @@ pub(super) async fn answer(
     change: Result<Change, StoreError>,
     done: StatusCode,
     missing: &'static str,
-) -> Response {
-    let problem = match change {
-        Err(_) => return unavailable_auth(),
-        Ok(Change::Done(_)) if done == StatusCode::NO_CONTENT => return done.into_response(),
-        Ok(Change::Done(row)) => {
+) -> Handled {
+    let problem = match change? {
+        Change::Done(_) if done == StatusCode::NO_CONTENT => return Ok(done.into_response()),
+        Change::Done(row) => {
             // The write committed: a failed lookup must not answer 503.
             let view = match views(client, headers, me, vec![row.clone()]).await {
                 Ok(mut views) => views.remove(0),
                 Err(_) => bare_view(row, me),
             };
-            return (done, Json(view)).into_response();
+            return Ok((done, Json(view)).into_response());
         }
-        Ok(Change::NotFound) => {
-            ProblemDetails::not_found(missing, "Alarm or suppression not found")
-        }
-        Ok(Change::NeedsGlobalScope) => ProblemDetails::new(
+        Change::NotFound => ProblemDetails::not_found(missing, "Alarm or suppression not found"),
+        Change::NeedsGlobalScope => ProblemDetails::new(
             StatusCode::FORBIDDEN,
             "global_scope_required",
             "Only someone who reaches every host may suppress on all hosts",
         ),
-        Ok(Change::NotInReach) => ProblemDetails::new(
+        Change::NotInReach => ProblemDetails::new(
             StatusCode::FORBIDDEN,
             "permission_denied",
             "Access is not available",
         ),
-        Ok(Change::WrongState) => ProblemDetails::new(
+        Change::WrongState => ProblemDetails::new(
             StatusCode::CONFLICT,
             "suppression_not_waiting",
             "This suppression is no longer waiting",
         ),
-        Ok(Change::OwnRequest) => ProblemDetails::new(
+        Change::OwnRequest => ProblemDetails::new(
             StatusCode::CONFLICT,
             "own_request",
             "You can't approve or reject your own request",
         ),
-        Ok(Change::Invalid(field)) => return invalid(&field),
+        Change::Invalid(field) => return Ok(invalid(&field)),
     };
-    problem_response(problem)
+    Ok(problem_response(problem))
 }
 
 /// 422 naming the invalid field (`reason`, `for`, `group`, `command` or

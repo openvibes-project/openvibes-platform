@@ -2,7 +2,6 @@ use axum::{
     Json,
     extract::{Path, Query, State, rejection::JsonRejection, rejection::QueryRejection},
     http::{HeaderMap, StatusCode},
-    response::Response,
 };
 use chrono::Utc;
 use platform_store::console_cases::{
@@ -16,10 +15,8 @@ use super::responses::{
 };
 use super::types::{CaseListParams, CasePage, CreateCaseRequest, UpdateCaseRequest};
 use super::views::summary_view;
-use crate::{
-    ProblemDetails, access::guard::unavailable_auth, http::AuthHttpState,
-    http::problem::problem_response,
-};
+use crate::http::failure::Handled;
+use crate::{ProblemDetails, http::AuthHttpState, http::problem::problem_response};
 
 #[utoipa::path(get, path = "/api/v1/cases", tag = "cases", params(CaseListParams),
     responses((status = 200, description = "The cases the caller can see, newest change first", body = crate::cases::CasePage),
@@ -31,40 +28,37 @@ pub(crate) async fn list_cases(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     query: Result<Query<CaseListParams>, QueryRejection>,
-) -> Response {
-    let (scope, user_id) = match reader(&state, &headers).await {
-        Ok(context) => context,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let (scope, user_id) = reader(&state, &headers).await?;
     let Ok(Query(params)) = query else {
-        return bad_request("invalid_query", "Case query is invalid");
+        return Ok(bad_request("invalid_query", "Case query is invalid"));
     };
     let limit = params.limit.unwrap_or(50);
     if !(1..=100).contains(&limit) {
-        return bad_request("invalid_query", "limit must be 1 to 100");
+        return Ok(bad_request("invalid_query", "limit must be 1 to 100"));
     }
     if params
         .status
         .as_deref()
         .is_some_and(|status| !matches!(status, "open" | "investigating" | "closed" | "all"))
     {
-        return bad_request(
+        return Ok(bad_request(
             "invalid_query",
             "status must be open, investigating, closed or all",
-        );
+        ));
     }
     if params
         .severity
         .as_deref()
         .is_some_and(|severity| !matches!(severity, "critical" | "high" | "medium" | "low"))
     {
-        return bad_request(
+        return Ok(bad_request(
             "invalid_query",
             "severity must be critical, high, medium or low",
-        );
+        ));
     }
     if params.q.as_deref().is_some_and(|q| q.chars().count() > 120) {
-        return bad_request("invalid_query", "q is at most 120 characters");
+        return Ok(bad_request("invalid_query", "q is at most 120 characters"));
     }
     let assignee = match params.assignee.as_deref() {
         None => AssigneeFilter::Anyone,
@@ -73,7 +67,7 @@ pub(crate) async fn list_cases(
         Some(id) => AssigneeFilter::User(id.to_ascii_lowercase()),
     };
     let after = match params.cursor.as_deref().map(decode_cursor) {
-        Some(None) => return bad_request("invalid_cursor", "cursor is invalid"),
+        Some(None) => return Ok(bad_request("invalid_cursor", "cursor is invalid")),
         Some(cursor) => cursor,
         None => None,
     };
@@ -83,16 +77,12 @@ pub(crate) async fn list_cases(
         assignee,
         q: params.q,
     };
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let mut client = state.pool.get().await?;
     // Accepted risk that has run out, and resolved evidence that has come
     // back, reopen their case before anyone looks.
-    if store::reopen_due(&mut client, Utc::now()).await.is_err() {
-        return unavailable_auth();
-    }
+    store::reopen_due(&mut client, Utc::now()).await?;
     // One extra row says whether another page follows.
-    let Ok(mut rows) = store::list(
+    let mut rows = store::list(
         &client,
         &scope,
         &user_id,
@@ -100,21 +90,18 @@ pub(crate) async fn list_cases(
         after.as_ref(),
         i64::from(limit) + 1,
     )
-    .await
-    else {
-        return unavailable_auth();
-    };
+    .await?;
     let more = rows.len() > usize::from(limit);
     rows.truncate(usize::from(limit));
     let next_cursor = more.then(|| rows.last().map(encode_cursor)).flatten();
-    answer(
+    Ok(answer(
         StatusCode::OK,
         None,
         CasePage {
             items: rows.into_iter().map(summary_view).collect(),
             next_cursor,
         },
-    )
+    ))
 }
 
 #[utoipa::path(post, path = "/api/v1/cases", tag = "cases", request_body = crate::cases::CreateCaseRequest,
@@ -130,13 +117,13 @@ pub(crate) async fn create_case(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     payload: Result<Json<CreateCaseRequest>, JsonRejection>,
-) -> Response {
-    let (scope, user_id) = match manager(&state, &headers).await {
-        Ok(context) => context,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let (scope, user_id) = manager(&state, &headers).await?;
     let Ok(Json(request)) = payload else {
-        return bad_request("invalid_request", "The request body is invalid");
+        return Ok(bad_request(
+            "invalid_request",
+            "The request body is invalid",
+        ));
     };
     let items: Vec<(&str, &str)> = request
         .items
@@ -145,10 +132,9 @@ pub(crate) async fn create_case(
         .collect();
     let assignee = request.assignee_user_id.map(|id| id.to_ascii_lowercase());
     if assignee.is_some() {
-        match may_assign(&state, &headers).await {
-            Ok(true) => {}
-            Ok(false) => return permission_denied(),
-            Err(response) => return response,
+        match may_assign(&state, &headers).await? {
+            true => {}
+            false => return Ok(permission_denied()),
         }
     }
     let new = NewCase {
@@ -157,13 +143,10 @@ pub(crate) async fn create_case(
         assignee_user_id: assignee.as_deref(),
         items: &items,
     };
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    match store::create(&mut client, &scope, &user_id, &new, Utc::now()).await {
-        Ok(Ok(created)) => detail_answer(StatusCode::CREATED, created),
-        Ok(Err(refusal)) => refused(refusal),
-        Err(_) => unavailable_auth(),
+    let mut client = state.pool.get().await?;
+    match store::create(&mut client, &scope, &user_id, &new, Utc::now()).await? {
+        Ok(created) => Ok(detail_answer(StatusCode::CREATED, created)),
+        Err(refusal) => Ok(refused(refusal)),
     }
 }
 
@@ -177,21 +160,13 @@ pub(crate) async fn get_case(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path(id): Path<String>,
-) -> Response {
-    let (scope, user_id) = match reader(&state, &headers).await {
-        Ok(context) => context,
-        Err(response) => return response,
-    };
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    if store::reopen_due(&mut client, Utc::now()).await.is_err() {
-        return unavailable_auth();
-    }
-    match store::get(&client, &scope, &user_id, &id).await {
-        Ok(Some(detail)) => detail_answer(StatusCode::OK, detail),
-        Ok(None) => refused(Refusal::NotFound),
-        Err(_) => unavailable_auth(),
+) -> Handled {
+    let (scope, user_id) = reader(&state, &headers).await?;
+    let mut client = state.pool.get().await?;
+    store::reopen_due(&mut client, Utc::now()).await?;
+    match store::get(&client, &scope, &user_id, &id).await? {
+        Some(detail) => Ok(detail_answer(StatusCode::OK, detail)),
+        None => Ok(refused(Refusal::NotFound)),
     }
 }
 
@@ -212,25 +187,25 @@ pub(crate) async fn update_case(
     headers: HeaderMap,
     Path(id): Path<String>,
     payload: Result<Json<UpdateCaseRequest>, JsonRejection>,
-) -> Response {
-    let (scope, user_id) = match manager(&state, &headers).await {
-        Ok(context) => context,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let (scope, user_id) = manager(&state, &headers).await?;
     let expected = match precondition(&headers) {
         Ok(version) => version,
-        Err(problem) => return problem_response(problem),
+        Err(problem) => return Ok(problem_response(problem)),
     };
     let Ok(Json(request)) = payload else {
-        return bad_request("invalid_request", "The request body is invalid");
+        return Ok(bad_request(
+            "invalid_request",
+            "The request body is invalid",
+        ));
     };
     // Step 5d: a close takes only a closing note; the items carry how it
     // ended, so the case-level resolution and date are refused.
     if request.resolution.is_some() {
-        return removed_field("resolution");
+        return Ok(removed_field("resolution"));
     }
     if request.accepted_until.is_some() {
-        return removed_field("accepted_until");
+        return Ok(removed_field("accepted_until"));
     }
     let assignee = request.assignee_user_id.map(|id| id.to_ascii_lowercase());
     let note = blank_is_absent(request.closing_note.as_deref());
@@ -242,28 +217,23 @@ pub(crate) async fn update_case(
         assignee_user_id: assignee.as_deref(),
         closing_note: note,
     };
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let mut client = state.pool.get().await?;
     // Changing the assignee needs `cases.assign`; the version check in
     // `update` keeps this comparison current.
-    match may_assign(&state, &headers).await {
-        Ok(true) => {}
-        Ok(false) => match store::get(&client, &scope, &user_id, &id).await {
-            Ok(Some(current))
+    match may_assign(&state, &headers).await? {
+        true => {}
+        false => match store::get(&client, &scope, &user_id, &id).await? {
+            Some(current)
                 if current.summary.assignee.as_ref().map(|user| &user.user_id)
                     != assignee.as_ref() =>
             {
-                return permission_denied();
+                return Ok(permission_denied());
             }
-            Ok(_) => {}
-            Err(_) => return unavailable_auth(),
+            _ => {}
         },
-        Err(response) => return response,
     }
-    match store::update(&mut client, &scope, &user_id, &id, &change, Utc::now()).await {
-        Ok(Ok(saved)) => detail_answer(StatusCode::OK, saved),
-        Ok(Err(refusal)) => refused(refusal),
-        Err(_) => unavailable_auth(),
+    match store::update(&mut client, &scope, &user_id, &id, &change, Utc::now()).await? {
+        Ok(saved) => Ok(detail_answer(StatusCode::OK, saved)),
+        Err(refusal) => Ok(refused(refusal)),
     }
 }
