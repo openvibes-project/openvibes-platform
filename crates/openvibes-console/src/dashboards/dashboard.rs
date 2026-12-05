@@ -4,19 +4,17 @@ use axum::{
     Json,
     extract::{Path, State, rejection::JsonRejection},
     http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
+    response::IntoResponse,
 };
 use chrono::Utc;
 use platform_store::dashboards::{self as store, Refusal, Visibility};
 
 use super::responses::{bad_request, checked, invalid, refused, view, with_etag};
+use crate::http::failure::Handled;
 use crate::{
     DashboardPage, Permission, PermissionScope, ProblemDetails, SaveDashboardRequest,
-    ShareDashboardRequest,
-    access::guard::{session_user, unavailable_auth},
-    http::AuthHttpState,
-    http::headers::parse_if_match_version,
-    http::problem::problem_response,
+    ShareDashboardRequest, access::guard::session_user, http::AuthHttpState,
+    http::headers::parse_if_match_version, http::problem::problem_response,
 };
 
 #[utoipa::path(get, path = "/api/v1/dashboards", tag = "dashboards",
@@ -24,21 +22,14 @@ use crate::{
 pub(crate) async fn list_dashboards(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
-) -> Response {
-    let user = match session_user(&state, &headers, false).await {
-        Ok(user) => user,
-        Err(response) => return response,
-    };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    match store::list_visible(&client, &user.user_id).await {
-        Ok(items) => Json(DashboardPage {
-            items: items.into_iter().map(|d| view(d, &user.user_id)).collect(),
-        })
-        .into_response(),
-        Err(_) => unavailable_auth(),
-    }
+) -> Handled {
+    let user = session_user(&state, &headers, false).await?;
+    let client = state.pool.get().await?;
+    let items = store::list_visible(&client, &user.user_id).await?;
+    Ok(Json(DashboardPage {
+        items: items.into_iter().map(|d| view(d, &user.user_id)).collect(),
+    })
+    .into_response())
 }
 
 #[utoipa::path(post, path = "/api/v1/dashboards", tag = "dashboards", request_body = crate::SaveDashboardRequest,
@@ -47,21 +38,16 @@ pub(crate) async fn create_dashboard(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     payload: Result<Json<SaveDashboardRequest>, JsonRejection>,
-) -> Response {
-    let user = match session_user(&state, &headers, true).await {
-        Ok(user) => user,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let user = session_user(&state, &headers, true).await?;
     let Ok(Json(request)) = payload else {
-        return bad_request();
+        return Ok(bad_request());
     };
     let name = match checked(&request) {
         Ok(name) => name,
-        Err(errors) => return invalid(errors),
+        Err(errors) => return Ok(invalid(errors)),
     };
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let mut client = state.pool.get().await?;
     match store::create(
         &mut client,
         &user.user_id,
@@ -69,11 +55,13 @@ pub(crate) async fn create_dashboard(
         &request.layout,
         Utc::now(),
     )
-    .await
+    .await?
     {
-        Ok(Ok(dashboard)) => with_etag(StatusCode::CREATED, view(dashboard, &user.user_id)),
-        Ok(Err(refusal)) => refused(refusal),
-        Err(_) => unavailable_auth(),
+        Ok(dashboard) => Ok(with_etag(
+            StatusCode::CREATED,
+            view(dashboard, &user.user_id),
+        )),
+        Err(refusal) => Ok(refused(refusal)),
     }
 }
 
@@ -83,18 +71,12 @@ pub(crate) async fn get_dashboard(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path(id): Path<String>,
-) -> Response {
-    let user = match session_user(&state, &headers, false).await {
-        Ok(user) => user,
-        Err(response) => return response,
-    };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    match store::get_visible(&client, &user.user_id, &id).await {
-        Ok(Some(dashboard)) => with_etag(StatusCode::OK, view(dashboard, &user.user_id)),
-        Ok(None) => refused(Refusal::NotFound),
-        Err(_) => unavailable_auth(),
+) -> Handled {
+    let user = session_user(&state, &headers, false).await?;
+    let client = state.pool.get().await?;
+    match store::get_visible(&client, &user.user_id, &id).await? {
+        Some(dashboard) => Ok(with_etag(StatusCode::OK, view(dashboard, &user.user_id))),
+        None => Ok(refused(Refusal::NotFound)),
     }
 }
 
@@ -105,38 +87,33 @@ pub(crate) async fn update_dashboard(
     headers: HeaderMap,
     Path(id): Path<String>,
     payload: Result<Json<SaveDashboardRequest>, JsonRejection>,
-) -> Response {
-    let user = match session_user(&state, &headers, true).await {
-        Ok(user) => user,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let user = session_user(&state, &headers, true).await?;
     let expected = match parse_if_match_version(&headers) {
         Ok(Some(version)) => version,
         Ok(None) => {
-            return problem_response(ProblemDetails::new(
+            return Ok(problem_response(ProblemDetails::new(
                 StatusCode::PRECONDITION_REQUIRED,
                 "precondition_required",
                 "If-Match is required",
-            ));
+            )));
         }
         Err(()) => {
-            return problem_response(ProblemDetails::new(
+            return Ok(problem_response(ProblemDetails::new(
                 StatusCode::BAD_REQUEST,
                 "invalid_precondition",
                 "If-Match must contain one quoted version",
-            ));
+            )));
         }
     };
     let Ok(Json(request)) = payload else {
-        return bad_request();
+        return Ok(bad_request());
     };
     let name = match checked(&request) {
         Ok(name) => name,
-        Err(errors) => return invalid(errors),
+        Err(errors) => return Ok(invalid(errors)),
     };
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let mut client = state.pool.get().await?;
     match store::update(
         &mut client,
         &user.user_id,
@@ -146,11 +123,10 @@ pub(crate) async fn update_dashboard(
         expected,
         Utc::now(),
     )
-    .await
+    .await?
     {
-        Ok(Ok(dashboard)) => with_etag(StatusCode::OK, view(dashboard, &user.user_id)),
-        Ok(Err(refusal)) => refused(refusal),
-        Err(_) => unavailable_auth(),
+        Ok(dashboard) => Ok(with_etag(StatusCode::OK, view(dashboard, &user.user_id))),
+        Err(refusal) => Ok(refused(refusal)),
     }
 }
 
@@ -160,18 +136,12 @@ pub(crate) async fn delete_dashboard(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path(id): Path<String>,
-) -> Response {
-    let user = match session_user(&state, &headers, true).await {
-        Ok(user) => user,
-        Err(response) => return response,
-    };
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    match store::delete(&mut client, &user.user_id, &id).await {
-        Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
-        Ok(Err(refusal)) => refused(refusal),
-        Err(_) => unavailable_auth(),
+) -> Handled {
+    let user = session_user(&state, &headers, true).await?;
+    let mut client = state.pool.get().await?;
+    match store::delete(&mut client, &user.user_id, &id).await? {
+        Ok(()) => Ok(StatusCode::NO_CONTENT.into_response()),
+        Err(refusal) => Ok(refused(refusal)),
     }
 }
 
@@ -182,16 +152,13 @@ pub(crate) async fn share_dashboard(
     headers: HeaderMap,
     Path(id): Path<String>,
     payload: Result<Json<ShareDashboardRequest>, JsonRejection>,
-) -> Response {
-    let user = match session_user(&state, &headers, true).await {
-        Ok(user) => user,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let user = session_user(&state, &headers, true).await?;
     let Ok(Json(request)) = payload else {
-        return bad_request();
+        return Ok(bad_request());
     };
     let Some(visibility) = Visibility::parse(&request.visibility) else {
-        return bad_request();
+        return Ok(bad_request());
     };
     let holds = |permission| {
         user.capabilities
@@ -205,15 +172,13 @@ pub(crate) async fn share_dashboard(
         Visibility::Everyone => holds(Permission::DashboardsPublish),
     };
     if !allowed {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::FORBIDDEN,
             "permission_denied",
             "Access is not available",
-        ));
+        )));
     }
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let mut client = state.pool.get().await?;
     match store::set_sharing(
         &mut client,
         &user.user_id,
@@ -222,10 +187,9 @@ pub(crate) async fn share_dashboard(
         &request.role_ids,
         Utc::now(),
     )
-    .await
+    .await?
     {
-        Ok(Ok(dashboard)) => with_etag(StatusCode::OK, view(dashboard, &user.user_id)),
-        Ok(Err(refusal)) => refused(refusal),
-        Err(_) => unavailable_auth(),
+        Ok(dashboard) => Ok(with_etag(StatusCode::OK, view(dashboard, &user.user_id))),
+        Err(refusal) => Ok(refused(refusal)),
     }
 }

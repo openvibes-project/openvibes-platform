@@ -798,19 +798,17 @@ of local configuration, TLS files, the local account, and its active session.
 - The full Content Security Policy is enforced on every public response,
   including `frame-ancestors 'none'`; `X-Frame-Options: DENY` is also set.
 - A database error after sign-in is the database's problem, not sign-in's
-  (#573): handlers that return `http::failure::Handled` pass it up with `?`,
-  and it is logged once (`database request failed`, with the error and the
-  handler's file and line) and answered as 503 `store_unavailable`, "The
-  database is not available right now". Sign-in, sessions and the access
-  guards keep 503 `authentication_unavailable`. What does not fail in
-  practice (the system's random source, serialising the console's own
-  cursor) is logged the same way and answered as 500 `internal_error`
-  (`failure::internal`). The Vulnerabilities, Alarms (with suppressions and
-  detection details), Cases, Hosts (agents, certificates, enrollment
-  tokens, host groups, labels, install package, site rules), lists and
-  saved views, Ports, Services, Software, Rules (sets, bundles, drafts and
-  publishing, assignments, coverage, test on a host) and Compliance routes
-  use it; the other areas move over area by area.
+  (#573): handlers that read or write return `http::failure::Handled` and pass errors
+  up with `?`. A database error is logged once (`database request failed`,
+  with the error and the handler's file and line) and answered as 503
+  `store_unavailable`, "The database is not available right now". What
+  does not fail in practice (the system's random source, serialising the
+  console's own value, a stored rule that does not parse) is logged the
+  same way and answered as 500 `internal_error` (`failure::internal`).
+  Only sign-in, sessions and the access guards (`access/auth_first.rs`,
+  `guard.rs`, `editor.rs`, `users.rs`) keep 503
+  `authentication_unavailable`; a unit test in `http/failure.rs` fails if
+  it appears anywhere else.
 - A wrong method on an API route is a 405 Problem Details response with
   `Cache-Control: no-store`, like every API error.
 - The public and development routers cap extractor request bodies at 1 MiB,

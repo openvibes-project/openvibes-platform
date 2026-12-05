@@ -19,8 +19,9 @@ use utoipa::ToSchema;
 
 use crate::Permission;
 use crate::access::editor::caller;
-use crate::access::guard::{session_user, unavailable_auth};
+use crate::access::guard::session_user;
 use crate::access::people::{user_not_found, visible_person};
+use crate::http::failure::Handled;
 use crate::http::{
     AuthHttpState,
     problem::{ProblemDetails, problem_response},
@@ -120,25 +121,17 @@ pub(crate) async fn put_picture(
     Path(user_id): Path<String>,
     Query(crop): Query<CropQuery>,
     body: Result<Bytes, BytesRejection>,
-) -> Response {
-    let editor = match caller(&state, &headers, true).await {
-        Ok(editor) => editor,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let editor = caller(&state, &headers, true).await?;
     if !user_id.eq_ignore_ascii_case(&editor.actor)
         && let Some(response) = editor.denied(Permission::AccessUsers)
     {
-        return response;
+        return Ok(response);
     }
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    let person = match visible_person(&client, &editor, &user_id).await {
-        Ok((person, _)) => person,
-        Err(response) => return response,
-    };
+    let mut client = state.pool.get().await?;
+    let (person, _) = visible_person(&client, &editor, &user_id).await?;
     let Ok(body) = body else {
-        return refused(Refusal::TooLarge);
+        return Ok(refused(Refusal::TooLarge));
     };
     let crop = Crop {
         x: crop.x,
@@ -148,8 +141,8 @@ pub(crate) async fn put_picture(
     // The service checks the picture from its header before decoding it.
     let output = match convert_remote(&state.picture_socket, crop, &body).await {
         Some(Ok(output)) => output,
-        Some(Err(refusal)) => return refused(refusal),
-        None => return unavailable(),
+        Some(Err(refusal)) => return Ok(refused(refusal)),
+        None => return Ok(unavailable()),
     };
     let saved = console_people::set_picture(
         &mut client,
@@ -161,10 +154,9 @@ pub(crate) async fn put_picture(
         Utc::now(),
     )
     .await;
-    match saved {
-        Ok(Some(picture)) => Json(PictureSet { picture }).into_response(),
-        Ok(None) => user_not_found(),
-        Err(_) => unavailable_auth(),
+    match saved? {
+        Some(picture) => Ok(Json(PictureSet { picture }).into_response()),
+        None => Ok(user_not_found()),
     }
 }
 
@@ -178,29 +170,18 @@ pub(crate) async fn delete_picture(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path(user_id): Path<String>,
-) -> Response {
-    let editor = match caller(&state, &headers, true).await {
-        Ok(editor) => editor,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let editor = caller(&state, &headers, true).await?;
     if !user_id.eq_ignore_ascii_case(&editor.actor)
         && let Some(response) = editor.denied(Permission::AccessUsers)
     {
-        return response;
+        return Ok(response);
     }
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    let person = match visible_person(&client, &editor, &user_id).await {
-        Ok((person, _)) => person,
-        Err(response) => return response,
-    };
-    match console_people::remove_picture(&mut client, &person.user_id, &editor.actor, Utc::now())
-        .await
-    {
-        Ok(_) => StatusCode::NO_CONTENT.into_response(),
-        Err(_) => unavailable_auth(),
-    }
+    let mut client = state.pool.get().await?;
+    let (person, _) = visible_person(&client, &editor, &user_id).await?;
+    let _ = console_people::remove_picture(&mut client, &person.user_id, &editor.actor, Utc::now())
+        .await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 /// A person's picture as a WebP image, at 64 or 256 px. Any signed-in person
@@ -215,31 +196,28 @@ pub(crate) async fn get_picture(
     headers: HeaderMap,
     Path(user_id): Path<String>,
     Query(query): Query<SizeQuery>,
-) -> Response {
+) -> Handled {
     if let Err(response) = session_user(&state, &headers, false).await {
-        return response;
+        return Ok(response);
     }
     let size = match query.size {
         64 => PictureSize::Small,
         256 => PictureSize::Large,
         _ => {
-            return problem_response(ProblemDetails::new(
+            return Ok(problem_response(ProblemDetails::new(
                 StatusCode::BAD_REQUEST,
                 "invalid_size",
                 "Ask for size 64 or 256",
-            ));
+            )));
         }
     };
     if !valid_uuid(&user_id) {
-        return no_picture();
+        return Ok(no_picture());
     }
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    let found = match console_people::picture(&client, &user_id, size).await {
-        Ok(Some(found)) => found,
-        Ok(None) => return no_picture(),
-        Err(_) => return unavailable_auth(),
+    let client = state.pool.get().await?;
+    let found = match console_people::picture(&client, &user_id, size).await? {
+        Some(found) => found,
+        None => return Ok(no_picture()),
     };
     // One ETag for the person's picture; the size is in the URL.
     let etag = format!("\"{}-{}\"", found.etag, query.size);
@@ -272,7 +250,7 @@ pub(crate) async fn get_picture(
     if let Ok(value) = HeaderValue::from_str(&etag) {
         out.insert(header::ETAG, value);
     }
-    response
+    Ok(response)
 }
 
 fn no_picture() -> Response {

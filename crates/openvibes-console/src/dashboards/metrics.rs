@@ -17,11 +17,10 @@ use platform_store::{
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
+use crate::http::failure::Handled;
 use crate::{
-    FieldError, Permission, ProblemDetails,
-    access::guard::{authenticated_agent_scope, unavailable_auth},
-    http::AuthHttpState,
-    http::problem::problem_response,
+    FieldError, Permission, ProblemDetails, access::guard::authenticated_agent_scope,
+    http::AuthHttpState, http::problem::problem_response,
 };
 
 use Permission::{
@@ -306,41 +305,30 @@ pub(crate) async fn top_hosts(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Query(params): Query<TopHostsParams>,
-) -> Response {
+) -> Handled {
     let limit: i64 = match params.limit.as_deref().unwrap_or("6").parse() {
         Ok(n @ 1..=10) => n,
-        _ => return invalid("limit", "invalid_limit", "limit must be 1 to 10"),
+        _ => return Ok(invalid("limit", "invalid_limit", "limit must be 1 to 10")),
     };
-    let scope = match common_read_scope(&state, &headers, &[AL, VU, CO]).await {
-        Ok(scope) => scope,
-        Err(response) => return response,
-    };
-    let client = match state.pool.get().await {
-        Ok(client) => client,
-        Err(_) => return unavailable_auth(),
-    };
+    let scope = common_read_scope(&state, &headers, &[AL, VU, CO]).await?;
+    let client = state.pool.get().await?;
     let ids = match &scope {
         AgentScope::Global => None,
-        scoped => match agent_ids_in_scope(&client, scoped).await {
-            Ok(ids) => Some(ids),
-            Err(_) => return unavailable_auth(),
-        },
+        scoped => Some(agent_ids_in_scope(&client, scoped).await?),
     };
-    match history::top_hosts(&client, Utc::now(), limit, ids.as_deref()).await {
-        Ok(hosts) => Json(TopHosts {
-            items: hosts
-                .into_iter()
-                .map(|h| TopHostItem {
-                    agent_id: h.agent_id,
-                    hostname: h.hostname,
-                    serious: h.serious.max(0) as u64,
-                    open: h.open.max(0) as u64,
-                })
-                .collect(),
-        })
-        .into_response(),
-        Err(_) => unavailable_auth(),
-    }
+    let hosts = history::top_hosts(&client, Utc::now(), limit, ids.as_deref()).await?;
+    Ok(Json(TopHosts {
+        items: hosts
+            .into_iter()
+            .map(|h| TopHostItem {
+                agent_id: h.agent_id,
+                hostname: h.hostname,
+                serious: h.serious.max(0) as u64,
+                open: h.open.max(0) as u64,
+            })
+            .collect(),
+    })
+    .into_response())
 }
 
 #[utoipa::path(
@@ -360,34 +348,31 @@ pub(crate) async fn history(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Query(params): Query<HistoryParams>,
-) -> Response {
+) -> Handled {
     let Some(metric) = CATALOGUE
         .iter()
         .find(|m| Some(m.id) == params.metric.as_deref())
     else {
-        return invalid("metric", "unknown_metric", "Unknown metric");
+        return Ok(invalid("metric", "unknown_metric", "Unknown metric"));
     };
     let days: i64 = match params.days.as_deref().unwrap_or("30") {
         "7" => 7,
         "30" => 30,
         "90" => 90,
         "365" => 365,
-        _ => return invalid("days", "invalid_days", "days must be 7, 30, 90 or 365"),
+        _ => {
+            return Ok(invalid(
+                "days",
+                "invalid_days",
+                "days must be 7, 30, 90 or 365",
+            ));
+        }
     };
-    let scope = match common_read_scope(&state, &headers, metric.permissions).await {
-        Ok(scope) => scope,
-        Err(response) => return response,
-    };
-    let client = match state.pool.get().await {
-        Ok(client) => client,
-        Err(_) => return unavailable_auth(),
-    };
+    let scope = common_read_scope(&state, &headers, metric.permissions).await?;
+    let client = state.pool.get().await?;
     let ids = match &scope {
         AgentScope::Global => None,
-        scoped => match agent_ids_in_scope(&client, scoped).await {
-            Ok(ids) => Some(ids),
-            Err(_) => return unavailable_auth(),
-        },
+        scoped => Some(agent_ids_in_scope(&client, scoped).await?),
     };
     let now = Utc::now();
     let today = now.date_naive();
@@ -399,19 +384,18 @@ pub(crate) async fn history(
     );
     let live = history::current(&client, &metric.expr, now, ids.as_deref());
     // One client: polled together, tokio-postgres pipelines the two queries.
-    let (Ok(stored), Ok(live)) = tokio::join!(stored, live) else {
-        return unavailable_auth();
-    };
+    let (stored, live) = tokio::join!(stored, live);
+    let (stored, live) = (stored?, live?);
     let mut points = carry_forward(stored, today);
     points.push(MetricPoint {
         day: today.to_string(),
         value: live.max(0) as u64,
     });
-    Json(MetricHistory {
+    Ok(Json(MetricHistory {
         metric: metric.id.to_owned(),
         points,
     })
-    .into_response()
+    .into_response())
 }
 
 /// Stored days before `today`, with each missing day after the first stored

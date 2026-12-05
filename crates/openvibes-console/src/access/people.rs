@@ -21,13 +21,13 @@ use platform_store::{
 
 use crate::access::catalogue::{Scope, def};
 use crate::access::editor::{Editor, caller, role_fits, roles_fit};
-use crate::access::guard::unavailable_auth;
 use crate::access::people_types::{
     AccessLine, ActivityLine, Applies, PersonRow, PersonView, UpdatePerson,
 };
 use crate::access::rbac::ADMIN_ROLE;
 use crate::access::roles_types::{GroupRef, RoleView};
 use crate::access::users::{canonical_username, one_time_credentials, random_uuid};
+use crate::http::failure::{Failure, Handled, internal};
 use crate::http::{
     AuthHttpState,
     headers::no_store,
@@ -39,10 +39,8 @@ use crate::{CreateUserRequest, CreatedUser, Permission};
 /// Every role by id: people carry role ids.
 pub(crate) type Roles = HashMap<String, StoredRole>;
 
-pub(crate) async fn all_roles(client: &Client) -> Result<Roles, Response> {
-    let roles = console_roles::list_roles(client)
-        .await
-        .map_err(|_| unavailable_auth())?;
+pub(crate) async fn all_roles(client: &Client) -> Result<Roles, Failure> {
+    let roles = console_roles::list_roles(client).await?;
     Ok(roles.into_iter().map(|r| (r.role_id.clone(), r)).collect())
 }
 
@@ -56,17 +54,16 @@ pub(crate) async fn visible_person(
     client: &Client,
     editor: &Editor,
     user_id: &str,
-) -> Result<(Person, Roles), Response> {
+) -> Result<(Person, Roles), Failure> {
     if !valid_uuid(user_id) {
-        return Err(user_not_found());
+        return Err(Failure::from(user_not_found()));
     }
     let person = console_people::person(client, user_id)
-        .await
-        .map_err(|_| unavailable_auth())?
+        .await?
         .ok_or_else(user_not_found)?;
     let roles = all_roles(client).await?;
     if person.user_id != editor.actor && !roles_fit(editor, &held(&person.role_ids, &roles)) {
-        return Err(user_not_found());
+        return Err(Failure::from(user_not_found()));
     }
     Ok((person, roles))
 }
@@ -75,30 +72,15 @@ pub(crate) async fn visible_person(
 #[utoipa::path(get, path = "/api/v1/users", tag = "access control",
     responses((status = 200, description = "People", body = [PersonRow]),
         (status = 403, description = "Needs access.read", body = ProblemDetails, content_type = "application/problem+json")))]
-pub(crate) async fn list_people(
-    State(state): State<AuthHttpState>,
-    headers: HeaderMap,
-) -> Response {
-    let editor = match caller(&state, &headers, false).await {
-        Ok(editor) => editor,
-        Err(response) => return response,
-    };
+pub(crate) async fn list_people(State(state): State<AuthHttpState>, headers: HeaderMap) -> Handled {
+    let editor = caller(&state, &headers, false).await?;
     if let Some(response) = editor.denied(Permission::AccessRead) {
-        return response;
+        return Ok(response);
     }
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    let roles = match all_roles(&client).await {
-        Ok(roles) => roles,
-        Err(response) => return response,
-    };
-    let Ok(people) = console_people::people(&client).await else {
-        return unavailable_auth();
-    };
-    let Ok(mut pictures) = console_people::picture_etags(&client).await else {
-        return unavailable_auth();
-    };
+    let client = state.pool.get().await?;
+    let roles = all_roles(&client).await?;
+    let people = console_people::people(&client).await?;
+    let mut pictures = console_people::picture_etags(&client).await?;
     let rows: Vec<PersonRow> = people
         .into_iter()
         .filter_map(|person| {
@@ -116,7 +98,7 @@ pub(crate) async fn list_people(
             })
         })
         .collect();
-    Json(rows).into_response()
+    Ok(Json(rows).into_response())
 }
 
 /// A person's page: details, roles, access and recent activity. Anyone may
@@ -130,31 +112,19 @@ pub(crate) async fn get_person(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path(user_id): Path<String>,
-) -> Response {
-    let editor = match caller(&state, &headers, false).await {
-        Ok(editor) => editor,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let editor = caller(&state, &headers, false).await?;
     if !user_id.eq_ignore_ascii_case(&editor.actor)
         && let Some(response) = editor.denied(Permission::AccessRead)
     {
-        return response;
+        return Ok(response);
     }
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    let (person, roles) = match visible_person(&client, &editor, &user_id).await {
-        Ok(found) => found,
-        Err(response) => return response,
-    };
-    let Ok(recent) = console_people::recent_activity(&client, &person.user_id, 10).await else {
-        return unavailable_auth();
-    };
-    let Ok(picture) = console_people::picture_etag(&client, &person.user_id).await else {
-        return unavailable_auth();
-    };
+    let client = state.pool.get().await?;
+    let (person, roles) = visible_person(&client, &editor, &user_id).await?;
+    let recent = console_people::recent_activity(&client, &person.user_id, 10).await?;
+    let picture = console_people::picture_etag(&client, &person.user_id).await?;
     let mine = held(&person.role_ids, &roles);
-    Json(PersonView {
+    Ok(Json(PersonView {
         picture,
         roles: views(&mine),
         access: access_lines(&mine),
@@ -175,7 +145,7 @@ pub(crate) async fn get_person(
         enabled: person.enabled,
         auth_source: person.auth_source,
     })
-    .into_response()
+    .into_response())
 }
 
 /// Adds a person with a one-time password, holding roles that all fit
@@ -191,65 +161,56 @@ pub(crate) async fn create_person(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     payload: Result<Json<CreateUserRequest>, JsonRejection>,
-) -> Response {
+) -> Handled {
     // Authentication, CSRF and permission first: nothing about the body is
     // answered to a caller who may not make the request.
-    let editor = match caller(&state, &headers, true).await {
-        Ok(editor) => editor,
-        Err(response) => return response,
-    };
+    let editor = caller(&state, &headers, true).await?;
     if let Some(response) = editor.denied(Permission::AccessUsers) {
-        return response;
+        return Ok(response);
     }
     let Ok(Json(request)) = payload else {
-        return bad_request("invalid_user", "Provide a username, display name and roles");
+        return Ok(bad_request(
+            "invalid_user",
+            "Provide a username, display name and roles",
+        ));
     };
     let (Some(username), Some(display_name)) = (
         canonical_username(&request.username),
         display_name(&request.display_name),
     ) else {
-        return bad_request(
+        return Ok(bad_request(
             "invalid_user",
             "Use 1 to 64 letters, digits or ._@+- for the username and 1 to 160 characters for the name",
-        );
+        ));
     };
     let email = match request.email.as_deref().map(email) {
         None | Some(Ok(None)) => None,
         Some(Ok(Some(email))) => Some(email),
-        Some(Err(problem)) => return problem_response(problem),
+        Some(Err(problem)) => return Ok(problem_response(problem)),
     };
     let mut role_ids = request.role_ids.clone();
     role_ids.sort();
     role_ids.dedup();
     if role_ids.is_empty() || role_ids.len() > 64 {
-        return bad_request("invalid_user", "Give the person 1 to 64 roles");
+        return Ok(bad_request("invalid_user", "Give the person 1 to 64 roles"));
     }
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    let roles = match all_roles(&client).await {
-        Ok(roles) => roles,
-        Err(response) => return response,
-    };
+    let mut client = state.pool.get().await?;
+    let roles = all_roles(&client).await?;
     for id in &role_ids {
         let Some(role) = roles.get(id) else {
-            return bad_request("unknown_role", "Choose an existing role");
+            return Ok(bad_request("unknown_role", "Choose an existing role"));
         };
         if let Err(problem) = role_fits(&editor, role) {
-            return problem_response(problem);
+            return Ok(problem_response(problem));
         }
     }
-    match console_auth::username_taken(&client, &username).await {
-        Ok(false) => {}
-        Ok(true) => return user_conflict(),
-        Err(_) => return unavailable_auth(),
+    match console_auth::username_taken(&client, &username).await? {
+        false => {}
+        true => return Ok(user_conflict()),
     }
-    let (password, phc) = match one_time_credentials(&state).await {
-        Ok(credentials) => credentials,
-        Err(response) => return response,
-    };
+    let (password, phc) = one_time_credentials(&state).await?;
     let (Some(user_id), Some(binding_id)) = (random_uuid(), random_uuid()) else {
-        return unavailable_auth();
+        return Err(internal("new user id", "the random source failed"));
     };
     let created = console_people::create_user(
         &mut client,
@@ -269,12 +230,12 @@ pub(crate) async fn create_person(
         &role_ids[1..],
     )
     .await;
-    if created.is_err() {
+    if let Err(error) = created {
         // Lost a race with another create of the same name: a conflict.
-        return match console_auth::username_taken(&client, &username).await {
-            Ok(true) => user_conflict(),
-            _ => unavailable_auth(),
-        };
+        if console_auth::username_taken(&client, &username).await? {
+            return Ok(user_conflict());
+        }
+        return Err(Failure::from(error));
     }
     let mut response = Json(CreatedUser {
         user_id,
@@ -285,7 +246,7 @@ pub(crate) async fn create_person(
     })
     .into_response();
     *response.status_mut() = StatusCode::CREATED;
-    no_store(response)
+    Ok(no_store(response))
 }
 
 /// Changes a person's display name or email: anyone their own, others
@@ -302,44 +263,39 @@ pub(crate) async fn update_person(
     headers: HeaderMap,
     Path(user_id): Path<String>,
     payload: Result<Json<UpdatePerson>, JsonRejection>,
-) -> Response {
-    let editor = match caller(&state, &headers, true).await {
-        Ok(editor) => editor,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let editor = caller(&state, &headers, true).await?;
     if !user_id.eq_ignore_ascii_case(&editor.actor)
         && let Some(response) = editor.denied(Permission::AccessUsers)
     {
-        return response;
+        return Ok(response);
     }
     let Ok(Json(request)) = payload else {
-        return bad_request("invalid_user", "Send a display name or an email");
+        return Ok(bad_request(
+            "invalid_user",
+            "Send a display name or an email",
+        ));
     };
     let name = match request.display_name.as_deref().map(display_name) {
         None => None,
         Some(Some(name)) => Some(name),
         Some(None) => {
-            return problem_response(ProblemDetails::new(
+            return Ok(problem_response(ProblemDetails::new(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "invalid_user",
                 "Use 1 to 160 characters for the name",
-            ));
+            )));
         }
     };
     let email = match request.email.as_deref().map(email) {
         None => None,
         Some(Ok(email)) => Some(email),
-        Some(Err(problem)) => return problem_response(problem),
+        Some(Err(problem)) => return Ok(problem_response(problem)),
     };
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    let person = match visible_person(&client, &editor, &user_id).await {
-        Ok((person, _)) => person,
-        Err(response) => return response,
-    };
+    let mut client = state.pool.get().await?;
+    let (person, _) = visible_person(&client, &editor, &user_id).await?;
     if person.auth_source == "sso" {
-        return crate::sso::managed_by_sso();
+        return Ok(crate::sso::managed_by_sso());
     }
     let saved = console_people::set_details(
         &mut client,
@@ -350,10 +306,9 @@ pub(crate) async fn update_person(
         Utc::now(),
     )
     .await;
-    match saved {
-        Ok(true) => StatusCode::NO_CONTENT.into_response(),
-        Ok(false) => user_not_found(),
-        Err(_) => unavailable_auth(),
+    match saved? {
+        true => Ok(StatusCode::NO_CONTENT.into_response()),
+        false => Ok(user_not_found()),
     }
 }
 

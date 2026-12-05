@@ -15,8 +15,9 @@ use std::{
 };
 
 use super::{events::invalid_query, query::AuditEventExportParams};
+use crate::http::failure::{Handled, internal};
 use crate::{
-    access::guard::{authenticated_permission, unavailable_auth},
+    access::guard::authenticated_permission,
     http::{
         AuthHttpState,
         problem::{ProblemDetails, problem_response},
@@ -44,30 +45,25 @@ pub(crate) async fn authenticated_audit_export(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     query: Result<Query<AuditEventExportParams>, QueryRejection>,
-) -> Response {
+) -> Handled {
     use chrono::DateTime;
     use platform_store::audit::{AuditExportQuery, MAX_EXPORT_BYTES, export_events, record_export};
     let (scope, user_id) =
-        match authenticated_permission(&state, &headers, crate::Permission::AuditExport, false)
-            .await
-        {
-            Ok(context) => context,
-            Err(response) => return response,
-        };
+        authenticated_permission(&state, &headers, crate::Permission::AuditExport, false).await?;
     if !matches!(scope, platform_store::console_read::AgentScope::Global) {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::FORBIDDEN,
             "permission_denied",
             "Access is not available",
-        ));
+        )));
     }
     let Query(params) = match query {
         Ok(query) => query,
-        Err(_) => return invalid_query(),
+        Err(_) => return Ok(invalid_query()),
     };
     let since = match DateTime::parse_from_rfc3339(&params.since) {
         Ok(v) => v.with_timezone(&Utc),
-        Err(_) => return invalid_query(),
+        Err(_) => return Ok(invalid_query()),
     };
     let until = match params
         .until
@@ -76,7 +72,7 @@ pub(crate) async fn authenticated_audit_export(
         .transpose()
     {
         Ok(v) => v.map(|v| v.with_timezone(&Utc)),
-        Err(_) => return invalid_query(),
+        Err(_) => return Ok(invalid_query()),
     };
     let now = Utc::now();
     if since > now
@@ -90,7 +86,7 @@ pub(crate) async fn authenticated_audit_export(
         .flatten()
         .any(|v| v.is_empty() || v.len() > 128 || v.chars().any(char::is_control))
     {
-        return invalid_query();
+        return Ok(invalid_query());
     }
     let query = AuditExportQuery {
         since,
@@ -99,16 +95,10 @@ pub(crate) async fn authenticated_audit_export(
         action: params.action,
         result: params.result,
     };
-    let client = match state.pool.get().await {
-        Ok(v) => v,
-        Err(_) => return unavailable_auth(),
-    };
-    let export = match export_events(&client, &query).await {
-        Ok(v) => v,
-        Err(_) => return unavailable_auth(),
-    };
+    let client = state.pool.get().await?;
+    let export = export_events(&client, &query).await?;
     if export.too_large {
-        return export_too_large();
+        return Ok(export_too_large());
     }
     let mut csv = Vec::new();
     csv.extend_from_slice(b"event_id,at,actor,action,target,result,request_id,actor_kind,actor_id,authentication_method,target_kind,target_id,reason_code\r\n");
@@ -135,30 +125,22 @@ pub(crate) async fn authenticated_audit_export(
             .join(",")
             + "\r\n";
         if csv.len().saturating_add(row.len()) > MAX_EXPORT_BYTES {
-            return export_too_large();
+            return Ok(export_too_large());
         }
         csv.extend_from_slice(row.as_bytes());
     }
-    let spool = match PrivateAuditSpool::create(&csv) {
-        Ok(v) => v,
-        Err(_) => return unavailable_auth(),
-    };
-    let bytes = match spool.read() {
-        Ok(v) => v,
-        Err(_) => return unavailable_auth(),
-    };
+    let spool =
+        PrivateAuditSpool::create(&csv).map_err(|error| internal("audit export spool", error))?;
+    let bytes = spool
+        .read()
+        .map_err(|error| internal("audit export spool", error))?;
     let digest = ring::digest::digest(&ring::digest::SHA256, &bytes);
     let sha256 = digest
         .as_ref()
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect::<String>();
-    if record_export(&client, &user_id, &query, export.items.len(), &sha256)
-        .await
-        .is_err()
-    {
-        return unavailable_auth();
-    }
+    record_export(&client, &user_id, &query, export.items.len(), &sha256).await?;
     let body = futures_util::stream::unfold((spool, Some(bytes)), |(spool, bytes)| async move {
         bytes.map(|bytes| (Ok::<_, std::io::Error>(bytes), (spool, None)))
     });
@@ -178,7 +160,7 @@ pub(crate) async fn authenticated_audit_export(
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
     );
-    response
+    Ok(response)
 }
 
 fn csv_field(value: &str) -> String {

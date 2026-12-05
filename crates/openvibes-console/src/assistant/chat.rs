@@ -7,8 +7,9 @@ use axum::{
 };
 use chrono::Utc;
 
+use crate::http::failure::Handled;
 use crate::{
-    access::guard::{authenticated_permission, unavailable_auth},
+    access::guard::authenticated_permission,
     http::{
         AuthHttpState,
         middleware::assistant_answer_timeout,
@@ -59,43 +60,30 @@ pub(crate) async fn authenticated_assistant_message(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Json(request): Json<crate::assistant::AssistantMessageRequest>,
-) -> Response {
+) -> Handled {
     use platform_assistant::{Settings, Turn};
     use platform_store::console_read::AgentScope as ConsoleScope;
     use std::time::Instant;
 
     let Some(runtime) = state.assistant.as_ref() else {
-        return problem_response(ProblemDetails::not_found(
+        return Ok(problem_response(ProblemDetails::not_found(
             "assistant_disabled",
             "Assistant is disabled",
-        ));
+        )));
     };
     let (assistant_scope, actor) =
-        match authenticated_permission(&state, &headers, crate::Permission::AssistantUse, true)
-            .await
-        {
-            Ok(value) => value,
-            Err(response) => return response,
-        };
+        authenticated_permission(&state, &headers, crate::Permission::AssistantUse, true).await?;
     let (agent_scope, agent_actor) =
-        match authenticated_permission(&state, &headers, crate::Permission::HostsRead, false).await
-        {
-            Ok(value) => value,
-            Err(response) => return response,
-        };
+        authenticated_permission(&state, &headers, crate::Permission::HostsRead, false).await?;
     let (finding_scope, finding_actor) =
-        match authenticated_permission(&state, &headers, crate::Permission::ComplianceRead, false)
-            .await
-        {
-            Ok(value) => value,
-            Err(response) => return response,
-        };
+        authenticated_permission(&state, &headers, crate::Permission::ComplianceRead, false)
+            .await?;
     if actor != agent_actor || actor != finding_actor || assistant_scope != ConsoleScope::Global {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::FORBIDDEN,
             "permission_denied",
             "Access is not available",
-        ));
+        )));
     }
     if request.question.len() > 4_000
         || request.history.len() >= 20
@@ -111,18 +99,18 @@ pub(crate) async fn authenticated_assistant_message(
             .saturating_add(request.question.len())
             > 164_000
     {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::UNPROCESSABLE_ENTITY,
             "assistant_input_too_large",
             "The question or conversation is too long",
-        ));
+        )));
     }
     if agent_scope != finding_scope {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::FORBIDDEN,
             "permission_denied",
             "Assistant access requires matching agent and finding scopes",
-        ));
+        )));
     }
     // Lookups the user may not run are still offered and answer "no
     // access" (ConsoleReadLookups); only a refusal means that here.
@@ -136,7 +124,7 @@ pub(crate) async fn authenticated_assistant_message(
     {
         Ok((scope, _)) => Some(scope),
         Err(response) if response.status() == StatusCode::FORBIDDEN => None,
-        Err(response) => return response,
+        Err(response) => return Err(response.into()),
     };
     // The Rules page is global only.
     let rules = match authenticated_permission(
@@ -149,36 +137,36 @@ pub(crate) async fn authenticated_assistant_message(
     {
         Ok((scope, _)) => scope == ConsoleScope::Global,
         Err(response) if response.status() == StatusCode::FORBIDDEN => false,
-        Err(response) => return response,
+        Err(response) => return Err(response.into()),
     };
     let user_slot = runtime.principal_slot(&actor).await;
     let Ok(user_permit) = user_slot.try_acquire_owned() else {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::CONFLICT,
             "assistant_busy",
             "An assistant answer is already running for your account",
-        ));
+        )));
     };
     let Ok(capacity_permit) = runtime.concurrency.clone().try_acquire_owned() else {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "assistant_busy",
             "The assistant is busy. Try again shortly",
-        ));
+        )));
     };
     if !*runtime.available.read().await {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "assistant_unavailable",
             "The local model is unavailable",
-        ));
+        )));
     }
     let Some(mode) = *runtime.mode.read().await else {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "assistant_unavailable",
             "The local model is unavailable",
-        ));
+        )));
     };
     let backend = runtime
         .assistant
@@ -209,16 +197,9 @@ pub(crate) async fn authenticated_assistant_message(
             sent: std::sync::Mutex::default(),
         }),
     };
-    let lookups = match crate::assistant::ConsoleReadLookups::for_user(
-        state.pool.clone(),
-        access,
-        settings.now,
-    )
-    .await
-    {
-        Ok(lookups) => lookups,
-        Err(_) => return unavailable_auth(),
-    };
+    let lookups =
+        crate::assistant::ConsoleReadLookups::for_user(state.pool.clone(), access, settings.now)
+            .await?;
     let backend: Arc<dyn platform_assistant::ChatBackend> =
         Arc::new(crate::assistant::LeasedChatBackend::new(
             runtime.backend.clone(),
@@ -291,7 +272,7 @@ pub(crate) async fn authenticated_assistant_message(
             "The assistant answer could not be recorded",
         );
         problem.request_id = request_id;
-        return problem_response(problem);
+        return Ok(problem_response(problem));
     }
     tracing::info!(request_id = %request_id, actor_id = %actor, elapsed_ms, outcome = result_code, "assistant question completed");
     let answer = match answer {
@@ -331,7 +312,7 @@ pub(crate) async fn authenticated_assistant_message(
             };
             let mut problem = ProblemDetails::new(status, code, message);
             problem.request_id = request_id;
-            return problem_response(problem);
+            return Ok(problem_response(problem));
         }
     };
     let response = crate::assistant::AssistantMessageResponse {
@@ -358,5 +339,5 @@ pub(crate) async fn authenticated_assistant_message(
         HeaderName::from_static("x-request-id"),
         HeaderValue::from_str(&request_id).expect("generated request IDs are valid headers"),
     );
-    response
+    Ok(response)
 }

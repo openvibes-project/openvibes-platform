@@ -26,11 +26,8 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 use utoipa::ToSchema;
 
-use crate::{
-    ProblemDetails,
-    access::guard::{session_user, unavailable_auth},
-    http::AuthHttpState,
-};
+use crate::http::failure::Handled;
+use crate::{ProblemDetails, access::guard::session_user, http::AuthHttpState};
 
 const LATEST_RELEASE_URL: &str =
     "https://api.github.com/repos/openvibes-project/openvibes-platform/releases/latest";
@@ -517,20 +514,15 @@ fn no_store(response: impl IntoResponse) -> Response {
         (status = 403, description = "Bearer tokens are refused", body = ProblemDetails, content_type = "application/problem+json"),
         (status = 503, description = "Unavailable", body = ProblemDetails, content_type = "application/problem+json")
     ))]
-pub(crate) async fn about(State(state): State<AuthHttpState>, headers: HeaderMap) -> Response {
-    let user = match session_user(&state, &headers, false).await {
-        Ok(user) => user,
-        Err(response) => return response,
-    };
+pub(crate) async fn about(State(state): State<AuthHttpState>, headers: HeaderMap) -> Handled {
+    let user = session_user(&state, &headers, false).await?;
     // The fleet's totals are for people who see every host; anyone scoped
     // to host groups gets none, not the whole fleet's.
     let sees_every_host = matches!(
         crate::access::guard::scope_of(&user.capabilities, crate::Permission::HostsRead),
         Some(platform_store::console_read::AgentScope::Global)
     );
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let client = state.pool.get().await?;
     let applied_schema_version = platform_store::schema_version(&client).await.ok().flatten();
     let database_version = client
         .query_one("SHOW server_version", &[])
@@ -585,7 +577,7 @@ pub(crate) async fn about(State(state): State<AuthHttpState>, headers: HeaderMap
             failing: f.last_error.is_some(),
         })
         .collect();
-    no_store(Json(AboutResponse {
+    Ok(no_store(Json(AboutResponse {
         platform_version: env!("CARGO_PKG_VERSION").to_owned(),
         schema_version: platform_store::SCHEMA_VERSION,
         applied_schema_version,
@@ -597,7 +589,7 @@ pub(crate) async fn about(State(state): State<AuthHttpState>, headers: HeaderMap
         certificates,
         feeds,
         signed_feed,
-    }))
+    })))
 }
 
 #[utoipa::path(get, path = "/api/v1/about/update", tag = "about",

@@ -149,4 +149,41 @@ mod tests {
             StatusCode::FORBIDDEN
         );
     }
+
+    /// Only sign-in, sessions and the access guards answer "Authentication
+    /// is temporarily unavailable"; every other handler hands its errors to
+    /// `Failure` (#573).
+    #[test]
+    fn only_sign_in_answers_authentication_unavailable() {
+        const SIGN_IN: [&str; 4] = [
+            "access/auth_first.rs",
+            "access/editor.rs",
+            "access/guard.rs",
+            "access/users.rs",
+        ];
+        let needle = concat!("unavailable_auth", "()");
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let (mut dirs, mut found) = (vec![src.clone()], Vec::new());
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(&dir).expect("read src") {
+                let path = entry.expect("dir entry").path();
+                if path.is_dir() {
+                    dirs.push(path);
+                    continue;
+                }
+                let name = path.strip_prefix(&src).expect("under src");
+                let name = name.to_string_lossy().replace('\\', "/");
+                if path.extension().is_some_and(|ext| ext == "rs")
+                    && !SIGN_IN.contains(&name.as_str())
+                    && std::fs::read_to_string(&path)
+                        .expect("read")
+                        .contains(needle)
+                {
+                    found.push(name);
+                }
+            }
+        }
+        found.sort();
+        assert!(found.is_empty(), "{needle} outside sign-in: {found:?}");
+    }
 }

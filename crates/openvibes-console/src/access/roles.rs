@@ -21,10 +21,11 @@ use crate::access::catalogue::{catalogue_json, def};
 use crate::access::editor::{
     Editor, authenticated_editor, caller, role_fits, roles_fit, within_share,
 };
-use crate::access::guard::{authenticated_permission, session_user, unavailable_auth};
+use crate::access::guard::{authenticated_permission, session_user};
 use crate::access::rbac::ADMIN_ROLE;
 use crate::access::roles_types::{ReachInput, RoleView, SaveRole};
 use crate::access::templates::templates_json;
+use crate::http::failure::{Failure, Handled};
 use crate::http::{
     AuthHttpState,
     problem::{FieldError, ProblemDetails, problem_response},
@@ -81,68 +82,58 @@ pub(crate) async fn list_roles(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     query: Result<Query<RolesQuery>, QueryRejection>,
-) -> Response {
+) -> Handled {
     // A query that does not parse asks for the full list, which is checked.
     let held = query.is_ok_and(|Query(query)| query.held);
     // `mine`: list only the caller's roles; `share`: a caller let in by
     // service_accounts.manage alone sees only roles inside their share.
     let (mine, share) = if held {
-        match session_user(&state, &headers, false).await {
-            Ok(user) => (Some(user.user_id), None),
-            Err(response) => return response,
-        }
+        let user = session_user(&state, &headers, false).await?;
+        (Some(user.user_id), None)
     } else {
         match authenticated_permission(&state, &headers, Permission::AccessRead, false).await {
             Ok(_) => (None, None),
             Err(response) if response.status() == StatusCode::FORBIDDEN => {
-                match authenticated_permission(
+                let (_, actor) = authenticated_permission(
                     &state,
                     &headers,
                     Permission::ServiceAccountsManage,
                     false,
                 )
-                .await
-                {
-                    Ok((_, actor)) => (None, Some(actor)),
-                    Err(response) => return response,
-                }
+                .await?;
+                (None, Some(actor))
             }
-            Err(response) => return response,
+            Err(response) => return Err(response.into()),
         }
     };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let client = state.pool.get().await?;
     let held_ids = match &mine {
-        Some(user_id) => match console_people::person(&client, user_id).await {
-            Ok(person) => Some(person.map(|p| p.role_ids).unwrap_or_default()),
-            Err(_) => return unavailable_auth(),
-        },
+        Some(user_id) => Some(
+            console_people::person(&client, user_id)
+                .await?
+                .map(|p| p.role_ids)
+                .unwrap_or_default(),
+        ),
         None => None,
     };
     let editor = match &share {
-        Some(actor) => match authenticated_editor(&client, &headers, actor).await {
-            Ok(editor) => Some(editor),
-            Err(_) => return unavailable_auth(),
-        },
+        Some(actor) => Some(authenticated_editor(&client, &headers, actor).await?),
         None => None,
     };
-    match console_roles::list_roles(&client).await {
-        Ok(roles) => Json(
-            roles
-                .into_iter()
-                .filter(|role| {
-                    held_ids
-                        .as_ref()
-                        .is_none_or(|ids| ids.contains(&role.role_id))
-                })
-                .filter(|role| editor.as_ref().is_none_or(|e| roles_fit(e, &[role])))
-                .map(RoleView::from)
-                .collect::<Vec<_>>(),
-        )
-        .into_response(),
-        Err(_) => unavailable_auth(),
-    }
+    let roles = console_roles::list_roles(&client).await?;
+    Ok(Json(
+        roles
+            .into_iter()
+            .filter(|role| {
+                held_ids
+                    .as_ref()
+                    .is_none_or(|ids| ids.contains(&role.role_id))
+            })
+            .filter(|role| editor.as_ref().is_none_or(|e| roles_fit(e, &[role])))
+            .map(RoleView::from)
+            .collect::<Vec<_>>(),
+    )
+    .into_response())
 }
 
 /// One role.
@@ -155,19 +146,16 @@ pub(crate) async fn get_role(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path(role_id): Path<String>,
-) -> Response {
+) -> Handled {
     if let Err(response) =
         authenticated_permission(&state, &headers, Permission::AccessRead, false).await
     {
-        return response;
+        return Ok(response);
     }
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    match console_roles::role(&client, &role_id).await {
-        Ok(Some(role)) => Json(RoleView::from(role)).into_response(),
-        Ok(None) => role_not_found(),
-        Err(_) => unavailable_auth(),
+    let client = state.pool.get().await?;
+    match console_roles::role(&client, &role_id).await? {
+        Some(role) => Ok(Json(RoleView::from(role)).into_response()),
+        None => Ok(role_not_found()),
     }
 }
 
@@ -182,24 +170,22 @@ pub(crate) async fn create_role(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     payload: Result<Json<SaveRole>, JsonRejection>,
-) -> Response {
-    let editor = match editor(&state, &headers).await {
-        Ok(editor) => editor,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let editor = editor(&state, &headers).await?;
     let Ok(Json(request)) = payload else {
-        return problem_response(invalid("body", "The request body is invalid"));
+        return Ok(problem_response(invalid(
+            "body",
+            "The request body is invalid",
+        )));
     };
     let role = match Checked::new(&request) {
         Ok(role) => role,
-        Err(problem) => return problem_response(problem),
+        Err(problem) => return Ok(problem_response(problem)),
     };
     if let Err(response) = within_share(&editor.capabilities, &role.ids, &role.reach) {
-        return problem_response(response);
+        return Ok(problem_response(response));
     }
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let mut client = state.pool.get().await?;
     let written =
         console_roles::create_role(&mut client, &role.input(), &editor.actor, Utc::now()).await;
     answer(StatusCode::CREATED, written)
@@ -220,35 +206,34 @@ pub(crate) async fn update_role(
     headers: HeaderMap,
     Path(role_id): Path<String>,
     payload: Result<Json<SaveRole>, JsonRejection>,
-) -> Response {
-    let editor = match editor(&state, &headers).await {
-        Ok(editor) => editor,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let editor = editor(&state, &headers).await?;
     if role_id == ADMIN_ROLE {
-        return protected_role();
+        return Ok(protected_role());
     }
     let Ok(Json(request)) = payload else {
-        return problem_response(invalid("body", "The request body is invalid"));
+        return Ok(problem_response(invalid(
+            "body",
+            "The request body is invalid",
+        )));
     };
     let Some(version) = request.version else {
-        return problem_response(invalid("version", "Send the version you read"));
+        return Ok(problem_response(invalid(
+            "version",
+            "Send the version you read",
+        )));
     };
     let role = match Checked::new(&request) {
         Ok(role) => role,
-        Err(problem) => return problem_response(problem),
+        Err(problem) => return Ok(problem_response(problem)),
     };
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let mut client = state.pool.get().await?;
     // The stored role must fit too, at the version the caller read: a
     // stale version is refused before the share check, and the store's
     // locked version check closes the race between this read and the write.
-    if let Err(response) = stored_role_fits(&client, &editor, &role_id, Some(version)).await {
-        return response;
-    }
+    stored_role_fits(&client, &editor, &role_id, Some(version)).await?;
     if let Err(response) = within_share(&editor.capabilities, &role.ids, &role.reach) {
-        return problem_response(response);
+        return Ok(problem_response(response));
     }
     let written = console_roles::update_role(
         &mut client,
@@ -273,25 +258,18 @@ pub(crate) async fn delete_role(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path(role_id): Path<String>,
-) -> Response {
-    let editor = match editor(&state, &headers).await {
-        Ok(editor) => editor,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let editor = editor(&state, &headers).await?;
     if role_id == ADMIN_ROLE {
-        return protected_role();
+        return Ok(protected_role());
     }
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let mut client = state.pool.get().await?;
     // ponytail: checked outside the delete's transaction (a delete carries
     // no version); a concurrent widening edit in between is still deleted,
     // and the role has no holders anyway.
-    if let Err(response) = stored_role_fits(&client, &editor, &role_id, None).await {
-        return response;
-    }
+    stored_role_fits(&client, &editor, &role_id, None).await?;
     match console_roles::delete_role(&mut client, &role_id, &editor.actor, Utc::now()).await {
-        Ok(RoleWrite::Saved(_)) => StatusCode::NO_CONTENT.into_response(),
+        Ok(RoleWrite::Saved(_)) => Ok(StatusCode::NO_CONTENT.into_response()),
         written => answer(StatusCode::NO_CONTENT, written),
     }
 }
@@ -304,16 +282,18 @@ async fn stored_role_fits(
     editor: &Editor,
     role_id: &str,
     version: Option<i32>,
-) -> Result<(), Response> {
-    let stored = match console_roles::role(client, role_id).await {
-        Ok(Some(role)) => role,
-        Ok(None) => return Err(role_not_found()),
-        Err(_) => return Err(unavailable_auth()),
+) -> Result<(), Failure> {
+    let stored = match console_roles::role(client, role_id).await? {
+        Some(role) => role,
+        None => return Err(Failure::from(role_not_found())),
     };
     if version.is_some_and(|version| version != stored.version) {
-        return Err(conflict("stale_role", "The role changed since you read it"));
+        return Err(Failure::from(conflict(
+            "stale_role",
+            "The role changed since you read it",
+        )));
     }
-    role_fits(editor, &stored).map_err(problem_response)
+    role_fits(editor, &stored).map_err(|problem| problem_response(problem).into())
 }
 
 /// The caller, holding `access.roles` (CSRF checked).
@@ -398,26 +378,25 @@ impl Checked {
     }
 }
 
-fn answer(status: StatusCode, written: Result<RoleWrite, platform_store::StoreError>) -> Response {
-    match written {
-        Ok(RoleWrite::Saved(role)) => (status, Json(RoleView::from(role))).into_response(),
-        Ok(RoleWrite::NameTaken) => conflict("role_name_taken", "Another role has this name"),
-        Ok(RoleWrite::Stale) => conflict("stale_role", "The role changed since you read it"),
-        Ok(RoleWrite::NotFound) => role_not_found(),
-        Ok(RoleWrite::Protected) => protected_role(),
-        Ok(RoleWrite::InUse(holders)) => {
+fn answer(status: StatusCode, written: Result<RoleWrite, platform_store::StoreError>) -> Handled {
+    match written? {
+        RoleWrite::Saved(role) => Ok((status, Json(RoleView::from(role))).into_response()),
+        RoleWrite::NameTaken => Ok(conflict("role_name_taken", "Another role has this name")),
+        RoleWrite::Stale => Ok(conflict("stale_role", "The role changed since you read it")),
+        RoleWrite::NotFound => Ok(role_not_found()),
+        RoleWrite::Protected => Ok(protected_role()),
+        RoleWrite::InUse(holders) => {
             let mut problem = ProblemDetails::new(
                 StatusCode::CONFLICT,
                 "role_in_use",
                 "Take the role away from everyone who holds it first",
             );
             problem.extra.holders = Some(holders);
-            problem_response(problem)
+            Ok(problem_response(problem))
         }
         // Permissions are typed, so an unknown reference is a group (or
         // one deleted during the write).
-        Ok(RoleWrite::UnknownReference) => problem_response(unknown_group()),
-        Err(_) => unavailable_auth(),
+        RoleWrite::UnknownReference => Ok(problem_response(unknown_group())),
     }
 }
 
