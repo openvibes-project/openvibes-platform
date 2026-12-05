@@ -92,6 +92,16 @@ fn ask_github<R: Runner>(runner: &R) -> Result<Option<Release>, String> {
 
 /// Moves the drop's update file for `version` to `to` (a regular file
 /// only; copied when the drop is on another file system).
+/// A POSIX tar: "ustar" at offset 257 of its first block.
+fn plain_tar(path: &Path) -> bool {
+    use std::io::Read;
+    let mut head = [0_u8; 262];
+    fs::File::open(path)
+        .and_then(|mut f| f.read_exact(&mut head))
+        .is_ok()
+        && &head[257..262] == b"ustar"
+}
+
 pub(super) fn take_from_drop<R: Runner>(
     runner: &R,
     root: &Path,
@@ -118,15 +128,28 @@ pub(super) fn take_from_drop<R: Runner>(
             meta.len() / 1_000_000_000
         ));
     }
-    if let (Some(dir), Some(free)) = (to.parent(), to.parent().and_then(|d| free(runner, d)))
-        && free < meta.len() + (512 << 20)
-    {
+    // An update file is a plain tar: tar would unpack a compressed one,
+    // and its size would say nothing about what it unpacks to.
+    if !plain_tar(&from) {
+        let _ = fs::remove_file(&from);
         return Err(format!(
-            "{} needs {} MB free in {} to be checked; it stays in the drop",
-            file_name(version),
-            (meta.len() + (512 << 20)) / 1_000_000,
-            dir.display()
+            "{} is not an update file (not a plain tar): it was deleted from the drop",
+            file_name(version)
         ));
+    }
+    let dir = to.parent().unwrap_or(Path::new("/"));
+    let need = meta.len() + (512 << 20);
+    match free(runner, dir) {
+        Some(free) if free >= need => {}
+        // Not known is not enough (fail closed).
+        _ => {
+            return Err(format!(
+                "{} needs {} MB free in {} to be checked; it stays in the drop",
+                file_name(version),
+                need / 1_000_000,
+                dir.display()
+            ));
+        }
     }
     let fail = |error: std::io::Error| format!("{}: {error}", from.display());
     if fs::rename(&from, to).is_err() {

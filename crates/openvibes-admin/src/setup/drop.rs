@@ -255,7 +255,7 @@ pub(crate) fn run_set<R: Runner>(
 pub const KEEP: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
 
 /// Deletes what has been in the drop longer than [`KEEP`] at `now`: files
-/// (finished or half-uploaded, any name) by their last change, and
+/// (finished or half-uploaded, any name) by their inode's last change, and
 /// anything else the account managed to leave. Run every hour by
 /// `auto-update`. The names deleted.
 pub(crate) fn expire(root: &Path, now: std::time::SystemTime) -> Vec<String> {
@@ -267,11 +267,12 @@ pub(crate) fn expire(root: &Path, now: std::time::SystemTime) -> Vec<String> {
         let Ok(meta) = entry.path().symlink_metadata() else {
             continue;
         };
-        let old = meta
-            .modified()
-            .ok()
-            .and_then(|changed| now.duration_since(changed).ok())
-            .is_some_and(|age| age >= KEEP);
+        // The inode's change time: the uploader may set a file's times over
+        // SFTP, but setting them changes this one (security review).
+        use std::os::unix::fs::MetadataExt;
+        let changed = std::time::UNIX_EPOCH
+            + std::time::Duration::from_secs(u64::try_from(meta.ctime()).unwrap_or(0));
+        let old = now.duration_since(changed).is_ok_and(|age| age >= KEEP);
         if !old {
             continue;
         }

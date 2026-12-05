@@ -230,7 +230,7 @@ fn drop_host(test: &str, github: Option<&str>) -> crate::setup::fake::Fake {
     let fake = crate::setup::fake::Fake::new(test);
     fake.file(
         "/var/lib/openvibes-drop/upload/openvibes-appliance-update-9.9.9.tar",
-        "not a tar",
+        &format!("{}ustar{}", "\0".repeat(257), "\0".repeat(250)),
     );
     match github {
         Some(json) => fake.answer(&["/usr/bin/curl"], 0, json),
@@ -274,6 +274,7 @@ fn the_drop_answers_when_github_cannot_or_is_not_newer() {
 #[test]
 fn a_file_from_the_drop_leaves_it_even_when_it_fails_the_check() {
     let fake = drop_host("drop-use", None);
+    fake.answer(&["/usr/bin/df"], 0, "Avail\n99999999999\n");
     fake.fail(
         &["/usr/bin/tar"],
         "tar: This does not look like a tar archive",
@@ -300,6 +301,11 @@ fn a_drop_file_is_unpacked_only_with_room_for_it() {
     let fake = drop_host("drop-room", None);
     fake.answer(&["/usr/bin/df"], 0, "Avail\n1000\n");
     let why = run_use(&fake, &fake.root, "9.9.9", true).unwrap_err();
+    assert!(why.contains("MB free"), "{why}");
+    // Not known is not enough either.
+    let fake = drop_host("drop-room-unknown", None);
+    fake.fail(&["/usr/bin/df"], "df: no");
+    let why = run_use(&fake, &fake.root, "9.9.9", true).unwrap_err();
     assert!(
         why.contains("MB free") && why.contains("stays in the drop"),
         "{why}"
@@ -310,4 +316,17 @@ fn a_drop_file_is_unpacked_only_with_room_for_it() {
         "still there"
     );
     assert!(!fake.called(&["/usr/bin/tar"]), "nothing unpacked");
+}
+
+#[test]
+fn a_compressed_file_in_the_drop_is_refused_and_deleted() {
+    let fake = drop_host("drop-gzip", None);
+    fake.file(
+        "/var/lib/openvibes-drop/upload/openvibes-appliance-update-9.9.9.tar",
+        "\u{1f}\u{8b}\u{8}gzip data",
+    );
+    let why = run_use(&fake, &fake.root, "9.9.9", true).unwrap_err();
+    assert!(why.contains("not a plain tar"), "{why}");
+    assert!(platform_host::drop::waiting(&fake.root).is_empty());
+    assert!(!fake.called(&["/usr/bin/tar"]));
 }

@@ -137,20 +137,19 @@ fn files_older_than_a_day_leave_the_drop() {
     let fake = Fake::new("drop-expire");
     let up = fake.root.join("var/lib/openvibes-drop/upload");
     std::fs::create_dir_all(&up).unwrap();
-    let now = std::time::SystemTime::now();
-    for (name, hours) in [
-        ("openvibes-appliance-update-0.3.3.tar", 25),
-        ("half.part", 30),
-        ("fresh.tar", 23),
-    ] {
+    for name in ["openvibes-appliance-update-0.3.3.tar", "half.part"] {
         let file = std::fs::File::create(up.join(name)).unwrap();
-        file.set_modified(now - std::time::Duration::from_secs(hours * 3600))
+        // A time set back (as an uploader may) changes nothing: the inode's
+        // change time counts.
+        file.set_modified(std::time::SystemTime::UNIX_EPOCH)
             .unwrap();
     }
+    let now = std::time::SystemTime::now();
+    assert!(super::expire(&fake.root, now).is_empty(), "just changed");
+    let tomorrow = now + std::time::Duration::from_secs(25 * 3600);
     assert_eq!(
-        super::expire(&fake.root, now),
+        super::expire(&fake.root, tomorrow),
         ["half.part", "openvibes-appliance-update-0.3.3.tar"]
     );
-    assert!(up.join("fresh.tar").exists());
     assert!(super::expire(&fake.root.join("nowhere"), now).is_empty());
 }
