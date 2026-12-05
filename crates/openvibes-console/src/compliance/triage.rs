@@ -7,8 +7,9 @@ use axum::{
 };
 use chrono::Utc;
 
+use crate::http::failure::Handled;
 use crate::{
-    access::guard::{authenticated_agent_scope, authenticated_permission, unavailable_auth},
+    access::guard::{authenticated_agent_scope, authenticated_permission},
     http::headers::parse_if_match_zero_version,
     http::{
         AuthHttpState,
@@ -46,17 +47,10 @@ pub(crate) async fn authenticated_finding_triage(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path((agent_id, rule_set_id, rule_id)): Path<(String, String, String)>,
-) -> Response {
-    let scope = match authenticated_agent_scope(&state, &headers, crate::Permission::ComplianceRead)
-        .await
-    {
-        Ok(scope) => scope,
-        Err(response) => return response,
-    };
-    let client = match state.pool.get().await {
-        Ok(client) => client,
-        Err(_) => return unavailable_auth(),
-    };
+) -> Handled {
+    let scope =
+        authenticated_agent_scope(&state, &headers, crate::Permission::ComplianceRead).await?;
+    let client = state.pool.get().await?;
     let rule_set_id = if rule_set_id == "~unknown" {
         ""
     } else {
@@ -69,25 +63,23 @@ pub(crate) async fn authenticated_finding_triage(
         &rule_id,
         &scope,
     )
-    .await
+    .await?
     {
-        Ok(Some(_)) => {
+        Some(_) => {
             match platform_store::console_triage::get(&client, &agent_id, rule_set_id, &rule_id)
-                .await
+                .await?
             {
-                Ok(Some(record)) => triage_response(record),
-                Ok(None) => problem_response(ProblemDetails::not_found(
+                Some(record) => Ok(triage_response(record)),
+                None => Ok(problem_response(ProblemDetails::not_found(
                     "compliance_finding_not_found",
                     "Compliance finding not found",
-                )),
-                Err(_) => unavailable_auth(),
+                ))),
             }
         }
-        Ok(None) => problem_response(ProblemDetails::not_found(
+        None => Ok(problem_response(ProblemDetails::not_found(
             "compliance_finding_not_found",
             "Compliance finding not found",
-        )),
-        Err(_) => unavailable_auth(),
+        ))),
     }
 }
 
@@ -100,39 +92,35 @@ pub(crate) async fn update_authenticated_finding_triage(
         Json<crate::UpdateFindingTriageRequest>,
         axum::extract::rejection::JsonRejection,
     >,
-) -> Response {
+) -> Handled {
     let (scope, user_id) =
-        match authenticated_permission(&state, &headers, crate::Permission::ComplianceTriage, true)
-            .await
-        {
-            Ok(context) => context,
-            Err(response) => return response,
-        };
+        authenticated_permission(&state, &headers, crate::Permission::ComplianceTriage, true)
+            .await?;
     let expected = match parse_if_match_zero_version(&headers) {
         Ok(Some(version)) => version,
         Ok(None) => {
-            return problem_response(ProblemDetails::new(
+            return Ok(problem_response(ProblemDetails::new(
                 StatusCode::PRECONDITION_REQUIRED,
                 "precondition_required",
                 "If-Match is required",
-            ));
+            )));
         }
         Err(()) => {
-            return problem_response(ProblemDetails::new(
+            return Ok(problem_response(ProblemDetails::new(
                 StatusCode::BAD_REQUEST,
                 "invalid_precondition",
                 "If-Match must contain one quoted triage version",
-            ));
+            )));
         }
     };
     let Json(payload) = match payload {
         Ok(payload) => payload,
         Err(_) => {
-            return problem_response(ProblemDetails::new(
+            return Ok(problem_response(ProblemDetails::new(
                 StatusCode::BAD_REQUEST,
                 "invalid_request",
                 "Triage request is invalid",
-            ));
+            )));
         }
     };
     let accepted_until = match payload
@@ -143,17 +131,14 @@ pub(crate) async fn update_authenticated_finding_triage(
     {
         Ok(value) => value.map(|value| value.with_timezone(&Utc)),
         Err(_) => {
-            return problem_response(ProblemDetails::new(
+            return Ok(problem_response(ProblemDetails::new(
                 StatusCode::BAD_REQUEST,
                 "invalid_expiry",
                 "accepted_until must be an RFC 3339 timestamp",
-            ));
+            )));
         }
     };
-    let client = match state.pool.get().await {
-        Ok(client) => client,
-        Err(_) => return unavailable_auth(),
-    };
+    let client = state.pool.get().await?;
     let actual_rule_set_id = if rule_set_id == "~unknown" {
         ""
     } else {
@@ -166,21 +151,17 @@ pub(crate) async fn update_authenticated_finding_triage(
         &rule_id,
         &scope,
     )
-    .await
+    .await?
     {
-        Ok(Some(_)) => {}
-        Ok(None) => {
-            return problem_response(ProblemDetails::not_found(
+        Some(_) => {}
+        None => {
+            return Ok(problem_response(ProblemDetails::not_found(
                 "compliance_finding_not_found",
                 "Compliance finding not found",
-            ));
+            )));
         }
-        Err(_) => return unavailable_auth(),
     }
-    let mut client = match state.pool.get().await {
-        Ok(client) => client,
-        Err(_) => return unavailable_auth(),
-    };
+    let mut client = state.pool.get().await?;
     match platform_store::console_triage::update(
         &mut client,
         &agent_id,
@@ -194,45 +175,44 @@ pub(crate) async fn update_authenticated_finding_triage(
         &user_id,
         Utc::now(),
     )
-    .await
+    .await?
     {
-        Ok(platform_store::console_triage::TriageUpdate::Updated(record)) => {
-            triage_response(record)
+        platform_store::console_triage::TriageUpdate::Updated(record) => {
+            Ok(triage_response(record))
         }
-        Ok(platform_store::console_triage::TriageUpdate::Stale(_record)) => {
-            problem_response(ProblemDetails::new(
+        platform_store::console_triage::TriageUpdate::Stale(_record) => {
+            Ok(problem_response(ProblemDetails::new(
                 StatusCode::PRECONDITION_FAILED,
                 "stale_triage",
                 "Triage changed; reload before saving",
-            ))
+            )))
         }
-        Ok(platform_store::console_triage::TriageUpdate::InvalidTransition(_)) => {
-            problem_response(ProblemDetails::new(
+        platform_store::console_triage::TriageUpdate::InvalidTransition(_) => {
+            Ok(problem_response(ProblemDetails::new(
                 StatusCode::CONFLICT,
                 "invalid_transition",
                 "Requested triage transition is not allowed",
-            ))
+            )))
         }
-        Ok(platform_store::console_triage::TriageUpdate::InvalidFields) => {
-            problem_response(ProblemDetails::new(
+        platform_store::console_triage::TriageUpdate::InvalidFields => {
+            Ok(problem_response(ProblemDetails::new(
                 StatusCode::BAD_REQUEST,
                 "invalid_triage",
                 "Triage state, note, or expiry is invalid",
-            ))
+            )))
         }
-        Ok(platform_store::console_triage::TriageUpdate::AssigneeUnavailable) => {
-            problem_response(ProblemDetails::new(
+        platform_store::console_triage::TriageUpdate::AssigneeUnavailable => {
+            Ok(problem_response(ProblemDetails::new(
                 StatusCode::BAD_REQUEST,
                 "invalid_assignee",
                 "Assignee must be an enabled analyst or admin",
-            ))
+            )))
         }
-        Ok(platform_store::console_triage::TriageUpdate::NotFound) => {
-            problem_response(ProblemDetails::not_found(
+        platform_store::console_triage::TriageUpdate::NotFound => {
+            Ok(problem_response(ProblemDetails::not_found(
                 "compliance_finding_not_found",
                 "Compliance finding not found",
-            ))
+            )))
         }
-        Err(_) => unavailable_auth(),
     }
 }

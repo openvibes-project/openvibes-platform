@@ -22,9 +22,10 @@ use super::{
     list_page::invalid_query,
     page_types::{CheckActionsView, CheckHostsPageView, CheckSummaryView},
 };
+use crate::http::failure::Handled;
 use crate::{
     Permission,
-    access::guard::{authenticated_capabilities, permission_denied, scope_of, unavailable_auth},
+    access::guard::{authenticated_capabilities, permission_denied, scope_of},
     alarms::list::{number, pick},
     host_pages::host_order,
     http::{
@@ -80,24 +81,18 @@ pub(crate) async fn check_summary_page(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path((rule_set_id, rule_id)): Path<(String, String)>,
-) -> Response {
-    let (capabilities, _) = match authenticated_capabilities(&state, &headers, false).await {
-        Ok(caller) => caller,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let (capabilities, _) = authenticated_capabilities(&state, &headers, false).await?;
     let Some(read) = scope_of(&capabilities, Permission::ComplianceRead) else {
-        return permission_denied();
+        return Ok(permission_denied());
     };
     if !valid_id(&rule_set_id) || !valid_id(&rule_id) {
-        return not_found();
+        return Ok(not_found());
     }
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    let s = match check_summary(&client, stored(&rule_set_id), &rule_id, &read, Utc::now()).await {
-        Ok(Lookup::Found(s)) => s,
-        Ok(Lookup::Missing | Lookup::SeveralCves(_)) => return not_found(),
-        Err(_) => return unavailable_auth(),
+    let client = state.pool.get().await?;
+    let s = match check_summary(&client, stored(&rule_set_id), &rule_id, &read, Utc::now()).await? {
+        Lookup::Found(s) => s,
+        Lookup::Missing | Lookup::SeveralCves(_) => return Ok(not_found()),
     };
     let scope = |p| scope_of(&capabilities, p);
     // Triage and assign act on failing hosts only: a passing host has nothing to triage.
@@ -110,15 +105,13 @@ pub(crate) async fn check_summary_page(
     // Add to case takes failing pairs only, as the bulk route's check row does.
     let on_failing = |p| holds(&client, &s.failing_agents, scope(p));
     let holds = |p| holds(&client, &s.agents, scope(p));
-    let (Ok(triage), Ok(case_write), Ok(case_read), Ok(assistant), Ok(export)) = (
-        triage,
-        on_failing(Permission::CasesWrite).await,
-        on_failing(Permission::CasesRead).await,
-        holds(Permission::AssistantUse).await,
-        holds(Permission::ComplianceExport).await,
-    ) else {
-        return unavailable_auth();
-    };
+    let (triage, case_write, case_read, assistant, export) = (
+        triage?,
+        on_failing(Permission::CasesWrite).await?,
+        on_failing(Permission::CasesRead).await?,
+        holds(Permission::AssistantUse).await?,
+        holds(Permission::ComplianceExport).await?,
+    );
     let can = CheckActionsView {
         triage,
         assign: triage,
@@ -131,7 +124,7 @@ pub(crate) async fn check_summary_page(
     let mut view = CheckSummaryView::new(s, can);
     // The page's links and actions use the id as requested (`~unknown`, not empty).
     view.header.rule_set_id = rule_set_id;
-    axum::Json(view).into_response()
+    Ok(axum::Json(view).into_response())
 }
 
 /// Segment and page. Empty values count as absent.
@@ -169,16 +162,13 @@ pub(crate) async fn check_hosts_page(
     headers: HeaderMap,
     Path((rule_set_id, rule_id)): Path<(String, String)>,
     query: Result<Query<CheckHostsParams>, QueryRejection>,
-) -> Response {
-    let (capabilities, _) = match authenticated_capabilities(&state, &headers, false).await {
-        Ok(caller) => caller,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let (capabilities, _) = authenticated_capabilities(&state, &headers, false).await?;
     let Some(read) = scope_of(&capabilities, Permission::ComplianceRead) else {
-        return permission_denied();
+        return Ok(permission_denied());
     };
     let Ok(Query(p)) = query else {
-        return invalid_query("query");
+        return Ok(invalid_query("query"));
     };
     let present = |v: &Option<String>| v.clone().filter(|v| !v.is_empty());
     let (segment, offset, limit) = (present(&p.segment), present(&p.offset), present(&p.limit));
@@ -200,14 +190,12 @@ pub(crate) async fn check_hosts_page(
     let parsed = parsed.and_then(|v| Ok((v, host_order(&p.sort, &p.dir, true)?)));
     let ((segment, pair_state, offset, limit), order) = match parsed {
         Ok(v) => v,
-        Err(field) => return invalid_query(field),
+        Err(field) => return Ok(invalid_query(field)),
     };
     if !valid_id(&rule_set_id) || !valid_id(&rule_id) {
-        return not_found();
+        return Ok(not_found());
     }
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let client = state.pool.get().await?;
     match check_hosts(
         &client,
         stored(&rule_set_id),
@@ -220,10 +208,9 @@ pub(crate) async fn check_hosts_page(
         limit,
         Utc::now(),
     )
-    .await
+    .await?
     {
-        Ok(Lookup::Found(page)) => axum::Json(CheckHostsPageView::from(page)).into_response(),
-        Ok(Lookup::Missing | Lookup::SeveralCves(_)) => not_found(),
-        Err(_) => unavailable_auth(),
+        Lookup::Found(page) => Ok(axum::Json(CheckHostsPageView::from(page)).into_response()),
+        Lookup::Missing | Lookup::SeveralCves(_) => Ok(not_found()),
     }
 }

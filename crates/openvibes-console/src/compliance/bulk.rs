@@ -22,9 +22,10 @@ use utoipa::ToSchema;
 mod suppress;
 use suppress::suppress;
 
+use crate::http::failure::Handled;
 use crate::{
-    Permission, ProblemDetails, access::guard::unavailable_auth, cases::authorize,
-    http::AuthHttpState, http::problem::problem_response,
+    Permission, ProblemDetails, cases::authorize, http::AuthHttpState,
+    http::problem::problem_response,
 };
 
 /// One selected row. Alarms: `id`. Compliance: `rule_set_id` and `rule_id`
@@ -139,7 +140,7 @@ pub(crate) async fn bulk_alarms(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     payload: Result<Json<BulkRequest>, JsonRejection>,
-) -> Response {
+) -> Handled {
     run(Kind::Alarms, &state, &headers, payload).await
 }
 
@@ -150,7 +151,7 @@ pub(crate) async fn bulk_compliance(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     payload: Result<Json<BulkRequest>, JsonRejection>,
-) -> Response {
+) -> Handled {
     run(Kind::Compliance, &state, &headers, payload).await
 }
 
@@ -161,7 +162,7 @@ pub(crate) async fn bulk_vulnerabilities(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     payload: Result<Json<BulkRequest>, JsonRejection>,
-) -> Response {
+) -> Handled {
     run(Kind::Vulnerabilities, &state, &headers, payload).await
 }
 
@@ -244,9 +245,9 @@ async fn run(
     state: &AuthHttpState,
     headers: &HeaderMap,
     payload: Result<Json<BulkRequest>, JsonRejection>,
-) -> Response {
+) -> Handled {
     let Ok(Json(request)) = payload else {
-        return bad("invalid_request", "Bulk request is invalid");
+        return Ok(bad("invalid_request", "Bulk request is invalid"));
     };
     let mut needed = vec![kind.triage()];
     match request.action.as_str() {
@@ -254,21 +255,18 @@ async fn run(
         "case" => needed.extend([Permission::CasesWrite, Permission::CasesRead]),
         "suppress" if kind == Kind::Alarms => needed.push(Permission::AlarmsSuppress),
         _ => {
-            return bad(
+            return Ok(bad(
                 "invalid_action",
                 "Use state, assign, case or (alarms) suppress",
-            );
+            ));
         }
     }
-    let (scope, user_id) = match authorize(state, headers, &needed, true).await {
-        Ok(context) => context,
-        Err(response) => return response,
-    };
+    let (scope, user_id) = authorize(state, headers, &needed, true).await?;
     if request.items.is_empty() || request.items.len() > MAX_ITEMS {
-        return bad("invalid_items", "Select 1 to 10,000 items");
+        return Ok(bad("invalid_items", "Select 1 to 10,000 items"));
     }
     let Some(items) = parse_items(kind, &request.items) else {
-        return bad("invalid_items", "An item does not fit this list");
+        return Ok(bad("invalid_items", "An item does not fit this list"));
     };
     let accepted_until = match request
         .accepted_until
@@ -276,12 +274,10 @@ async fn run(
         .map(DateTime::parse_from_rfc3339)
     {
         Some(Ok(at)) => Some(at.with_timezone(&Utc)),
-        Some(Err(_)) => return bad("invalid_expiry", "accepted_until must be RFC 3339"),
+        Some(Err(_)) => return Ok(bad("invalid_expiry", "accepted_until must be RFC 3339")),
         None => None,
     };
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let mut client = state.pool.get().await?;
     let now = Utc::now();
     let note = request
         .note
@@ -291,7 +287,7 @@ async fn run(
     let outcome = match request.action.as_str() {
         "state" => {
             let Some(new_state) = request.state.as_deref() else {
-                return bad("invalid_state", "state is required");
+                return Ok(bad("invalid_state", "state is required"));
             };
             let change = BulkChange::State {
                 state: new_state,
@@ -307,19 +303,18 @@ async fn run(
         "case" => return add_to_case(&mut client, &scope, &user_id, &items, &request, now).await,
         _ => {
             let (Items::Alarms(ids), Some(note)) = (&items, note) else {
-                return bad("invalid_note", "A suppression needs a note");
+                return Ok(bad("invalid_note", "A suppression needs a note"));
             };
             return suppress(&mut client, &scope, &user_id, ids, note, now).await;
         }
     };
-    match outcome {
-        Ok(Ok(result)) => respond(result, None),
-        Ok(Err(BulkRefusal::Count)) => bad("invalid_items", "Select 1 to 10,000 items"),
-        Ok(Err(BulkRefusal::Fields)) => bad(
+    match outcome? {
+        Ok(result) => Ok(respond(result, None)),
+        Err(BulkRefusal::Count) => Ok(bad("invalid_items", "Select 1 to 10,000 items")),
+        Err(BulkRefusal::Fields) => Ok(bad(
             "invalid_triage",
             "Triage state, note, or expiry is invalid (closing needs a note)",
-        ),
-        Err(_) => unavailable_auth(),
+        )),
     }
 }
 
@@ -370,27 +365,25 @@ async fn add_to_case(
     items: &Items,
     request: &BulkRequest,
     now: DateTime<Utc>,
-) -> Response {
+) -> Handled {
     let refs: Vec<(&'static str, String)> = match items {
         Items::Alarms(ids) => ids.iter().map(|id| ("alarm", id.to_string())).collect(),
         Items::Compliance(items, open_only) => {
-            match store::expand_compliance(client, scope, items, open_only).await {
-                Ok(Some(found)) => found
+            match store::expand_compliance(client, scope, items, open_only).await? {
+                Some(found) => found
                     .into_iter()
                     .map(|(a, s, r)| ("compliance_finding", format!("{a}/{s}/{r}")))
                     .collect(),
-                Ok(None) => return bad("invalid_items", "Select 1 to 10,000 items"),
-                Err(_) => return unavailable_auth(),
+                None => return Ok(bad("invalid_items", "Select 1 to 10,000 items")),
             }
         }
         Items::Vulnerabilities(items, rows) => {
-            match store::expand_vulnerabilities(client, scope, items, rows).await {
-                Ok(Some(found)) => found
+            match store::expand_vulnerabilities(client, scope, items, rows).await? {
+                Some(found) => found
                     .into_iter()
                     .map(|(a, adv)| ("vulnerability", format!("{a}/{adv}")))
                     .collect(),
-                Ok(None) => return bad("invalid_items", "Select 1 to 10,000 items"),
-                Err(_) => return unavailable_auth(),
+                None => return Ok(bad("invalid_items", "Select 1 to 10,000 items")),
             }
         }
     };
@@ -402,10 +395,9 @@ async fn add_to_case(
         && let Some(kind) = refs.first().map(|(kind, _)| *kind)
     {
         let held: std::collections::HashSet<String> =
-            match console_cases::active_items(client, scope, user_id, kind).await {
-                Ok(Some(items)) => items.into_iter().map(|(reference, _)| reference).collect(),
-                Ok(None) => std::collections::HashSet::new(),
-                Err(_) => return unavailable_auth(),
+            match console_cases::active_items(client, scope, user_id, kind).await? {
+                Some(items) => items.into_iter().map(|(reference, _)| reference).collect(),
+                None => std::collections::HashSet::new(),
             };
         refs.retain(|(_, reference)| {
             let free = !held.contains(reference);
@@ -417,7 +409,7 @@ async fn add_to_case(
             free
         });
         if refs.is_empty() {
-            return respond(result, None);
+            return Ok(respond(result, None));
         }
     }
     let case = match (&request.case_id, &request.new_case_title) {
@@ -432,44 +424,42 @@ async fn add_to_case(
                 assignee_user_id: None,
                 items: &[],
             };
-            match console_cases::create(client, scope, user_id, &new, now).await {
-                Ok(Ok(detail)) => detail.summary.case_id,
-                Ok(Err(_)) => {
-                    return bad(
+            match console_cases::create(client, scope, user_id, &new, now).await? {
+                Ok(detail) => detail.summary.case_id,
+                Err(_) => {
+                    return Ok(bad(
                         "invalid_case",
                         "The new case's title or severity is invalid",
-                    );
+                    ));
                 }
-                Err(_) => return unavailable_auth(),
             }
         }
-        _ => return bad("invalid_case", "Give case_id or new_case_title"),
+        _ => return Ok(bad("invalid_case", "Give case_id or new_case_title")),
     };
     let mut number = None;
     for (kind, reference) in &refs {
-        match console_cases::add_item(client, scope, user_id, &case, kind, reference, now).await {
-            Ok(Ok(_)) => result.changed += 1,
-            Ok(Err(Refusal::NotFound | Refusal::Closed)) => {
-                return problem_response(ProblemDetails::not_found(
+        match console_cases::add_item(client, scope, user_id, &case, kind, reference, now).await? {
+            Ok(_) => result.changed += 1,
+            Err(Refusal::NotFound | Refusal::Closed) => {
+                return Ok(problem_response(ProblemDetails::not_found(
                     "case_not_found",
                     "No such open case",
-                ));
+                )));
             }
-            Ok(Err(Refusal::AlreadyInCase)) => result.changed += 1,
-            Ok(Err(Refusal::ItemInCase(_))) => result
+            Err(Refusal::AlreadyInCase) => result.changed += 1,
+            Err(Refusal::ItemInCase(_)) => result
                 .skipped
                 .push((reference.clone(), "in another open case")),
-            Ok(Err(Refusal::TooManyItems)) => result
+            Err(Refusal::TooManyItems) => result
                 .skipped
                 .push((reference.clone(), "the case is full (500 items)")),
-            Ok(Err(_)) => result
+            Err(_) => result
                 .skipped
                 .push((reference.clone(), "not found or out of scope")),
-            Err(_) => return unavailable_auth(),
         }
     }
     if let Ok(Some(detail)) = console_cases::get(client, scope, user_id, &case).await {
         number = Some(detail.summary.number);
     }
-    respond(result, number.map(|n| (case.clone(), n)))
+    Ok(respond(result, number.map(|n| (case.clone(), n))))
 }

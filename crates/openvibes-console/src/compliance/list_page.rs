@@ -16,9 +16,10 @@ use serde::Deserialize;
 use utoipa::IntoParams;
 
 use super::list_page_types::CheckListView;
+use crate::http::failure::Handled;
 use crate::{
     Permission,
-    access::guard::{authenticated_capabilities, permission_denied, scope_of, unavailable_auth},
+    access::guard::{authenticated_capabilities, permission_denied, scope_of},
     alarms::list::{is_uuid, number, pick},
     http::{
         AuthHttpState,
@@ -82,16 +83,13 @@ pub(crate) async fn list_check_page(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     query: Result<Query<CheckListParams>, QueryRejection>,
-) -> Response {
-    let (capabilities, actor_id) = match authenticated_capabilities(&state, &headers, false).await {
-        Ok(caller) => caller,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let (capabilities, actor_id) = authenticated_capabilities(&state, &headers, false).await?;
     let Some(scope) = scope_of(&capabilities, Permission::ComplianceRead) else {
-        return permission_denied();
+        return Ok(permission_denied());
     };
     let Ok(Query(mut p)) = query else {
-        return invalid_query("query");
+        return Ok(invalid_query("query"));
     };
     for v in [
         &mut p.q,
@@ -152,7 +150,7 @@ pub(crate) async fn list_check_page(
     let (group, assignee_id, descending, state_filter, severity, sort, offset, limit) = match parsed
     {
         Ok(v) => v,
-        Err(field) => return invalid_query(field),
+        Err(field) => return Ok(invalid_query(field)),
     };
     let assignee = match p.assignee.as_deref() {
         None => None,
@@ -174,12 +172,8 @@ pub(crate) async fn list_check_page(
         offset,
         limit,
     };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let client = state.pool.get().await?;
     let now = Utc::now();
-    match check_list(&client, &check_query, &scope, &actor_id, now).await {
-        Ok(page) => axum::Json(CheckListView::new(page, now)).into_response(),
-        Err(_) => unavailable_auth(),
-    }
+    let page = check_list(&client, &check_query, &scope, &actor_id, now).await?;
+    Ok(axum::Json(CheckListView::new(page, now)).into_response())
 }

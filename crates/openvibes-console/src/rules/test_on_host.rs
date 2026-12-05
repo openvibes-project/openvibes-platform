@@ -9,7 +9,7 @@ use axum::{
     Json,
     extract::{Path, State, rejection::JsonRejection},
     http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
+    response::IntoResponse,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{SecondsFormat, Utc};
@@ -31,10 +31,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use utoipa::ToSchema;
 
+use crate::http::failure::{Handled, internal};
 use crate::{
-    Permission, ProblemDetails,
-    access::guard::{authenticated_permission, unavailable_auth},
-    http::AuthHttpState,
+    Permission, ProblemDetails, access::guard::authenticated_permission, http::AuthHttpState,
     http::problem::problem_response,
 };
 
@@ -250,73 +249,63 @@ pub(crate) async fn test_rule(
     headers: HeaderMap,
     Path((rule_set_id, rule_id)): Path<(String, String)>,
     payload: Result<Json<RuleTestInput>, JsonRejection>,
-) -> Response {
+) -> Handled {
     let (scope, _) =
-        match authenticated_permission(&state, &headers, Permission::SiteRulesTest, true).await {
-            Ok(context) => context,
-            Err(response) => return response,
-        };
+        authenticated_permission(&state, &headers, Permission::SiteRulesTest, true).await?;
     if !matches!(scope, AgentScope::Global) {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::FORBIDDEN,
             "permission_denied",
             "Access is not available",
-        ));
+        )));
     }
     if rule_set_id != SITE && rule_set_id != SITE_ALARMS {
-        return problem_response(ProblemDetails::not_found(
+        return Ok(problem_response(ProblemDetails::not_found(
             "rule_set_not_found",
             "Only the site's own rule sets, site and site-alarms, have drafts",
-        ));
+        )));
     }
     let Ok(Json(request)) = payload else {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::BAD_REQUEST,
             "invalid_rule",
             "The test needs a host and a rule",
-        ));
+        )));
     };
     if rule_set_id == SITE_ALARMS {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::UNPROCESSABLE_ENTITY,
             "alarm_test_unsupported",
             "Alarm rules run on process starts, which the platform doesn't hold; test them on a host",
-        ));
+        )));
     }
     if !super::draft_check::check(&rule_set_id, &rule_id, &request.rule, &Default::default())
         .is_empty()
     {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::UNPROCESSABLE_ENTITY,
             "invalid_rule",
             "The rule does not pass the agent's checks yet",
-        ));
+        )));
     }
     // The site-rule permissions reach everywhere; the host's facts only as
     // far as the caller's hosts.read (an unreachable host looks missing).
-    let hosts = match authenticated_permission(&state, &headers, Permission::HostsRead, true).await
-    {
-        Ok((hosts, _)) => hosts,
-        Err(response) => return response,
-    };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    let (Ok(services), Ok(names)) = (
-        platform_store::host_services::for_host(&client, &hosts, &request.agent_id).await,
+    let (hosts, _) =
+        authenticated_permission(&state, &headers, Permission::HostsRead, true).await?;
+    let client = state.pool.get().await?;
+    let services =
+        platform_store::host_services::for_host(&client, &hosts, &request.agent_id).await?;
+    let names =
         platform_store::console_inventory::host_package_names(&client, &hosts, &request.agent_id)
-            .await,
-    ) else {
-        return unavailable_auth();
-    };
+            .await?;
     let (Some(services), Some(names)) = (services, names) else {
-        return problem_response(ProblemDetails::not_found("host_not_found", "No such host"));
+        return Ok(problem_response(ProblemDetails::not_found(
+            "host_not_found",
+            "No such host",
+        )));
     };
-    let Ok(rule) =
-        serde_json::from_value::<Rule>(rule_json(&rule_set_id, &rule_id, 1, &request.rule))
-    else {
-        return unavailable_auth();
-    };
+    let rule = serde_json::from_value::<Rule>(rule_json(&rule_set_id, &rule_id, 1, &request.rule))
+        .map_err(|error| internal("rule test", error))?;
     let counts = RuleTestFacts {
         packages: names.len(),
         listeners: services.listeners.len(),
@@ -331,19 +320,17 @@ pub(crate) async fn test_rule(
     // A host that never reported listeners has no port facts: a port rule is
     // unavailable on it, not a no match.
     if services.reported_at.is_some() {
-        match port_facts(&services.listeners) {
-            Some(ports) => facts.extend(ports),
-            None => return unavailable_auth(),
-        }
+        let ports = port_facts(&services.listeners)
+            .ok_or_else(|| internal("rule test", "listener facts do not convert"))?;
+        facts.extend(ports);
     }
-    match run(rule, facts, &request.agent_id) {
-        Some((outcome, evidence, message)) => Json(RuleTestResult {
-            outcome,
-            evidence,
-            message,
-            facts: counts,
-        })
-        .into_response(),
-        None => unavailable_auth(),
-    }
+    let (outcome, evidence, message) = run(rule, facts, &request.agent_id)
+        .ok_or_else(|| internal("rule test", "the rule does not run"))?;
+    Ok(Json(RuleTestResult {
+        outcome,
+        evidence,
+        message,
+        facts: counts,
+    })
+    .into_response())
 }

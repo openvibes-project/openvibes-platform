@@ -808,8 +808,9 @@ of local configuration, TLS files, the local account, and its active session.
   (`failure::internal`). The Vulnerabilities, Alarms (with suppressions and
   detection details), Cases, Hosts (agents, certificates, enrollment
   tokens, host groups, labels, install package, site rules), lists and
-  saved views, Ports, Services and Software routes use it; the other areas
-  move over area by area.
+  saved views, Ports, Services, Software, Rules (sets, bundles, drafts and
+  publishing, assignments, coverage, test on a host) and Compliance routes
+  use it; the other areas move over area by area.
 - A wrong method on an API route is a 405 Problem Details response with
   `Cache-Control: no-store`, like every API error.
 - The public and development routers cap extractor request bodies at 1 MiB,

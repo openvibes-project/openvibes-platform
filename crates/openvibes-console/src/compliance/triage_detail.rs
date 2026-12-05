@@ -14,9 +14,10 @@ use platform_store::triage_history::{self, Subject};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
+use crate::http::failure::Handled;
 use crate::{
-    Permission, ProblemDetails, access::guard::unavailable_auth, cases::authorize,
-    http::AuthHttpState, http::problem::problem_response,
+    Permission, ProblemDetails, cases::authorize, http::AuthHttpState,
+    http::problem::problem_response,
 };
 
 fn bad(code: &'static str, title: &'static str) -> Response {
@@ -70,9 +71,9 @@ pub(crate) async fn triage_history(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     query: Result<Query<HistoryParams>, QueryRejection>,
-) -> Response {
+) -> Handled {
     let Ok(Query(params)) = query else {
-        return bad("invalid_query", "kind and its subject are required");
+        return Ok(bad("invalid_query", "kind and its subject are required"));
     };
     let (permission, subject) = match (
         params.kind.as_str(),
@@ -83,7 +84,7 @@ pub(crate) async fn triage_history(
     ) {
         ("alarm", Some(id), None, None, None) => match id.parse::<i64>() {
             Ok(id) if id > 0 => (Permission::AlarmsRead, Subject::Alarm(id)),
-            _ => return bad("invalid_query", "id must be an alarm id"),
+            _ => return Ok(bad("invalid_query", "id must be an alarm id")),
         },
         ("compliance", None, Some(rule_set_id), Some(rule_id), None) => (
             Permission::ComplianceRead,
@@ -101,33 +102,26 @@ pub(crate) async fn triage_history(
             Permission::VulnerabilitiesRead,
             Subject::Vulnerability(advisory),
         ),
-        _ => return bad("invalid_query", "kind and its subject are required"),
+        _ => return Ok(bad("invalid_query", "kind and its subject are required")),
     };
-    let (scope, _) = match authorize(&state, &headers, &[permission], false).await {
-        Ok(context) => context,
-        Err(response) => return response,
-    };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    match triage_history::events(&client, &scope, subject).await {
-        Ok(events) => Json(TriageHistoryView {
-            items: events
-                .into_iter()
-                .map(|e| TriageEventView {
-                    agent_id: e.agent_id,
-                    hostname: e.hostname,
-                    from_state: e.from_state,
-                    to_state: e.to_state,
-                    note: e.note,
-                    changed_at: e.changed_at.to_rfc3339(),
-                    changed_by: e.changed_by,
-                })
-                .collect(),
-        })
-        .into_response(),
-        Err(_) => unavailable_auth(),
-    }
+    let (scope, _) = authorize(&state, &headers, &[permission], false).await?;
+    let client = state.pool.get().await?;
+    let events = triage_history::events(&client, &scope, subject).await?;
+    Ok(Json(TriageHistoryView {
+        items: events
+            .into_iter()
+            .map(|e| TriageEventView {
+                agent_id: e.agent_id,
+                hostname: e.hostname,
+                from_state: e.from_state,
+                to_state: e.to_state,
+                note: e.note,
+                changed_at: e.changed_at.to_rfc3339(),
+                changed_by: e.changed_by,
+            })
+            .collect(),
+    })
+    .into_response())
 }
 
 /// One host's triage of one advisory (triage v2).
@@ -158,32 +152,29 @@ pub(crate) async fn update_vulnerability_triage(
     headers: HeaderMap,
     axum::extract::Path((advisory_id, agent_id)): axum::extract::Path<(String, String)>,
     payload: Result<Json<crate::alarms::UpdateAlarmTriageRequest>, JsonRejection>,
-) -> Response {
+) -> Handled {
     use platform_store::vulnerability_triage::{self as triage, VulnerabilityTriageUpdate as U};
     let (scope, user_id) =
-        match authorize(&state, &headers, &[Permission::VulnerabilitiesTriage], true).await {
-            Ok(context) => context,
-            Err(response) => return response,
-        };
+        authorize(&state, &headers, &[Permission::VulnerabilitiesTriage], true).await?;
     // An untriaged vulnerability is version 0, as findings are.
     let expected = match crate::http::headers::parse_if_match_zero_version(&headers) {
         Ok(Some(version)) => version,
         Ok(None) => {
-            return problem_response(ProblemDetails::new(
+            return Ok(problem_response(ProblemDetails::new(
                 StatusCode::PRECONDITION_REQUIRED,
                 "precondition_required",
                 "If-Match is required",
-            ));
+            )));
         }
         Err(()) => {
-            return bad(
+            return Ok(bad(
                 "invalid_precondition",
                 "If-Match must be one quoted version",
-            );
+            ));
         }
     };
     let Ok(Json(payload)) = payload else {
-        return bad("invalid_request", "Triage request is invalid");
+        return Ok(bad("invalid_request", "Triage request is invalid"));
     };
     let accepted_until = match payload
         .accepted_until
@@ -191,12 +182,10 @@ pub(crate) async fn update_vulnerability_triage(
         .map(DateTime::parse_from_rfc3339)
     {
         Some(Ok(at)) => Some(at.with_timezone(&Utc)),
-        Some(Err(_)) => return bad("invalid_expiry", "accepted_until must be RFC 3339"),
+        Some(Err(_)) => return Ok(bad("invalid_expiry", "accepted_until must be RFC 3339")),
         None => None,
     };
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let mut client = state.pool.get().await?;
     let outcome = triage::update(
         &mut client,
         &scope,
@@ -211,8 +200,8 @@ pub(crate) async fn update_vulnerability_triage(
         Utc::now(),
     )
     .await;
-    match outcome {
-        Ok(U::Updated(t)) => {
+    match outcome? {
+        U::Updated(t) => {
             let version = t.version;
             let mut response = Json(VulnerabilityTriageView {
                 state: t.state,
@@ -227,22 +216,24 @@ pub(crate) async fn update_vulnerability_triage(
                     .headers_mut()
                     .insert(axum::http::header::ETAG, value);
             }
-            response
+            Ok(response)
         }
-        Ok(U::NotFound) => problem_response(ProblemDetails::not_found(
+        U::NotFound => Ok(problem_response(ProblemDetails::not_found(
             "vulnerability_not_found",
             "No open vulnerability for this host and advisory",
-        )),
-        Ok(U::Stale(_)) => problem_response(ProblemDetails::new(
+        ))),
+        U::Stale(_) => Ok(problem_response(ProblemDetails::new(
             StatusCode::PRECONDITION_FAILED,
             "stale_triage",
             "The triage changed; reload it",
-        )),
-        Ok(U::InvalidFields) => bad(
+        ))),
+        U::InvalidFields => Ok(bad(
             "invalid_triage",
             "Triage state, note, or expiry is invalid (closing needs a note)",
-        ),
-        Ok(U::AssigneeUnavailable) => bad("assignee_unavailable", "That person cannot be assigned"),
-        Err(_) => unavailable_auth(),
+        )),
+        U::AssigneeUnavailable => Ok(bad(
+            "assignee_unavailable",
+            "That person cannot be assigned",
+        )),
     }
 }

@@ -5,19 +5,15 @@
 
 use std::{collections::HashMap, sync::OnceLock};
 
-use axum::{
-    Json,
-    extract::State,
-    http::HeaderMap,
-    response::{IntoResponse, Response},
-};
+use axum::{Json, extract::State, http::HeaderMap, response::IntoResponse};
 use openvibes_core::{AttackRef, Identifier, ResourceLimits, Rule, RuleKind, SignedRuleEnvelope};
 use openvibes_rules::{LoadContext, RuleLoader, TrustedRuleKey};
 use platform_store::rule_drafts::{SITE, SITE_ALARMS};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use crate::{access::guard::unavailable_auth, http::AuthHttpState, http::headers::no_store};
+use crate::http::failure::{Failure, Handled};
+use crate::{http::AuthHttpState, http::headers::no_store};
 
 use platform_store::rules::is_test_rule;
 
@@ -278,9 +274,9 @@ async fn current_rules(
 async fn global_rules_read(
     state: &AuthHttpState,
     headers: &HeaderMap,
-) -> Result<platform_store::Client, Response> {
+) -> Result<platform_store::Client, Failure> {
     super::assignment::rules_reader(state, headers, crate::Permission::RulesCoverageRead).await?;
-    state.pool.get().await.map_err(|_| unavailable_auth())
+    Ok(state.pool.get().await?)
 }
 
 #[utoipa::path(get, path = "/api/v1/attack", tag = "rules",
@@ -288,18 +284,16 @@ async fn global_rules_read(
 pub(crate) async fn attack_catalog(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
-) -> Response {
-    if let Err(response) = global_rules_read(&state, &headers).await {
-        return response;
-    }
+) -> Handled {
+    let _client = global_rules_read(&state, &headers).await?;
     let catalog = &catalog().0;
-    Json(AttackCatalog {
+    Ok(Json(AttackCatalog {
         version: catalog.version.clone(),
         notice: catalog.notice.clone(),
         tactics: tactics(),
         techniques: catalog.techniques.clone(),
     })
-    .into_response()
+    .into_response())
 }
 
 #[utoipa::path(get, path = "/api/v1/rules/coverage", tag = "rules",
@@ -308,42 +302,34 @@ pub(crate) async fn attack_catalog(
 pub(crate) async fn rule_coverage(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
-) -> Response {
-    let client = match global_rules_read(&state, &headers).await {
-        Ok(client) => client,
-        Err(response) => return response,
-    };
-    let Ok(sets) = platform_store::rules::list(&client).await else {
-        return unavailable_auth();
-    };
+) -> Handled {
+    let client = global_rules_read(&state, &headers).await?;
+    let sets = platform_store::rules::list(&client).await?;
     let mut rules = Vec::new();
     let mut unverified_sets = Vec::new();
     for set in sets
         .iter()
         .filter(|s| s.retired_at.is_none() && s.current_version.is_some())
     {
-        match current_rules(&client, &set.rule_set_id).await {
-            Ok(Some(current)) => rules.extend(
+        match current_rules(&client, &set.rule_set_id).await? {
+            Some(current) => rules.extend(
                 current
                     .iter()
                     .filter(|r| !is_test_rule(&set.rule_set_id, r.id.as_str()))
                     .map(|r| coverage_rule(&set.rule_set_id, r, false)),
             ),
-            Ok(None) => unverified_sets.push(set.rule_set_id.clone()),
-            Err(_) => return unavailable_auth(),
+            None => unverified_sets.push(set.rule_set_id.clone()),
         }
     }
     for site in [SITE, SITE_ALARMS] {
-        let Ok(drafts) = platform_store::rule_drafts::list(&client, site).await else {
-            return unavailable_auth();
-        };
+        let drafts = platform_store::rule_drafts::list(&client, site).await?;
         rules.extend(drafts.into_iter().filter_map(|draft| {
             let rule: Rule = serde_json::from_value(draft.rule).ok()?;
             Some(coverage_rule(site, &rule, true))
         }));
     }
     let catalog = &catalog().0;
-    no_store(
+    Ok(no_store(
         Json(AttackCoverage {
             attack_version: catalog.version.clone(),
             notice: catalog.notice.clone(),
@@ -352,7 +338,7 @@ pub(crate) async fn rule_coverage(
             unverified_sets,
         })
         .into_response(),
-    )
+    ))
 }
 
 #[cfg(test)]

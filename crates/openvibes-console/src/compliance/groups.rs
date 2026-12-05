@@ -3,14 +3,15 @@
 use axum::{
     extract::{Json, Path, Query, State, rejection::QueryRejection},
     http::HeaderMap,
-    response::{IntoResponse, Response},
+    response::IntoResponse,
 };
 use chrono::{Duration, SecondsFormat, Utc};
 use serde::Deserialize;
 
+use crate::http::failure::{Handled, internal};
 use crate::http::validate::invalid_finding_query;
 use crate::{
-    access::guard::{authenticated_agent_scope, unavailable_auth},
+    access::guard::authenticated_agent_scope,
     http::{
         AuthHttpState,
         problem::{ProblemDetails, problem_response},
@@ -66,41 +67,37 @@ pub(crate) async fn authenticated_finding_groups(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     query: Result<Query<FindingGroupsParams>, QueryRejection>,
-) -> Response {
+) -> Handled {
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     use platform_store::console_read::{
         FindingGroupCursor, FindingGroupQuery, finding_groups_in_scope,
     };
-    let scope = match authenticated_agent_scope(&state, &headers, crate::Permission::ComplianceRead)
-        .await
-    {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
+    let scope =
+        authenticated_agent_scope(&state, &headers, crate::Permission::ComplianceRead).await?;
     let Query(params) = match query {
         Ok(v) => v,
-        Err(_) => return invalid_finding_query(),
+        Err(_) => return Ok(invalid_finding_query()),
     };
     let agent_id = params.agent_id.filter(|id| !id.is_empty());
     if agent_id
         .as_deref()
         .is_some_and(|id| !crate::http::validate::valid_agent_id(id))
     {
-        return invalid_finding_query();
+        return Ok(invalid_finding_query());
     }
     let cursor_token = match params.cursor.as_deref() {
         None => None,
         Some(encoded) if encoded.len() <= crate::MAX_CURSOR_LENGTH => {
             let bytes = match URL_SAFE_NO_PAD.decode(encoded) {
                 Ok(v) => v,
-                Err(_) => return invalid_finding_query(),
+                Err(_) => return Ok(invalid_finding_query()),
             };
             match serde_json::from_slice::<FindingGroupCursorToken>(&bytes) {
                 Ok(token) => Some(token),
-                Err(_) => return invalid_finding_query(),
+                Err(_) => return Ok(invalid_finding_query()),
             }
         }
-        Some(_) => return invalid_finding_query(),
+        Some(_) => return Ok(invalid_finding_query()),
     };
     let since_text = params
         .since
@@ -110,18 +107,18 @@ pub(crate) async fn authenticated_finding_groups(
         });
     let since = match chrono::DateTime::parse_from_rfc3339(&since_text) {
         Ok(v) => v.with_timezone(&Utc),
-        Err(_) => return invalid_finding_query(),
+        Err(_) => return Ok(invalid_finding_query()),
     };
     // One host's findings are few: its page asks for all of them (any
     // `since`), so a host silent for days still lists what its tile counts.
     if since > Utc::now() || (agent_id.is_none() && since < Utc::now() - Duration::days(90)) {
-        return invalid_finding_query();
+        return Ok(invalid_finding_query());
     }
     let limit = match platform_store::console_read::PageLimit::new(
         params.limit.unwrap_or(crate::DEFAULT_PAGE_SIZE),
     ) {
         Some(v) => v,
-        None => return invalid_finding_query(),
+        None => return Ok(invalid_finding_query()),
     };
     let after = match cursor_token {
         None => None,
@@ -130,7 +127,7 @@ pub(crate) async fn authenticated_finding_groups(
         {
             let timestamp = match chrono::DateTime::parse_from_rfc3339(&token.last_observed_at) {
                 Ok(v) => v.with_timezone(&Utc),
-                Err(_) => return invalid_finding_query(),
+                Err(_) => return Ok(invalid_finding_query()),
             };
             Some(FindingGroupCursor {
                 last_observed_at: timestamp,
@@ -138,13 +135,10 @@ pub(crate) async fn authenticated_finding_groups(
                 rule_id: token.rule_id,
             })
         }
-        Some(_) => return invalid_finding_query(),
+        Some(_) => return Ok(invalid_finding_query()),
     };
-    let client = match state.pool.get().await {
-        Ok(v) => v,
-        Err(_) => return unavailable_auth(),
-    };
-    let page = match finding_groups_in_scope(
+    let client = state.pool.get().await?;
+    let page = finding_groups_in_scope(
         &client,
         &FindingGroupQuery {
             since,
@@ -154,11 +148,7 @@ pub(crate) async fn authenticated_finding_groups(
         },
         &scope,
     )
-    .await
-    {
-        Ok(v) => v,
-        Err(_) => return unavailable_auth(),
-    };
+    .await?;
     let items = page
         .items
         .into_iter()
@@ -199,27 +189,28 @@ pub(crate) async fn authenticated_finding_groups(
         .collect();
     let next_cursor = match page.next {
         None => None,
-        Some(c) => match serde_json::to_vec(&FindingGroupCursorToken {
-            since: since_text.clone(),
-            scope,
-            agent_id,
-            last_observed_at: c
-                .last_observed_at
-                .to_rfc3339_opts(SecondsFormat::Micros, true),
-            rule_set_id: c.rule_set_id,
-            rule_id: c.rule_id,
-        }) {
-            Ok(v) => Some(URL_SAFE_NO_PAD.encode(v)),
-            Err(_) => return unavailable_auth(),
-        },
+        Some(c) => {
+            let v = serde_json::to_vec(&FindingGroupCursorToken {
+                since: since_text.clone(),
+                scope,
+                agent_id,
+                last_observed_at: c
+                    .last_observed_at
+                    .to_rfc3339_opts(SecondsFormat::Micros, true),
+                rule_set_id: c.rule_set_id,
+                rule_id: c.rule_id,
+            })
+            .map_err(|error| internal("cursor token", error))?;
+            Some(URL_SAFE_NO_PAD.encode(v))
+        }
     };
-    Json(crate::FindingGroupPage {
+    Ok(Json(crate::FindingGroupPage {
         items,
         next_cursor,
         generated_at: Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true),
         since: since_text,
     })
-    .into_response()
+    .into_response())
 }
 
 #[utoipa::path(get, path="/api/v1/compliance/groups/{rule_set_id}/{rule_id}/endpoints", tag = "compliance", params(("rule_set_id"=String,Path),("rule_id"=String,Path),("since"=Option<String>,Query),("include_older"=Option<bool>,Query),("cursor"=Option<String>,Query),("limit"=Option<u16>,Query)), responses((status=200,description="Scoped endpoints reporting one recent rule group",body=crate::FindingGroupEndpointPage),(status=404,description="Compliance finding group not found",body=crate::ProblemDetails)))]
@@ -228,34 +219,30 @@ pub(crate) async fn authenticated_finding_group_endpoints(
     headers: HeaderMap,
     Path((rule_set_id, rule_id)): Path<(String, String)>,
     query: Result<Query<FindingGroupEndpointsParams>, QueryRejection>,
-) -> Response {
+) -> Handled {
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     use platform_store::console_read::{
         FindingGroupEndpointCursor, FindingGroupEndpointQuery, finding_group_endpoints_in_scope,
     };
-    let scope = match authenticated_agent_scope(&state, &headers, crate::Permission::ComplianceRead)
-        .await
-    {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
+    let scope =
+        authenticated_agent_scope(&state, &headers, crate::Permission::ComplianceRead).await?;
     let Query(params) = match query {
         Ok(v) => v,
-        Err(_) => return invalid_finding_query(),
+        Err(_) => return Ok(invalid_finding_query()),
     };
     let cursor_token = match params.cursor.as_deref() {
         None => None,
         Some(encoded) if encoded.len() <= crate::MAX_CURSOR_LENGTH => {
             let bytes = match URL_SAFE_NO_PAD.decode(encoded) {
                 Ok(v) => v,
-                Err(_) => return invalid_finding_query(),
+                Err(_) => return Ok(invalid_finding_query()),
             };
             match serde_json::from_slice::<FindingGroupEndpointCursorToken>(&bytes) {
                 Ok(token) => Some(token),
-                Err(_) => return invalid_finding_query(),
+                Err(_) => return Ok(invalid_finding_query()),
             }
         }
-        Some(_) => return invalid_finding_query(),
+        Some(_) => return Ok(invalid_finding_query()),
     };
     let since_text = params
         .since
@@ -265,17 +252,17 @@ pub(crate) async fn authenticated_finding_group_endpoints(
         });
     let since = match chrono::DateTime::parse_from_rfc3339(&since_text) {
         Ok(v) => v.with_timezone(&Utc),
-        Err(_) => return invalid_finding_query(),
+        Err(_) => return Ok(invalid_finding_query()),
     };
     if since > Utc::now() || since < Utc::now() - Duration::days(90) {
-        return invalid_finding_query();
+        return Ok(invalid_finding_query());
     }
     let include_older = params.include_older.unwrap_or(false);
     let limit = match platform_store::console_read::PageLimit::new(
         params.limit.unwrap_or(crate::DEFAULT_PAGE_SIZE),
     ) {
         Some(v) => v,
-        None => return invalid_finding_query(),
+        None => return Ok(invalid_finding_query()),
     };
     let actual_rule_set = if rule_set_id == "~unknown" {
         ""
@@ -293,19 +280,16 @@ pub(crate) async fn authenticated_finding_group_endpoints(
         {
             let ts = match chrono::DateTime::parse_from_rfc3339(&token.last_observed_at) {
                 Ok(v) => v.with_timezone(&Utc),
-                Err(_) => return invalid_finding_query(),
+                Err(_) => return Ok(invalid_finding_query()),
             };
             Some(FindingGroupEndpointCursor {
                 last_observed_at: ts,
                 agent_id: token.agent_id,
             })
         }
-        Some(_) => return invalid_finding_query(),
+        Some(_) => return Ok(invalid_finding_query()),
     };
-    let client = match state.pool.get().await {
-        Ok(v) => v,
-        Err(_) => return unavailable_auth(),
-    };
+    let client = state.pool.get().await?;
     let page = match finding_group_endpoints_in_scope(
         &client,
         actual_rule_set,
@@ -318,16 +302,15 @@ pub(crate) async fn authenticated_finding_group_endpoints(
         },
         &scope,
     )
-    .await
+    .await?
     {
-        Ok(Some(v)) => v,
-        Ok(None) => {
-            return problem_response(ProblemDetails::not_found(
+        Some(v) => v,
+        None => {
+            return Ok(problem_response(ProblemDetails::not_found(
                 "compliance_finding_not_found",
                 "Compliance finding group not found",
-            ));
+            )));
         }
-        Err(_) => return unavailable_auth(),
     };
     let items = page
         .items
@@ -359,26 +342,27 @@ pub(crate) async fn authenticated_finding_group_endpoints(
         .collect();
     let next_cursor = match page.next {
         None => None,
-        Some(c) => match serde_json::to_vec(&FindingGroupEndpointCursorToken {
-            since: since_text.clone(),
-            include_older,
-            scope,
-            rule_set_id,
-            rule_id,
-            last_observed_at: c
-                .last_observed_at
-                .to_rfc3339_opts(SecondsFormat::Micros, true),
-            agent_id: c.agent_id,
-        }) {
-            Ok(v) => Some(URL_SAFE_NO_PAD.encode(v)),
-            Err(_) => return unavailable_auth(),
-        },
+        Some(c) => {
+            let v = serde_json::to_vec(&FindingGroupEndpointCursorToken {
+                since: since_text.clone(),
+                include_older,
+                scope,
+                rule_set_id,
+                rule_id,
+                last_observed_at: c
+                    .last_observed_at
+                    .to_rfc3339_opts(SecondsFormat::Micros, true),
+                agent_id: c.agent_id,
+            })
+            .map_err(|error| internal("cursor token", error))?;
+            Some(URL_SAFE_NO_PAD.encode(v))
+        }
     };
-    Json(crate::FindingGroupEndpointPage {
+    Ok(Json(crate::FindingGroupEndpointPage {
         items,
         next_cursor,
         generated_at: Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true),
         since: since_text,
     })
-    .into_response()
+    .into_response())
 }

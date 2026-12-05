@@ -1,15 +1,15 @@
 //! Bulk "Suppress…" on alarms.
 
-use axum::response::Response;
 use chrono::{DateTime, Utc};
 use platform_store::{
+    StoreError,
     alarm_suppressions::{self, Change, Request, State as SuppressionState, What, Where},
     bulk_triage::BulkResult,
     console_read::AgentScope,
 };
 
 use super::respond;
-use crate::access::guard::unavailable_auth;
+use crate::http::failure::Handled;
 
 /// A rule set, rule and program, and the selected alarms of it.
 type Group = ((String, String, Option<String>), Vec<i64>);
@@ -25,17 +25,15 @@ pub(super) async fn suppress(
     ids: &[i64],
     note: &str,
     now: DateTime<Utc>,
-) -> Response {
-    let Ok(rows) = client
+) -> Handled {
+    let rows = client
         .query(
             "SELECT id, rule_set_id, rule_id, process->>'exe' FROM alarms
              WHERE id = ANY($1) AND source = 'agent' ORDER BY id",
             &[&ids],
         )
         .await
-    else {
-        return unavailable_auth();
-    };
+        .map_err(StoreError::from)?;
     // The lowest id of each rule and program is the suppression's source.
     let mut groups: Vec<Group> = Vec::new();
     for row in &rows {
@@ -54,21 +52,18 @@ pub(super) async fn suppress(
             for_days: None,
             reason: note,
         };
-        let made = alarm_suppressions::request(client, scope, &request, user_id, now).await;
-        let skipped = match made {
-            Err(_) => return unavailable_auth(),
+        let skipped = match alarm_suppressions::request(client, scope, &request, user_id, now)
+            .await?
+        {
             // Approval on: requested, not yet quieting anything.
-            Ok(Change::Done(made)) if made.state == SuppressionState::Waiting => {
+            Change::Done(made) if made.state == SuppressionState::Waiting => {
                 "Suppression requested, waiting for approval"
             }
-            Ok(Change::Done(made)) => {
+            Change::Done(made) => {
                 let closed = alarm_suppressions::close_covered(
                     client, scope, made.id, members, user_id, now,
                 )
-                .await;
-                let Ok(closed) = closed else {
-                    return unavailable_auth();
-                };
+                .await?;
                 result.changed += closed.len();
                 for id in members.iter().filter(|id| !closed.contains(id)) {
                     result
@@ -77,13 +72,11 @@ pub(super) async fn suppress(
                 }
                 continue;
             }
-            Ok(Change::NeedsGlobalScope) => "program suppressions need global scope",
-            Ok(Change::NotInReach) => "outside your suppress reach",
-            Ok(Change::Invalid(field)) if field == "reason" => {
-                "the note must be 1 to 4,000 characters"
-            }
-            Ok(Change::Invalid(_)) => "this alarm can't be suppressed",
-            Ok(Change::NotFound | Change::WrongState | Change::OwnRequest) => {
+            Change::NeedsGlobalScope => "program suppressions need global scope",
+            Change::NotInReach => "outside your suppress reach",
+            Change::Invalid(field) if field == "reason" => "the note must be 1 to 4,000 characters",
+            Change::Invalid(_) => "this alarm can't be suppressed",
+            Change::NotFound | Change::WrongState | Change::OwnRequest => {
                 "not found or out of scope"
             }
         };
@@ -91,5 +84,5 @@ pub(super) async fn suppress(
             result.skipped.push((id.to_string(), skipped));
         }
     }
-    respond(result, None)
+    Ok(respond(result, None))
 }
