@@ -9,17 +9,13 @@ use axum::{
     Json,
     extract::{Path, State, rejection::JsonRejection},
     http::{HeaderMap, StatusCode},
-    response::Response,
 };
 use chrono::Utc;
 use platform_store::alarm_suppressions::{self as store, Change};
 
 use super::suppression_types::{RejectAlarmSuppressionRequest, answer};
-use crate::{
-    Permission,
-    access::guard::{authenticated_permission, unavailable_auth},
-    http::AuthHttpState,
-};
+use crate::http::failure::Handled;
+use crate::{Permission, access::guard::authenticated_permission, http::AuthHttpState};
 
 const MISSING: &str = "suppression_not_found";
 
@@ -32,18 +28,13 @@ enum Act<'a> {
     Remove,
 }
 
-async fn act(state: &AuthHttpState, headers: &HeaderMap, id: &str, act: Act<'_>) -> Response {
+async fn act(state: &AuthHttpState, headers: &HeaderMap, id: &str, act: Act<'_>) -> Handled {
     let permission = match act {
         Act::Approve | Act::Reject(_) => Permission::AlarmsSuppressionsApprove,
         Act::Withdraw | Act::Remove => Permission::AlarmsSuppress,
     };
-    let (scope, me) = match authenticated_permission(state, headers, permission, true).await {
-        Ok(context) => context,
-        Err(response) => return response,
-    };
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let (scope, me) = authenticated_permission(state, headers, permission, true).await?;
+    let mut client = state.pool.get().await?;
     let (change, done) = match id.parse::<i64>().ok().filter(|id| *id > 0) {
         None => (Ok(Change::NotFound), StatusCode::OK),
         Some(id) => {
@@ -78,7 +69,7 @@ pub(crate) async fn approve_suppression(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path(id): Path<String>,
-) -> Response {
+) -> Handled {
     act(&state, &headers, &id, Act::Approve).await
 }
 
@@ -93,7 +84,7 @@ pub(crate) async fn reject_suppression(
     headers: HeaderMap,
     Path(id): Path<String>,
     payload: Result<Json<RejectAlarmSuppressionRequest>, JsonRejection>,
-) -> Response {
+) -> Handled {
     // A missing or malformed body is a missing reason.
     let body = payload.map(|Json(body)| body).unwrap_or_default();
     act(&state, &headers, &id, Act::Reject(body.reason.as_deref())).await
@@ -107,7 +98,7 @@ pub(crate) async fn withdraw_suppression(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path(id): Path<String>,
-) -> Response {
+) -> Handled {
     act(&state, &headers, &id, Act::Withdraw).await
 }
 
@@ -118,6 +109,6 @@ pub(crate) async fn remove_suppression(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path(id): Path<String>,
-) -> Response {
+) -> Handled {
     act(&state, &headers, &id, Act::Remove).await
 }

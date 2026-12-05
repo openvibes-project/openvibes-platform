@@ -1,15 +1,14 @@
 //! Original detection inputs and observation-scoped historical rule reads.
+use crate::http::failure::Handled;
 use crate::{
-    Permission, ProblemDetails,
-    access::guard::{authenticated_permission, unavailable_auth},
-    http::AuthHttpState,
+    Permission, ProblemDetails, access::guard::authenticated_permission, http::AuthHttpState,
     http::problem::problem_response,
 };
 use axum::{
     Json,
     extract::{Path, State},
     http::HeaderMap,
-    response::{IntoResponse, Response},
+    response::IntoResponse,
 };
 use openvibes_core::{Identifier, ResourceLimits, Rule, SignedRuleEnvelope};
 use openvibes_rules::{LoadContext, RuleLoader, TrustedRuleKey, VerifiedRuleSet};
@@ -215,37 +214,29 @@ pub(crate) async fn finding_rule(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path((agent, set, rule, finding_id)): Path<(String, String, String, String)>,
-) -> Response {
+) -> Handled {
     let (scope, _) =
-        match authenticated_permission(&state, &headers, Permission::ComplianceRead, false).await {
-            Ok(v) => v,
-            Err(r) => return r,
-        };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+        authenticated_permission(&state, &headers, Permission::ComplianceRead, false).await?;
+    let client = state.pool.get().await?;
     let set = if set == "~unknown" { "" } else { &set };
     let finding = match platform_store::console_read::latest_finding_in_scope(
         &client, &agent, set, &rule, &scope,
     )
-    .await
+    .await?
     {
-        Ok(Some(finding)) if finding.finding_id == finding_id => finding,
-        Ok(_) => {
-            return problem_response(ProblemDetails::not_found(
+        Some(finding) if finding.finding_id == finding_id => finding,
+        _ => {
+            return Ok(problem_response(ProblemDetails::not_found(
                 "compliance_finding_not_found",
                 "Compliance finding not found or observation changed; reopen it",
-            ));
+            )));
         }
-        Err(_) => return unavailable_auth(),
     };
     let detection = finding.detection.as_ref();
     let version = detection.and_then(|d| d["rule_set_version"].as_i64());
     let hash = detection.and_then(|d| d["preimage_sha256"].as_str());
-    match resolve(&client, set, &rule, finding.rule_version, version, hash).await {
-        Ok(view) => Json(view).into_response(),
-        Err(_) => unavailable_auth(),
-    }
+    let view = resolve(&client, set, &rule, finding.rule_version, version, hash).await?;
+    Ok(Json(view).into_response())
 }
 
 #[utoipa::path(get, path="/api/v1/alarms/{id}/rule", tag="alarms", params(("id"=i64,Path)),
@@ -255,30 +246,24 @@ pub(crate) async fn alarm_rule(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path(id): Path<i64>,
-) -> Response {
+) -> Handled {
     let (scope, _) =
-        match authenticated_permission(&state, &headers, Permission::AlarmsRead, false).await {
-            Ok(v) => v,
-            Err(r) => return r,
-        };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    let alarm = match platform_store::console_alarms::detail(&client, &scope, id).await {
-        Ok(Some(alarm)) => alarm,
-        Ok(None) => {
-            return problem_response(ProblemDetails::not_found(
+        authenticated_permission(&state, &headers, Permission::AlarmsRead, false).await?;
+    let client = state.pool.get().await?;
+    let alarm = match platform_store::console_alarms::detail(&client, &scope, id).await? {
+        Some(alarm) => alarm,
+        None => {
+            return Ok(problem_response(ProblemDetails::not_found(
                 "alarm_not_found",
                 "Alarm not found",
-            ));
+            )));
         }
-        Err(_) => return unavailable_auth(),
     };
     let hash = alarm
         .detection
         .as_ref()
         .and_then(|d| d["preimage_sha256"].as_str());
-    match resolve(
+    let view = resolve(
         &client,
         &alarm.summary.rule_set_id,
         &alarm.summary.rule_id,
@@ -286,9 +271,6 @@ pub(crate) async fn alarm_rule(
         Some(alarm.rule_set_version),
         hash,
     )
-    .await
-    {
-        Ok(view) => Json(view).into_response(),
-        Err(_) => unavailable_auth(),
-    }
+    .await?;
+    Ok(Json(view).into_response())
 }

@@ -1,7 +1,6 @@
 use axum::{
     extract::{Query, State, rejection::QueryRejection},
     http::{HeaderMap, StatusCode},
-    response::Response,
 };
 use platform_store::console_cases::{self as store};
 
@@ -9,7 +8,8 @@ use super::permissions::{authorize, reader};
 use super::responses::{answer, bad_request};
 use super::types::{ActiveCaseItem, ActiveCaseItemsView, ActiveItemsParams, CaseAssigneesView};
 use super::views::user_view;
-use crate::{Permission, ProblemDetails, access::guard::unavailable_auth, http::AuthHttpState};
+use crate::http::failure::Handled;
+use crate::{Permission, ProblemDetails, http::AuthHttpState};
 
 #[utoipa::path(get, path = "/api/v1/cases/active-items", tag = "cases", params(ActiveItemsParams),
     responses((status = 200, description = "Items of this kind in open cases the caller can see", body = crate::cases::ActiveCaseItemsView),
@@ -21,19 +21,14 @@ pub(crate) async fn active_items(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     query: Result<Query<ActiveItemsParams>, QueryRejection>,
-) -> Response {
-    let (scope, user_id) = match reader(&state, &headers).await {
-        Ok(context) => context,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let (scope, user_id) = reader(&state, &headers).await?;
     let Ok(Query(params)) = query else {
-        return bad_request("invalid_query", "kind is required");
+        return Ok(bad_request("invalid_query", "kind is required"));
     };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    match store::active_items(&client, &scope, &user_id, &params.kind).await {
-        Ok(Some(found)) => answer(
+    let client = state.pool.get().await?;
+    match store::active_items(&client, &scope, &user_id, &params.kind).await? {
+        Some(found) => Ok(answer(
             StatusCode::OK,
             None,
             ActiveCaseItemsView {
@@ -45,12 +40,11 @@ pub(crate) async fn active_items(
                     })
                     .collect(),
             },
-        ),
-        Ok(None) => bad_request(
+        )),
+        None => Ok(bad_request(
             "invalid_kind",
             "kind must be alarm, compliance_finding or vulnerability",
-        ),
-        Err(_) => unavailable_auth(),
+        )),
     }
 }
 
@@ -62,21 +56,17 @@ pub(crate) async fn active_items(
 pub(crate) async fn list_assignees(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
-) -> Response {
+) -> Handled {
     if let Err(response) = authorize(&state, &headers, &[Permission::CasesAssign], false).await {
-        return response;
+        return Ok(response);
     }
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    match store::assignees(&client).await {
-        Ok(users) => answer(
-            StatusCode::OK,
-            None,
-            CaseAssigneesView {
-                items: users.into_iter().map(user_view).collect(),
-            },
-        ),
-        Err(_) => unavailable_auth(),
-    }
+    let client = state.pool.get().await?;
+    let users = store::assignees(&client).await?;
+    Ok(answer(
+        StatusCode::OK,
+        None,
+        CaseAssigneesView {
+            items: users.into_iter().map(user_view).collect(),
+        },
+    ))
 }

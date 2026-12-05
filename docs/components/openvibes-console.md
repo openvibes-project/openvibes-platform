@@ -799,8 +799,9 @@ of local configuration, TLS files, the local account, and its active session.
   and it is logged once (`database request failed`, with the error and the
   handler's file and line) and answered as 503 `store_unavailable`, "The
   database is not available right now". Sign-in, sessions and the access
-  guards keep 503 `authentication_unavailable`. The Vulnerabilities routes
-  use it; the other areas move over area by area.
+  guards keep 503 `authentication_unavailable`. The Vulnerabilities, Alarms
+  (with suppressions and detection details) and Cases routes use it; the
+  other areas move over area by area.
 - A wrong method on an API route is a 405 Problem Details response with
   `Cache-Control: no-store`, like every API error.
 - The public and development routers cap extractor request bodies at 1 MiB,

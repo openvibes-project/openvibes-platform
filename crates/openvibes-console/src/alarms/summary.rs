@@ -22,9 +22,10 @@ use super::{
         AlarmRuleTextView, AlarmSummaryPageView, AlarmTilesView, SameRuleElsewhereView,
     },
 };
+use crate::http::failure::Handled;
 use crate::{
     Permission,
-    access::guard::{authenticated_capabilities, permission_denied, scope_of, unavailable_auth},
+    access::guard::{authenticated_capabilities, permission_denied, scope_of},
     hosts::summary::{top_alarms_view, top_vulnerabilities_view},
     http::{
         AuthHttpState,
@@ -51,26 +52,20 @@ pub(crate) async fn alarm_summary_page(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path(id): Path<String>,
-) -> Response {
-    let (capabilities, _) = match authenticated_capabilities(&state, &headers, false).await {
-        Ok(caller) => caller,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let (capabilities, _) = authenticated_capabilities(&state, &headers, false).await?;
     let Some(alarms) = scope_of(&capabilities, Permission::AlarmsRead) else {
-        return permission_denied();
+        return Ok(permission_denied());
     };
     let Some(id) = id.parse::<i64>().ok().filter(|id| *id > 0) else {
-        return alarm_not_found();
+        return Ok(alarm_not_found());
     };
     let scope = |p| scope_of(&capabilities, p);
     let vulns = scope(Permission::VulnerabilitiesRead);
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    let s = match alarm_summary(&client, id, &alarms, vulns.as_ref(), Utc::now()).await {
-        Ok(Some(s)) => s,
-        Ok(None) => return alarm_not_found(),
-        Err(_) => return unavailable_auth(),
+    let client = state.pool.get().await?;
+    let s = match alarm_summary(&client, id, &alarms, vulns.as_ref(), Utc::now()).await? {
+        Some(s) => s,
+        None => return Ok(alarm_not_found()),
     };
     let here = |p| scope(p).is_some_and(|sc: AgentScope| s.reaches(&sc));
     let triage = here(Permission::AlarmsTriage);
@@ -84,7 +79,7 @@ pub(crate) async fn alarm_summary_page(
         ask: crate::assistant::shown(&state.assistant).await && here(Permission::AssistantUse),
         export: here(Permission::AlarmsExport),
     };
-    axum::Json(view(s, can)).into_response()
+    Ok(axum::Json(view(s, can)).into_response())
 }
 
 fn view(s: AlarmPageSummary, can: AlarmActionsView) -> AlarmSummaryPageView {

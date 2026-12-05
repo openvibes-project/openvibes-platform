@@ -20,8 +20,8 @@ use serde::Deserialize;
 use utoipa::IntoParams;
 
 use super::{list_page_types::CaseListView, permissions::reader};
+use crate::http::failure::Handled;
 use crate::{
-    access::guard::unavailable_auth,
     alarms::list::{is_uuid, number, pick},
     http::problem::{FieldError, ProblemDetails, problem_response},
 };
@@ -82,13 +82,10 @@ pub(crate) async fn list_case_page(
     State(state): State<crate::http::AuthHttpState>,
     headers: HeaderMap,
     query: Result<Query<CaseListPageParams>, QueryRejection>,
-) -> Response {
-    let (scope, user_id) = match reader(&state, &headers).await {
-        Ok(context) => context,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let (scope, user_id) = reader(&state, &headers).await?;
     let Ok(Query(mut p)) = query else {
-        return invalid_query("query");
+        return Ok(invalid_query("query"));
     };
     for v in [
         &mut p.q,
@@ -146,7 +143,7 @@ pub(crate) async fn list_case_page(
     let (group, assignee_id, descending, status, severity, contains, updated, sort, offset, limit) =
         match parsed {
             Ok(v) => v,
-            Err(field) => return invalid_query(field),
+            Err(field) => return Ok(invalid_query(field)),
         };
     let assignee = match p.assignee.as_deref() {
         None => None,
@@ -168,17 +165,11 @@ pub(crate) async fn list_case_page(
         offset,
         limit,
     };
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let mut client = state.pool.get().await?;
     let now = Utc::now();
     // Accepted risk that has run out, and resolved evidence that has come
     // back, reopen or unready their case before anyone looks.
-    if store::reopen_due(&mut client, now).await.is_err() {
-        return unavailable_auth();
-    }
-    match case_list(&client, &case_query, &scope, &user_id, now).await {
-        Ok(page) => axum::Json(CaseListView::new(page, now)).into_response(),
-        Err(_) => unavailable_auth(),
-    }
+    store::reopen_due(&mut client, now).await?;
+    let page = case_list(&client, &case_query, &scope, &user_id, now).await?;
+    Ok(axum::Json(CaseListView::new(page, now)).into_response())
 }

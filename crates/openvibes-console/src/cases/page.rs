@@ -5,7 +5,7 @@
 use axum::{
     extract::{Path, State},
     http::HeaderMap,
-    response::{IntoResponse, Response},
+    response::IntoResponse,
 };
 use chrono::Utc;
 use platform_store::{
@@ -19,9 +19,10 @@ use super::{
     permissions::both,
     responses::{permission_denied, refused},
 };
+use crate::http::failure::Handled;
 use crate::{
     Permission,
-    access::guard::{scope_of, session_user, unavailable_auth},
+    access::guard::{scope_of, session_user},
     http::{AuthHttpState, problem::ProblemDetails},
 };
 
@@ -37,15 +38,12 @@ pub(crate) async fn case_summary_page(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path(case_id): Path<String>,
-) -> Response {
-    let user = match session_user(&state, &headers, false).await {
-        Ok(user) => user,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let user = session_user(&state, &headers, false).await?;
     let scope = |p| scope_of(&user.capabilities, p);
     let holds = |p| user.capabilities.iter().any(|c| c.permission == p);
     let Some(read) = scope(Permission::CasesRead) else {
-        return permission_denied();
+        return Ok(permission_denied());
     };
     let user_id = user.user_id.to_ascii_lowercase();
     let (alarms, vulns, compliance) = (
@@ -59,26 +57,17 @@ pub(crate) async fn case_summary_page(
         vulnerabilities: vulns.as_ref(),
         compliance: compliance.as_ref(),
     };
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let mut client = state.pool.get().await?;
     let now = Utc::now();
     // Run-out acceptances and returned evidence reopen their case first.
-    if store::reopen_due(&mut client, now).await.is_err() {
-        return unavailable_auth();
-    }
-    let s = match case_summary(&client, &case_id, &scopes, &user_id, now).await {
-        Ok(Some(s)) => s,
-        Ok(None) => return refused(store::Refusal::NotFound),
-        Err(_) => return unavailable_auth(),
+    store::reopen_due(&mut client, now).await?;
+    let s = match case_summary(&client, &case_id, &scopes, &user_id, now).await? {
+        Some(s) => s,
+        None => return Ok(refused(store::Refusal::NotFound)),
     };
     // Changes use the scope cases.write and cases.read share (permissions.rs).
     let write = match scope(Permission::CasesWrite) {
-        Some(w) => match case_visible_to(&client, &both(w, read.clone()), &user_id, &case_id).await
-        {
-            Ok(v) => v,
-            Err(_) => return unavailable_auth(),
-        },
+        Some(w) => case_visible_to(&client, &both(w, read.clone()), &user_id, &case_id).await?,
         None => false,
     };
     let closed = s.case.status == "closed";
@@ -94,10 +83,10 @@ pub(crate) async fn case_summary_page(
         ask: false,
         export: true,
     };
-    axum::Json(CasePageSummaryView::new(
+    Ok(axum::Json(CasePageSummaryView::new(
         s,
         holds(Permission::AccessRead),
         can,
     ))
-    .into_response()
+    .into_response())
 }
