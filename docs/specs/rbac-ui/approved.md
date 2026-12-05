@@ -389,3 +389,13 @@ host page (17) and the shared layout.
         activity, False positive, Fixed; the spec adds Risk accepted, which
         exists today);
       - Notes and timeline: write a note at the top, newest first.
+34. **Two-step sign-in, and password sign-in off** (user, 2026-12-05, round 3 "Looks great!" after two rounds of changes; #691; screens `docs/specs/mfa-ui/mfa-01.png` to `mfa-18.png` in that order, drawn over the demo build).
+    - **Account menu:** "Two-step sign-in" beside Change picture and Change password opens a dialog. It lists the authenticator app (TOTP: Set up, then a QR code or a typed key, and a confirming code), security keys and passkeys (WebAuthn: several per person, each named, with when it was added and last used, Remove), and recovery codes. There are 10 single-use codes, shown once with Copy and Download, stored hashed; "Make new codes" replaces them. Password sign-in only; single sign-on leaves the second step to the identity provider. Passkeys are a second step and do not replace the password.
+    - **Sign-in page:** username and password first, then "or" and "Sign in with single sign-on" below (SAML or OpenID Connect, whichever is chosen). Refusals show the same notice as before. With password sign-in off, only the single sign-on button shows.
+    - **Second step after the password:** "Password accepted for NAME", a code field (the code centred), Continue, or "Use a security key or passkey", "Use a recovery code" and "Sign in as someone else". A wrong code counts towards the existing limit and lockout and says how many tries are left. When the second step is required and not set up, it is set up there before going on.
+    - **Settings › General › Two-step sign-in:**
+      - Required for: Nobody (as shipped), Everyone (all who sign in with a password) or Chosen roles (a role list).
+      - Authenticator apps and security keys can each be allowed or not.
+      - It names who has not set it up.
+    - **Settings › Single sign-on › Password sign-in:** a switch, on as shipped; it turns off only while single sign-on is on. Turning single sign-on off turns passwords on again. Off, the local admin cannot use its password either.
+    - **Settings › People:** "Signs in with" shows Password, Password + app or Password + key, in amber when required and not set up. An administrator resets someone else's second step after a question, audited; it ends their sessions. Nobody resets their own.
