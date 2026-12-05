@@ -202,3 +202,19 @@ fn updates_set_saves_a_checked_choice() {
     );
     assert_eq!(Updates::load(&fake.root), Updates::default());
 }
+
+#[test]
+fn outside_the_window_the_drop_is_looked_at_every_hour_without_github() {
+    let fake = host("auto-drop", false);
+    fake.file(
+        "/var/lib/openvibes-drop/upload/openvibes-appliance-update-99.0.0.tar",
+        "x",
+    );
+    let plan = plan(&[Ingest]);
+    let log = run(&fake, &fake.root, Some(&plan), || at(12, 0));
+    // The first look also asks GitHub (never asked yet), which is not scripted.
+    assert!(log.len() == 2, "{log:?}");
+    let log = run(&fake, &fake.root, Some(&plan), || at(13, 0));
+    assert_eq!(log[1], "OpenVIBES: 99.0.0 is in the drop", "{log:?}");
+    assert_eq!(super::latest_seen(&fake.root).as_deref(), Some("99.0.0"));
+}

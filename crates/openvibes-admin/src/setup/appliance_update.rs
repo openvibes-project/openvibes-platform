@@ -120,40 +120,6 @@ fn tail(text: &str) -> String {
     text.trim().lines().last().unwrap_or_default().to_owned()
 }
 
-/// `update-check`: `done<TAB>VERSION<TAB>DATE<TAB>BYTES<TAB>NEW`, or
-/// `done<TAB>none` when the latest release has no update file.
-pub fn run_check<R: Runner>(runner: &R) -> Result<String, String> {
-    let out = runner
-        .run(
-            Curl,
-            &[
-                "--silent",
-                "--show-error",
-                "--fail",
-                "--location",
-                "--max-time",
-                "20",
-                "--header",
-                "Accept: application/vnd.github+json",
-                API,
-            ],
-        )
-        .map_err(|error| format!("{}: {error}", Curl.path()))?;
-    if out.status != 0 {
-        return Err(format!("GitHub cannot be reached: {}", tail(&out.stderr)));
-    }
-    Ok(match latest(&out.stdout)? {
-        Some(r) => format!(
-            "done\t{}\t{}\t{}\t{}",
-            r.version,
-            r.published,
-            r.size,
-            r.new.replace('\t', " ")
-        ),
-        None => "done\tnone".into(),
-    })
-}
-
 /// Free bytes in `dir`, from `df`.
 fn free<R: Runner>(runner: &R, dir: &Path) -> Option<u64> {
     let dir = dir.to_str()?;
@@ -387,16 +353,26 @@ pub fn verify<R: Runner>(
 /// `update-use VERSION`: unpacks the downloaded file, checks it, and makes
 /// its repository the appliance's package source; the file and its copy
 /// go. `done<TAB>VERSION`.
-pub fn run_use<R: Runner>(runner: &R, root: &Path, version: &str) -> Result<String, String> {
+pub fn run_use<R: Runner>(
+    runner: &R,
+    root: &Path,
+    version: &str,
+    from_drop: bool,
+) -> Result<String, String> {
     check_version(version)?;
     let dir = root.join(DIR);
     let file = dir.join(file_name(version));
     let work = dir.join(format!("{version}.new"));
     let _ = fs::remove_dir_all(&work);
     fs::create_dir_all(&work).map_err(|error| format!("{}: {error}", work.display()))?;
+    if from_drop {
+        // Out of the drop first: whatever happens next, it has left it.
+        take_from_drop(root, version, &file)?;
+    }
     let result = install(runner, root, &file, &work, version);
     let _ = fs::remove_dir_all(&work);
-    if result.is_ok() {
+    // A file from the drop goes either way (not signed: deleted, #568).
+    if result.is_ok() || from_drop {
         let _ = fs::remove_file(&file);
     }
     result
@@ -471,3 +447,8 @@ fn swap(root: &Path, new: &Path) -> Result<(), String> {
 #[cfg(test)]
 #[path = "appliance_update_tests.rs"]
 mod tests;
+
+#[path = "appliance_check.rs"]
+mod check;
+use check::take_from_drop;
+pub use check::{run_check, run_check_from};

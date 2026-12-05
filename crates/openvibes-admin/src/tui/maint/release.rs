@@ -23,6 +23,11 @@ pub struct Release {
     pub published: String,
     pub size: u64,
     pub new: String,
+    /// The file is in the SFTP drop (#568); `published` is when it was
+    /// uploaded.
+    pub from_drop: bool,
+    /// GitHub could not be reached (the drop's file is used instead).
+    pub offline: bool,
 }
 
 /// What the last check found, and when.
@@ -47,7 +52,22 @@ pub fn parse(detail: &str) -> Option<Option<Release>> {
         published: parts.next()?.to_owned(),
         size: parts.next()?.parse().ok()?,
         new: parts.next().unwrap_or_default().to_owned(),
+        from_drop: false,
+        offline: false,
     }))
+    .map(|release| {
+        release.map(|mut r| {
+            // NEW<TAB>FROM: the last field says where the file is.
+            let (new, from) = r
+                .new
+                .rsplit_once('\t')
+                .unwrap_or((r.new.as_str(), "github"));
+            r.from_drop = from.starts_with("drop");
+            r.offline = from == "drop-offline";
+            r.new = new.to_owned();
+            r
+        })
+    })
 }
 
 pub use crate::setup::appliance_update::newer;
@@ -58,9 +78,13 @@ pub fn check_work() -> Work {
 
 /// The two calls an appliance update starts with.
 pub fn fetch_calls(release: &Release) -> Vec<Call> {
+    if release.from_drop {
+        // No download: the drop's file, checked first (#568).
+        return vec![Call::UpdateUse(release.version.clone(), true)];
+    }
     vec![
         Call::UpdateFetch(release.version.clone(), Some(release.size)),
-        Call::UpdateUse(release.version.clone()),
+        Call::UpdateUse(release.version.clone(), false),
     ]
 }
 
@@ -69,8 +93,14 @@ pub fn fetched(run: &Run) -> usize {
     run.work
         .calls
         .iter()
-        .take_while(|c| matches!(c, Call::UpdateFetch(..) | Call::UpdateUse(_)))
+        .take_while(|c| matches!(c, Call::UpdateFetch(..) | Call::UpdateUse(..)))
         .count()
+}
+
+/// `2026-12-05T21:40` as `5 Dec 21:40`.
+fn uploaded(at: &str) -> String {
+    chrono::NaiveDateTime::parse_from_str(at, "%Y-%m-%dT%H:%M")
+        .map_or_else(|_| at.to_owned(), |t| t.format("%-d %b %H:%M").to_string())
 }
 
 fn megabytes(bytes: u64) -> u64 {
@@ -147,6 +177,18 @@ impl<H: Host> App<H> {
                 "No network, or it blocks github.com. Appliance settings › Network shows it."
                     .into(),
             ),
+            (Some(Ok(_)), Some(r)) if r.from_drop => (
+                vec![
+                    installed,
+                    Span::styled(format!("{} in the drop", r.version), t.yellow()),
+                    Span::styled(format!(" · uploaded {}", uploaded(&r.published)), t.dim()),
+                ],
+                if r.offline {
+                    "GitHub cannot be reached; the file in the drop is used instead.".into()
+                } else {
+                    String::new()
+                },
+            ),
             (Some(Ok(_)), Some(r)) => (
                 vec![
                     installed,
@@ -174,6 +216,7 @@ impl<H: Host> App<H> {
     /// Update now's value on the appliance.
     pub(super) fn release_value(&self) -> String {
         match self.release() {
+            Some(r) if r.from_drop => "checks the file's signature, then installs".into(),
             Some(r) => format!("downloads {} MB, checks its signature", megabytes(r.size)),
             None => "once GitHub can be reached".into(),
         }

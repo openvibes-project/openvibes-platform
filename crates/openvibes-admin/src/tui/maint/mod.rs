@@ -139,6 +139,8 @@ pub struct Maint {
     pub ssh: super::ssh::SshPage,
     /// Appliance settings › Updates: as saved and as chosen.
     pub updates: super::updates::UpdatesPage,
+    /// Appliance settings › Offline updates: the drop, as saved and chosen.
+    pub offline: super::offline::OfflinePage,
     /// System › Login password: the two typed fields.
     pub login: super::login_password::LoginPage,
     /// The appliance's last release check (#674).
@@ -178,6 +180,8 @@ pub enum Then {
     SshApply,
     SshLockOut,
     UpdatesApply,
+    DropApply,
+    DropKeyRemove(usize),
     LoginPassword,
     Replace,
     ConsoleCertSet,
@@ -510,6 +514,8 @@ impl<H: Host> App<H> {
             Then::SshApply => self.ssh_apply_yes(),
             Then::SshLockOut => self.ask_ssh_really(),
             Then::UpdatesApply => self.updates_apply_yes(),
+            Then::DropApply => self.drop_apply_yes(),
+            Then::DropKeyRemove(at) => self.drop_key_remove_yes(at),
             Then::LoginPassword => self.login_password_yes(),
             Then::Parts => self.parts_yes(),
             Then::Ports => self.ports_yes(),
