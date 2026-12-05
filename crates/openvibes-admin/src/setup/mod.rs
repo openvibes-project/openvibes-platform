@@ -565,7 +565,7 @@ pub fn uninstall_all(
         components: plan.components.clone(),
         backup,
         confirm: if everything { confirm } else { None },
-        remember_choice: false,
+        ..Default::default()
     };
     if let Err(error) = args.check() {
         eprintln!("openvibes-admin: {error}");

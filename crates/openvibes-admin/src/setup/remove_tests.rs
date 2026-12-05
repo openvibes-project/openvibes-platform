@@ -27,7 +27,7 @@ pub(super) fn args(components: &[Component], confirm: Option<&str>) -> RemoveArg
         components: components.to_vec(),
         backup: None,
         confirm: confirm.map(str::to_owned),
-        remember_choice: false,
+        ..Default::default()
     }
 }
 
