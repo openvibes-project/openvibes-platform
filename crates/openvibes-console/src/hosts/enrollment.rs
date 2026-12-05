@@ -3,13 +3,14 @@
 use axum::{
     extract::{Json, Path, State},
     http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
+    response::IntoResponse,
 };
 use chrono::Utc;
 use zeroize::Zeroizing;
 
+use crate::http::failure::{Handled, internal};
 use crate::{
-    access::guard::{authenticated_permission, unavailable_auth},
+    access::guard::authenticated_permission,
     http::{
         AuthHttpState,
         problem::{ProblemDetails, problem_response},
@@ -22,47 +23,28 @@ use crate::{
 pub(crate) async fn authenticated_enrollment_tokens(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
-) -> Response {
+) -> Handled {
     use chrono::SecondsFormat;
     use platform_store::console_read::AgentScope;
-    let (scope, actor) = match authenticated_permission(
-        &state,
-        &headers,
-        crate::Permission::TokensRead,
-        false,
-    )
-    .await
-    {
-        Ok(v) => v,
-        Err(response) => return response,
-    };
+    let (scope, actor) =
+        authenticated_permission(&state, &headers, crate::Permission::TokensRead, false).await?;
     if !matches!(scope, AgentScope::Global) {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::FORBIDDEN,
             "permission_denied",
             "Access is not available",
-        ));
+        )));
     }
-    let client = match state.pool.get().await {
-        Ok(v) => v,
-        Err(_) => return unavailable_auth(),
-    };
-    let tokens = match platform_store::console_auth::list_enrollment_tokens(&client, 100).await {
-        Ok(v) => v,
-        Err(_) => return unavailable_auth(),
-    };
-    if platform_store::audit::record(
+    let client = state.pool.get().await?;
+    let tokens = platform_store::console_auth::list_enrollment_tokens(&client, 100).await?;
+    platform_store::audit::record(
         &client,
         &actor,
         "enrollment_tokens.viewed",
         Some("enrollment_tokens"),
         "success",
     )
-    .await
-    .is_err()
-    {
-        return unavailable_auth();
-    }
+    .await?;
     let response = Json(crate::EnrollmentTokenPage {
         items: tokens
             .into_iter()
@@ -83,7 +65,7 @@ pub(crate) async fn authenticated_enrollment_tokens(
             .collect(),
     })
     .into_response();
-    no_store(response)
+    Ok(no_store(response))
 }
 
 /// Reads one enrollment-token record without revealing its secret.
@@ -92,55 +74,38 @@ pub(crate) async fn authenticated_enrollment_token(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path(token_id): Path<String>,
-) -> Response {
+) -> Handled {
     use chrono::SecondsFormat;
     use platform_store::console_read::AgentScope;
-    let (scope, actor) = match authenticated_permission(
-        &state,
-        &headers,
-        crate::Permission::TokensRead,
-        false,
-    )
-    .await
-    {
-        Ok(v) => v,
-        Err(response) => return response,
-    };
+    let (scope, actor) =
+        authenticated_permission(&state, &headers, crate::Permission::TokensRead, false).await?;
     if !matches!(scope, AgentScope::Global) {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::FORBIDDEN,
             "permission_denied",
             "Access is not available",
-        ));
+        )));
     }
-    let client = match state.pool.get().await {
-        Ok(v) => v,
-        Err(_) => return unavailable_auth(),
-    };
-    let token = match platform_store::console_auth::enrollment_token(&client, &token_id).await {
-        Ok(Some(v)) => v,
-        Ok(None) => {
-            return problem_response(ProblemDetails::new(
+    let client = state.pool.get().await?;
+    let token = match platform_store::console_auth::enrollment_token(&client, &token_id).await? {
+        Some(v) => v,
+        None => {
+            return Ok(problem_response(ProblemDetails::new(
                 StatusCode::NOT_FOUND,
                 "token_not_found",
                 "Enrollment token not found",
-            ));
+            )));
         }
-        Err(_) => return unavailable_auth(),
     };
-    if platform_store::audit::record(
+    platform_store::audit::record(
         &client,
         &actor,
         "enrollment_token.viewed",
         Some(&token_id),
         "success",
     )
-    .await
-    .is_err()
-    {
-        return unavailable_auth();
-    }
-    no_store(
+    .await?;
+    Ok(no_store(
         Json(crate::EnrollmentTokenView {
             token_id: token.token_id,
             label: token.label,
@@ -156,7 +121,7 @@ pub(crate) async fn authenticated_enrollment_token(
             standing: token.standing,
         })
         .into_response(),
-    )
+    ))
 }
 
 /// Creates an enrollment token, returning the secret once and storing only its hash.
@@ -177,7 +142,7 @@ pub(crate) async fn create_authenticated_enrollment_token(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Json(request): Json<crate::CreateEnrollmentTokenRequest>,
-) -> Response {
+) -> Handled {
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     use chrono::Duration;
     use platform_store::console_read::AgentScope;
@@ -193,11 +158,11 @@ pub(crate) async fn create_authenticated_enrollment_token(
             (16..=128).contains(&key.len()) && key.bytes().all(|byte| byte.is_ascii_graphic())
         })
     else {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::BAD_REQUEST,
             "idempotency_key_required",
             "Provide an Idempotency-Key header between 16 and 128 visible ASCII characters",
-        ));
+        )));
     };
     if !(1..=8760).contains(&request.expires_in_hours)
         || !(1..=100_000).contains(&request.max_uses)
@@ -206,30 +171,25 @@ pub(crate) async fn create_authenticated_enrollment_token(
             .as_deref()
             .is_some_and(|label| label.chars().count() > 128 || label.chars().any(char::is_control))
     {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::BAD_REQUEST,
             "invalid_enrollment_token",
             "Expiry must be 1 to 8760 hours, uses 1 to 100000, and label at most 128 characters",
-        ));
+        )));
     }
     let (scope, actor) =
-        match authenticated_permission(&state, &headers, crate::Permission::TokensManage, true)
-            .await
-        {
-            Ok(v) => v,
-            Err(response) => return response,
-        };
+        authenticated_permission(&state, &headers, crate::Permission::TokensManage, true).await?;
     if !matches!(scope, AgentScope::Global) {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::FORBIDDEN,
             "permission_denied",
             "Access is not available",
-        ));
+        )));
     }
     let mut secret = [0u8; 32];
-    if SystemRandom::new().fill(&mut secret).is_err() {
-        return unavailable_auth();
-    }
+    SystemRandom::new()
+        .fill(&mut secret)
+        .map_err(|error| internal("random token", error))?;
     let token = Zeroizing::new(URL_SAFE_NO_PAD.encode(secret));
     let digest_bytes = digest::digest(&digest::SHA256, &secret);
     let mut hash = [0u8; 32];
@@ -245,11 +205,8 @@ pub(crate) async fn create_authenticated_enrollment_token(
     request_hash.copy_from_slice(digest::digest(&digest::SHA256, &request_body).as_ref());
     let now = Utc::now();
     let expires_at = now + Duration::hours(i64::from(request.expires_in_hours));
-    let mut client = match state.pool.get().await {
-        Ok(v) => v,
-        Err(_) => return unavailable_auth(),
-    };
-    let creation = match platform_store::console_auth::create_enrollment_token(
+    let mut client = state.pool.get().await?;
+    let creation = platform_store::console_auth::create_enrollment_token(
         &mut client,
         &platform_store::console_auth::NewConsoleEnrollmentToken {
             secret_sha256: &hash,
@@ -262,11 +219,7 @@ pub(crate) async fn create_authenticated_enrollment_token(
             request_sha256: &request_hash,
         },
     )
-    .await
-    {
-        Ok(creation) => creation,
-        Err(_) => return unavailable_auth(),
-    };
+    .await?;
     let (status, token_id, response_expiry, response_token, replayed) = match creation {
         platform_store::console_auth::EnrollmentTokenCreation::Created { token_id } => (
             StatusCode::CREATED,
@@ -280,11 +233,11 @@ pub(crate) async fn create_authenticated_enrollment_token(
             expires_at,
         } => (StatusCode::OK, token_id, expires_at, None, true),
         platform_store::console_auth::EnrollmentTokenCreation::Conflict => {
-            return problem_response(ProblemDetails::new(
+            return Ok(problem_response(ProblemDetails::new(
                 StatusCode::CONFLICT,
                 "idempotency_conflict",
                 "This Idempotency-Key was already used with different token settings",
-            ));
+            )));
         }
     };
     let response = (
@@ -298,7 +251,7 @@ pub(crate) async fn create_authenticated_enrollment_token(
         }),
     )
         .into_response();
-    no_store(response)
+    Ok(no_store(response))
 }
 
 /// Revokes one enrollment token under the global `tokens.revoke` permission.
@@ -307,45 +260,36 @@ pub(crate) async fn revoke_authenticated_enrollment_token(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path(token_id): Path<String>,
-) -> Response {
+) -> Handled {
     use platform_store::console_read::AgentScope;
     if !valid_uuid(&token_id) {
-        return problem_response(ProblemDetails::not_found(
+        return Ok(problem_response(ProblemDetails::not_found(
             "token_not_found",
             "Token not found",
-        ));
+        )));
     }
     let (scope, actor) =
-        match authenticated_permission(&state, &headers, crate::Permission::TokensManage, true)
-            .await
-        {
-            Ok(v) => v,
-            Err(response) => return response,
-        };
+        authenticated_permission(&state, &headers, crate::Permission::TokensManage, true).await?;
     if !matches!(scope, AgentScope::Global) {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::FORBIDDEN,
             "permission_denied",
             "Access is not available",
-        ));
+        )));
     }
-    let mut client = match state.pool.get().await {
-        Ok(v) => v,
-        Err(_) => return unavailable_auth(),
-    };
+    let mut client = state.pool.get().await?;
     match platform_store::console_auth::revoke_enrollment_token(
         &mut client,
         &token_id,
         &actor,
         Utc::now(),
     )
-    .await
+    .await?
     {
-        Ok(true) => StatusCode::NO_CONTENT.into_response(),
-        Ok(false) => problem_response(ProblemDetails::not_found(
+        true => Ok(StatusCode::NO_CONTENT.into_response()),
+        false => Ok(problem_response(ProblemDetails::not_found(
             "token_not_found",
             "Token not found or already revoked",
-        )),
-        Err(_) => unavailable_auth(),
+        ))),
     }
 }

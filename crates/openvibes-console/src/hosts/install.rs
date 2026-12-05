@@ -3,12 +3,13 @@
 use axum::{
     extract::{Json, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
-    response::{IntoResponse, Response},
+    response::IntoResponse,
 };
 use zeroize::Zeroizing;
 
+use crate::http::failure::{Failure, Handled};
 use crate::{
-    access::guard::{authenticated_permission, unavailable_auth},
+    access::guard::authenticated_permission,
     http::headers::no_store,
     http::{
         AuthHttpState,
@@ -56,36 +57,36 @@ async fn with_install_spec<T>(
     build: impl FnOnce(
         &crate::hosts::agent_package::PackageSpec<'_>,
     ) -> Result<T, crate::hosts::agent_package::PackageError>,
-) -> Result<T, Response> {
+) -> Result<T, Failure> {
     use platform_store::console_read::AgentScope;
     let (scope, actor) =
         authenticated_permission(state, headers, crate::Permission::TokensInstaller, false).await?;
     if !matches!(scope, AgentScope::Global) {
-        return Err(problem_response(ProblemDetails::new(
+        return Err(Failure::from(problem_response(ProblemDetails::new(
             StatusCode::FORBIDDEN,
             "permission_denied",
             "Access is not available",
-        )));
+        ))));
     }
     let Some(config) = state.agent_install.as_deref() else {
-        return Err(problem_response(ProblemDetails::not_found(
+        return Err(Failure::from(problem_response(ProblemDetails::not_found(
             "agent_package_not_configured",
             "Set agent_install in console.toml to offer the agent install package",
-        )));
+        ))));
     };
-    let Ok(root_cert) = tokio::fs::read_to_string(&config.root_cert_file).await else {
-        return Err(unavailable_auth());
+    let root_cert = match tokio::fs::read_to_string(&config.root_cert_file).await {
+        Ok(pem) => pem,
+        Err(error) => return Err(package_unavailable(&format!("root certificate: {error}"))),
     };
-    let client = state.pool.get().await.map_err(|_| unavailable_auth())?;
-    let token = match platform_store::tokens::live_standing(&client).await {
-        Ok(Some((_, secret))) => Zeroizing::new(secret),
-        Ok(None) => {
-            return Err(problem_response(ProblemDetails::not_found(
+    let client = state.pool.get().await?;
+    let token = match platform_store::tokens::live_standing(&client).await? {
+        Some((_, secret)) => Zeroizing::new(secret),
+        None => {
+            return Err(Failure::from(problem_response(ProblemDetails::not_found(
                 "no_standing_token",
                 "There is no standing enrollment token; create one with `openvibes-admin token fleet`",
-            )));
+            ))));
         }
-        Err(_) => return Err(unavailable_auth()),
     };
     let rules = served_rule_trust(&client, "baseline").await;
     let alarm_rules = match rules {
@@ -101,11 +102,22 @@ async fn with_install_spec<T>(
         alarm_rules,
         token: &token,
     })
-    .map_err(|_| unavailable_auth())?;
+    .map_err(|error| package_unavailable(&format!("{error:?}")))?;
     platform_store::audit::record(&client, &actor, action, Some("agent_package"), "success")
-        .await
-        .map_err(|_| unavailable_auth())?;
+        .await?;
     Ok(built)
+}
+
+/// The package cannot be made from `agent_install` as configured: the root
+/// certificate file is unreadable or the spec is refused. Logged with the
+/// cause; the caller is told where to look.
+fn package_unavailable(cause: &str) -> Failure {
+    tracing::error!(cause, "agent install package could not be made");
+    Failure::Answer(problem_response(ProblemDetails::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "agent_package_unavailable",
+        "The agent install package cannot be made; check agent_install in console.toml",
+    )))
 }
 
 /// Downloads the agent install package: one script that installs and enrolls
@@ -114,18 +126,14 @@ async fn with_install_spec<T>(
 pub(crate) async fn authenticated_agent_package(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
-) -> Response {
-    let script = match with_install_spec(
+) -> Handled {
+    let script = with_install_spec(
         &state,
         &headers,
         "agent_package.downloaded",
         crate::hosts::agent_package::render,
     )
-    .await
-    {
-        Ok(script) => script,
-        Err(response) => return response,
-    };
+    .await?;
     let mut response = script.into_response();
     let response_headers = response.headers_mut();
     response_headers.insert(
@@ -136,7 +144,7 @@ pub(crate) async fn authenticated_agent_package(
         header::CONTENT_DISPOSITION,
         HeaderValue::from_static("attachment; filename=\"openvibes-agent-install.sh\""),
     );
-    no_store(response)
+    Ok(no_store(response))
 }
 
 /// The one-line agent install command to copy (install walkthrough,
@@ -145,20 +153,17 @@ pub(crate) async fn authenticated_agent_package(
 pub(crate) async fn authenticated_agent_command(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
-) -> Response {
-    match with_install_spec(&state, &headers, "agent_command.viewed", |spec| {
+) -> Handled {
+    let (command, windows) = with_install_spec(&state, &headers, "agent_command.viewed", |spec| {
         Ok((
             crate::hosts::agent_package::command(spec)?,
             crate::hosts::agent_package::windows_command(spec)?,
         ))
     })
-    .await
-    {
-        Ok((command, windows)) => {
-            no_store(Json(crate::AgentCommandView { command, windows }).into_response())
-        }
-        Err(response) => response,
-    }
+    .await?;
+    Ok(no_store(
+        Json(crate::AgentCommandView { command, windows }).into_response(),
+    ))
 }
 
 /// Downloads the platform's CA (`openvibes-platform-ca.crt`) for the Windows
@@ -168,18 +173,14 @@ pub(crate) async fn authenticated_agent_command(
 pub(crate) async fn authenticated_agent_ca(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
-) -> Response {
-    let pem = match with_install_spec(
+) -> Handled {
+    let pem = with_install_spec(
         &state,
         &headers,
         "agent_ca.downloaded",
         crate::hosts::agent_package::ca,
     )
-    .await
-    {
-        Ok(pem) => pem,
-        Err(response) => return response,
-    };
+    .await?;
     let mut response = pem.into_response();
     let response_headers = response.headers_mut();
     response_headers.insert(
@@ -190,5 +191,5 @@ pub(crate) async fn authenticated_agent_ca(
         header::CONTENT_DISPOSITION,
         HeaderValue::from_static("attachment; filename=\"openvibes-platform-ca.crt\""),
     );
-    no_store(response)
+    Ok(no_store(response))
 }

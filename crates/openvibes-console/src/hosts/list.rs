@@ -14,9 +14,10 @@ use serde::Deserialize;
 use utoipa::IntoParams;
 
 use super::list_types::{HostListView, problems_value};
+use crate::http::failure::Handled;
 use crate::{
     Permission,
-    access::guard::{authenticated_capabilities, permission_denied, scope_of, unavailable_auth},
+    access::guard::{authenticated_capabilities, permission_denied, scope_of},
     http::{
         AuthHttpState,
         problem::{FieldError, ProblemDetails, problem_response},
@@ -110,16 +111,13 @@ pub(crate) async fn list_hosts(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     query: Result<Query<HostListParams>, QueryRejection>,
-) -> Response {
-    let (capabilities, _) = match authenticated_capabilities(&state, &headers, false).await {
-        Ok(caller) => caller,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let (capabilities, _) = authenticated_capabilities(&state, &headers, false).await?;
     let Some(hosts_scope) = scope_of(&capabilities, Permission::HostsRead) else {
-        return permission_denied();
+        return Ok(permission_denied());
     };
     let Ok(Query(mut p)) = query else {
-        return invalid_query("query");
+        return Ok(invalid_query("query"));
     };
     for v in [
         &mut p.q,
@@ -179,7 +177,7 @@ pub(crate) async fn list_hosts(
     })();
     let (group, os, descending, status, problems, agent, sort, offset, limit) = match parsed {
         Ok(v) => v,
-        Err(field) => return invalid_query(field),
+        Err(field) => return Ok(invalid_query(field)),
     };
     let (alarms, vulns, compliance) = (
         scope_of(&capabilities, Permission::AlarmsRead),
@@ -205,13 +203,9 @@ pub(crate) async fn list_hosts(
         offset,
         limit,
     };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let client = state.pool.get().await?;
     let latest = crate::about::latest_agent_version(&state);
     let now = Utc::now();
-    match hosts(&client, &host_query, &scopes, latest.as_deref(), now).await {
-        Ok(page) => axum::Json(HostListView::new(page, latest, now)).into_response(),
-        Err(_) => unavailable_auth(),
-    }
+    let page = hosts(&client, &host_query, &scopes, latest.as_deref(), now).await?;
+    Ok(axum::Json(HostListView::new(page, latest, now)).into_response())
 }

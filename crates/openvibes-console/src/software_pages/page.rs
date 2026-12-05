@@ -18,9 +18,10 @@ use super::{
     list_page::invalid_query,
     page_types::{SoftwareActionsView, SoftwarePageHostsView, SoftwarePageSummaryView},
 };
+use crate::http::failure::Handled;
 use crate::{
     Permission,
-    access::guard::{authenticated_capabilities, permission_denied, scope_of, unavailable_auth},
+    access::guard::{authenticated_capabilities, permission_denied, scope_of},
     host_pages::{holds, host_order, hosts_query},
     http::{
         AuthHttpState,
@@ -61,39 +62,31 @@ pub(crate) async fn software_summary_page(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path(name): Path<String>,
-) -> Response {
-    let (capabilities, _) = match authenticated_capabilities(&state, &headers, false).await {
-        Ok(caller) => caller,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let (capabilities, _) = authenticated_capabilities(&state, &headers, false).await?;
     let Some(read) = scope_of(&capabilities, Permission::HostsRead) else {
-        return permission_denied();
+        return Ok(permission_denied());
     };
     if !valid(&name) {
-        return invalid_package();
+        return Ok(invalid_package());
     }
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    let s = match software_summary(&client, &read, &name, Utc::now()).await {
-        Ok(Some(s)) => s,
-        Ok(None) => return not_found(),
-        Err(_) => return unavailable_auth(),
+    let client = state.pool.get().await?;
+    let s = match software_summary(&client, &read, &name, Utc::now()).await? {
+        Some(s) => s,
+        None => return Ok(not_found()),
     };
     let holds = |p| holds(&client, &capabilities, &s.host_ids, p);
-    let (Ok(export), Ok(case_write), Ok(case_read)) = (
-        holds(Permission::HostsExport).await,
-        holds(Permission::CasesWrite).await,
-        holds(Permission::CasesRead).await,
-    ) else {
-        return unavailable_auth();
-    };
+    let (export, case_write, case_read) = (
+        holds(Permission::HostsExport).await?,
+        holds(Permission::CasesWrite).await?,
+        holds(Permission::CasesRead).await?,
+    );
     let can = SoftwareActionsView {
         export,
         // Adding takes a host in reach that has it and shows the case after.
         add_to_case: case_write && case_read && !s.host_ids.is_empty(),
     };
-    axum::Json(SoftwarePageSummaryView::new(s, can)).into_response()
+    Ok(axum::Json(SoftwarePageSummaryView::new(s, can)).into_response())
 }
 
 /// Segment and page. Empty values count as absent.
@@ -126,19 +119,16 @@ pub(crate) async fn software_hosts_page_route(
     headers: HeaderMap,
     Path(name): Path<String>,
     query: Result<Query<SoftwareHostsParams>, QueryRejection>,
-) -> Response {
-    let (capabilities, _) = match authenticated_capabilities(&state, &headers, false).await {
-        Ok(caller) => caller,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let (capabilities, _) = authenticated_capabilities(&state, &headers, false).await?;
     let Some(read) = scope_of(&capabilities, Permission::HostsRead) else {
-        return permission_denied();
+        return Ok(permission_denied());
     };
     if !valid(&name) {
-        return invalid_package();
+        return Ok(invalid_package());
     }
     let Ok(Query(p)) = query else {
-        return invalid_query("query");
+        return Ok(invalid_query("query"));
     };
     let parsed = hosts_query(
         (&p.segment, &p.offset, &p.limit),
@@ -148,12 +138,10 @@ pub(crate) async fn software_hosts_page_route(
     let parsed = parsed.and_then(|v| Ok((v, host_order(&p.sort, &p.dir, false)?)));
     let ((segment, offset, limit), order) = match parsed {
         Ok(v) => v,
-        Err(field) => return invalid_query(field),
+        Err(field) => return Ok(invalid_query(field)),
     };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    match software_hosts_page(
+    let client = state.pool.get().await?;
+    let page = software_hosts_page(
         &client,
         &read,
         &name,
@@ -163,9 +151,6 @@ pub(crate) async fn software_hosts_page_route(
         limit,
         Utc::now(),
     )
-    .await
-    {
-        Ok(page) => axum::Json(SoftwarePageHostsView::from(page)).into_response(),
-        Err(_) => unavailable_auth(),
-    }
+    .await?;
+    Ok(axum::Json(SoftwarePageHostsView::from(page)).into_response())
 }

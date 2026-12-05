@@ -3,16 +3,14 @@
 use axum::{
     extract::{Path, Query, State, rejection::QueryRejection},
     http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
+    response::IntoResponse,
 };
 use chrono::{SecondsFormat, Utc};
 use serde::Deserialize;
 
 use super::agents::invalid_agent_query;
-use crate::{
-    access::guard::{authenticated_agent_scope, unavailable_auth},
-    http::AuthHttpState,
-};
+use crate::http::failure::{Handled, internal};
+use crate::{access::guard::authenticated_agent_scope, http::AuthHttpState};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -52,53 +50,42 @@ pub(crate) async fn authenticated_agent_certificates(
     headers: HeaderMap,
     Path(agent_id): Path<String>,
     query: Result<Query<CertificateListParams>, QueryRejection>,
-) -> Response {
+) -> Handled {
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     use platform_store::console_read::{CertificateCursor, PageLimit, certificates_in_scope};
 
-    let scope =
-        match authenticated_agent_scope(&state, &headers, crate::Permission::HostsRead).await {
-            Ok(scope) => scope,
-            Err(response) => return response,
-        };
+    let scope = authenticated_agent_scope(&state, &headers, crate::Permission::HostsRead).await?;
     let Query(params) = match query {
         Ok(query) => query,
-        Err(_) => return invalid_agent_query(),
+        Err(_) => return Ok(invalid_agent_query()),
     };
     let Some(limit) = PageLimit::new(params.limit.unwrap_or(crate::DEFAULT_PAGE_SIZE)) else {
-        return invalid_agent_query();
+        return Ok(invalid_agent_query());
     };
     let after = match params.cursor.as_deref() {
         None => None,
         Some(encoded) if encoded.len() <= crate::MAX_CURSOR_LENGTH => {
             let decoded = match URL_SAFE_NO_PAD.decode(encoded) {
                 Ok(decoded) => decoded,
-                Err(_) => return invalid_agent_query(),
+                Err(_) => return Ok(invalid_agent_query()),
             };
             let token = match serde_json::from_slice::<CertificateCursorToken>(&decoded) {
                 Ok(token) if token.agent_id == agent_id && token.scope == scope => token,
-                _ => return invalid_agent_query(),
+                _ => return Ok(invalid_agent_query()),
             };
             let issued_at = match chrono::DateTime::parse_from_rfc3339(&token.issued_at) {
                 Ok(value) => value.with_timezone(&Utc),
-                Err(_) => return invalid_agent_query(),
+                Err(_) => return Ok(invalid_agent_query()),
             };
             let Some(serial) = decode_hex(&token.serial) else {
-                return invalid_agent_query();
+                return Ok(invalid_agent_query());
             };
             Some(CertificateCursor { issued_at, serial })
         }
-        Some(_) => return invalid_agent_query(),
+        Some(_) => return Ok(invalid_agent_query()),
     };
-    let client = match state.pool.get().await {
-        Ok(client) => client,
-        Err(_) => return unavailable_auth(),
-    };
-    let page = match certificates_in_scope(&client, &agent_id, after.as_ref(), limit, &scope).await
-    {
-        Ok(page) => page,
-        Err(_) => return unavailable_auth(),
-    };
+    let client = state.pool.get().await?;
+    let page = certificates_in_scope(&client, &agent_id, after.as_ref(), limit, &scope).await?;
     let next_cursor = match page.next {
         None => None,
         Some(cursor) => {
@@ -110,13 +97,12 @@ pub(crate) async fn authenticated_agent_certificates(
                     .to_rfc3339_opts(SecondsFormat::Micros, true),
                 serial: encode_hex(&cursor.serial),
             };
-            match serde_json::to_vec(&token) {
-                Ok(token) => Some(URL_SAFE_NO_PAD.encode(token)),
-                Err(_) => return unavailable_auth(),
-            }
+            let token =
+                serde_json::to_vec(&token).map_err(|error| internal("cursor token", error))?;
+            Some(URL_SAFE_NO_PAD.encode(token))
         }
     };
-    (
+    Ok((
         StatusCode::OK,
         axum::Json(crate::CertificatePage {
             items: page.items.into_iter().map(certificate_view).collect(),
@@ -124,7 +110,7 @@ pub(crate) async fn authenticated_agent_certificates(
             generated_at: Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true),
         }),
     )
-        .into_response()
+        .into_response())
 }
 
 pub(super) fn certificate_view(

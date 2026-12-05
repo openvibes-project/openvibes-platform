@@ -14,9 +14,9 @@ use super::groups_types::{GroupCondition, HostGroupView};
 use crate::Permission;
 use crate::access::catalogue::{Scope, def};
 use crate::access::editor::{Editor, roles_fit};
-use crate::access::guard::unavailable_auth;
 use crate::access::people::{all_roles, held};
 use crate::access::share::{RoleReach, fits, refusal_message};
+use crate::http::failure::{Failure, Handled};
 use crate::http::problem::{FieldError, ProblemDetails, problem_response};
 use platform_store::{console_people, console_roles};
 use std::collections::HashSet;
@@ -93,22 +93,25 @@ fn invalid_rule(conditions: &[Condition]) -> Option<String> {
 pub(super) fn answer(
     status: StatusCode,
     written: Result<GroupWrite, platform_store::StoreError>,
-) -> Response {
-    match written {
-        Ok(GroupWrite::Saved(group)) => (status, Json(HostGroupView::from(group))).into_response(),
-        Ok(GroupWrite::NameTaken) => conflict("group_name_taken", "Another group has this name"),
-        Ok(GroupWrite::Stale) => conflict("stale_group", "The group changed since you read it"),
-        Ok(GroupWrite::NotFound) => group_not_found(),
-        Ok(GroupWrite::InUse(roles)) => {
+) -> Handled {
+    match written? {
+        GroupWrite::Saved(group) => Ok((status, Json(HostGroupView::from(group))).into_response()),
+        GroupWrite::NameTaken => Ok(conflict("group_name_taken", "Another group has this name")),
+        GroupWrite::Stale => Ok(conflict(
+            "stale_group",
+            "The group changed since you read it",
+        )),
+        GroupWrite::NotFound => Ok(group_not_found()),
+        GroupWrite::InUse(roles) => {
             let mut problem = ProblemDetails::new(
                 StatusCode::CONFLICT,
                 "group_in_use",
                 "Roles still use this group",
             );
             problem.extra.roles = Some(roles);
-            problem_response(problem)
+            Ok(problem_response(problem))
         }
-        Ok(GroupWrite::UnknownHost(agent_id)) => {
+        GroupWrite::UnknownHost(agent_id) => {
             let mut problem = ProblemDetails::new(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "unknown_host",
@@ -119,17 +122,17 @@ pub(super) fn answer(
                 code: "unknown_host".into(),
                 message: format!("No active host {agent_id}"),
             }]);
-            problem_response(problem)
+            Ok(problem_response(problem))
         }
-        Ok(GroupWrite::Invalid(part)) if part == "name" => problem_response(invalid(
+        GroupWrite::Invalid(part) if part == "name" => Ok(problem_response(invalid(
             "name",
             "Use 1 to 128 characters, without control characters",
-        )),
-        Ok(GroupWrite::Invalid(part)) if part == "description" => {
-            problem_response(invalid("description", "Use at most 500 characters"))
-        }
-        Ok(GroupWrite::Invalid(part)) => invalid_condition(&part),
-        Err(_) => unavailable_auth(),
+        ))),
+        GroupWrite::Invalid(part) if part == "description" => Ok(problem_response(invalid(
+            "description",
+            "Use at most 500 characters",
+        ))),
+        GroupWrite::Invalid(part) => Ok(invalid_condition(&part)),
     }
 }
 
@@ -186,11 +189,9 @@ pub(super) fn group_not_found() -> Response {
 pub(super) async fn people_in_share(
     client: &platform_store::Client,
     editor: &Editor,
-) -> Result<HashSet<String>, Response> {
+) -> Result<HashSet<String>, Failure> {
     let roles = all_roles(client).await?;
-    let people = console_people::people(client)
-        .await
-        .map_err(|_| unavailable_auth())?;
+    let people = console_people::people(client).await?;
     Ok(people
         .into_iter()
         .filter(|p| p.user_id == editor.actor || roles_fit(editor, &held(&p.role_ids, &roles)))
@@ -207,15 +208,14 @@ pub(super) async fn reaching_roles_fit(
     client: &platform_store::Client,
     editor: &Editor,
     roles: &[(String, String)],
-) -> Result<(), Response> {
+) -> Result<(), Failure> {
     if editor.admin {
         return Ok(());
     }
     for (role_id, _) in roles {
-        let role = match console_roles::role(client, role_id).await {
-            Ok(Some(role)) => role,
-            Ok(None) => continue,
-            Err(_) => return Err(unavailable_auth()),
+        let role = match console_roles::role(client, role_id).await? {
+            Some(role) => role,
+            None => continue,
         };
         let mut host = Vec::new();
         for id in &role.permissions {
@@ -223,14 +223,14 @@ pub(super) async fn reaching_roles_fit(
                 Some(p) if def(p).scope == Scope::Host => host.push(p),
                 Some(_) => {}
                 None => {
-                    return Err(denied(format!(
+                    return Err(Failure::from(denied(format!(
                         "A role using this group holds a permission this console does not know ({id})"
-                    )));
+                    ))));
                 }
             }
         }
         if let Err(refusal) = fits(&editor.capabilities, &host, RoleReach::All) {
-            return Err(denied(refusal_message(&refusal)));
+            return Err(Failure::from(denied(refusal_message(&refusal))));
         }
     }
     Ok(())

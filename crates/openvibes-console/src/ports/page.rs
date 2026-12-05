@@ -18,9 +18,10 @@ use super::{
     list_page::invalid_query,
     page_types::{PortActionsView, PortPageHostsView, PortPageSummaryView},
 };
+use crate::http::failure::Handled;
 use crate::{
     Permission,
-    access::guard::{authenticated_capabilities, permission_denied, scope_of, unavailable_auth},
+    access::guard::{authenticated_capabilities, permission_denied, scope_of},
     host_pages::{holds, host_order, hosts_query, related_reach},
     http::{
         AuthHttpState,
@@ -68,35 +69,27 @@ pub(crate) async fn port_summary_page(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path((protocol, port)): Path<(String, String)>,
-) -> Response {
-    let (capabilities, _) = match authenticated_capabilities(&state, &headers, false).await {
-        Ok(caller) => caller,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let (capabilities, _) = authenticated_capabilities(&state, &headers, false).await?;
     let Some(read) = scope_of(&capabilities, Permission::HostsRead) else {
-        return permission_denied();
+        return Ok(permission_denied());
     };
     let Some((protocol, port)) = valid(&protocol, &port) else {
-        return invalid_port();
+        return Ok(invalid_port());
     };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let client = state.pool.get().await?;
     let reach = related_reach(&capabilities);
-    let s = match port_summary(&client, &read, &reach, protocol, port, Utc::now()).await {
-        Ok(Some(s)) => s,
-        Ok(None) => return not_found(),
-        Err(_) => return unavailable_auth(),
+    let s = match port_summary(&client, &read, &reach, protocol, port, Utc::now()).await? {
+        Some(s) => s,
+        None => return Ok(not_found()),
     };
     let holds = |p| holds(&client, &capabilities, &s.hosts, p);
-    let (Ok(export), Ok(case_write), Ok(case_read), Ok(assistant)) = (
-        holds(Permission::HostsExport).await,
-        holds(Permission::CasesWrite).await,
-        holds(Permission::CasesRead).await,
-        holds(Permission::AssistantUse).await,
-    ) else {
-        return unavailable_auth();
-    };
+    let (export, case_write, case_read, assistant) = (
+        holds(Permission::HostsExport).await?,
+        holds(Permission::CasesWrite).await?,
+        holds(Permission::CasesRead).await?,
+        holds(Permission::AssistantUse).await?,
+    );
     let can = PortActionsView {
         export,
         // Adding takes a listening host in reach and shows the case after.
@@ -104,7 +97,7 @@ pub(crate) async fn port_summary_page(
         // Capabilities here are not filtered like /session's; the assistant may be off.
         ask: crate::assistant::shown(&state.assistant).await && assistant,
     };
-    axum::Json(PortPageSummaryView::new(s, can)).into_response()
+    Ok(axum::Json(PortPageSummaryView::new(s, can)).into_response())
 }
 
 /// Segment and page. Empty values count as absent.
@@ -137,19 +130,16 @@ pub(crate) async fn port_hosts_page_route(
     headers: HeaderMap,
     Path((protocol, port)): Path<(String, String)>,
     query: Result<Query<PortHostsParams>, QueryRejection>,
-) -> Response {
-    let (capabilities, _) = match authenticated_capabilities(&state, &headers, false).await {
-        Ok(caller) => caller,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let (capabilities, _) = authenticated_capabilities(&state, &headers, false).await?;
     let Some(read) = scope_of(&capabilities, Permission::HostsRead) else {
-        return permission_denied();
+        return Ok(permission_denied());
     };
     let Some((protocol, port)) = valid(&protocol, &port) else {
-        return invalid_port();
+        return Ok(invalid_port());
     };
     let Ok(Query(p)) = query else {
-        return invalid_query("query");
+        return Ok(invalid_query("query"));
     };
     let parsed = hosts_query(
         (&p.segment, &p.offset, &p.limit),
@@ -159,17 +149,12 @@ pub(crate) async fn port_hosts_page_route(
     let parsed = parsed.and_then(|v| Ok((v, host_order(&p.sort, &p.dir, false)?)));
     let ((segment, offset, limit), order) = match parsed {
         Ok(v) => v,
-        Err(field) => return invalid_query(field),
+        Err(field) => return Ok(invalid_query(field)),
     };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    match port_hosts_page(
+    let client = state.pool.get().await?;
+    let page = port_hosts_page(
         &client, &read, protocol, port, segment, order, offset, limit,
     )
-    .await
-    {
-        Ok(page) => axum::Json(PortPageHostsView::from(page)).into_response(),
-        Err(_) => unavailable_auth(),
-    }
+    .await?;
+    Ok(axum::Json(PortPageHostsView::from(page)).into_response())
 }
