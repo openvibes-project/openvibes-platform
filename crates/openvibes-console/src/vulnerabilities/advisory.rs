@@ -3,7 +3,7 @@
 use axum::{
     extract::{Json, Path, State},
     http::HeaderMap,
-    response::{IntoResponse, Response},
+    response::IntoResponse,
 };
 use chrono::{SecondsFormat, Utc};
 
@@ -11,9 +11,10 @@ use super::cpe::{CPE_PREFIX, cpe_findings, cpe_view};
 use super::list::{VulnerabilityListParams, attach_triage, vulnerability_view};
 use crate::http::validate::invalid_finding_query;
 use crate::{
-    access::guard::{authenticated_agent_scope, unavailable_auth},
+    access::guard::authenticated_agent_scope,
     http::{
         AuthHttpState,
+        failure::Handled,
         problem::{ProblemDetails, problem_response},
     },
 };
@@ -26,24 +27,16 @@ pub(crate) async fn authenticated_vulnerability_advisory(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path(advisory_id): Path<String>,
-) -> Response {
+) -> Handled {
     let scope =
-        match authenticated_agent_scope(&state, &headers, crate::Permission::VulnerabilitiesRead)
-            .await
-        {
-            Ok(scope) => scope,
-            Err(response) => return response,
-        };
+        authenticated_agent_scope(&state, &headers, crate::Permission::VulnerabilitiesRead).await?;
     if advisory_id.is_empty()
         || advisory_id.len() > 128
         || advisory_id.chars().any(char::is_control)
     {
-        return invalid_finding_query();
+        return Ok(invalid_finding_query());
     }
-    let client = match state.pool.get().await {
-        Ok(client) => client,
-        Err(_) => return unavailable_auth(),
-    };
+    let client = state.pool.get().await?;
     if advisory_id.starts_with(CPE_PREFIX) {
         let params = VulnerabilityListParams {
             host: None,
@@ -55,16 +48,13 @@ pub(crate) async fn authenticated_vulnerability_advisory(
             reboot_needed: None,
             min_confidence: Some(0),
         };
-        let found = match cpe_findings(&client, &scope, &params).await {
-            Ok(found) if !found.is_empty() => found,
-            Ok(_) => {
-                return problem_response(ProblemDetails::not_found(
-                    "advisory_not_found",
-                    "Advisory not found",
-                ));
-            }
-            Err(_) => return unavailable_auth(),
-        };
+        let found = cpe_findings(&client, &scope, &params).await?;
+        if found.is_empty() {
+            return Ok(problem_response(ProblemDetails::not_found(
+                "advisory_not_found",
+                "Advisory not found",
+            )));
+        }
         let first = &found[0];
         let cves = vec![crate::CveDetailView {
             cve_id: first.cve_id.clone(),
@@ -78,7 +68,7 @@ pub(crate) async fn authenticated_vulnerability_advisory(
         }];
         let more_available = found.len() > 100;
         let items = found.into_iter().take(100).map(cpe_view).collect();
-        return Json(crate::VulnerabilityAdvisoryDetail {
+        return Ok(Json(crate::VulnerabilityAdvisoryDetail {
             hosts: crate::VulnerabilityPage {
                 items,
                 more_available,
@@ -86,20 +76,17 @@ pub(crate) async fn authenticated_vulnerability_advisory(
             },
             cves,
         })
-        .into_response();
+        .into_response());
     }
-    let cves =
-        match platform_store::vulns::cve_details_in_scope(&client, &advisory_id, &scope).await {
-            Ok(Some(cves)) => cves,
-            Ok(None) => {
-                return problem_response(ProblemDetails::not_found(
-                    "advisory_not_found",
-                    "Advisory not found",
-                ));
-            }
-            Err(_) => return unavailable_auth(),
-        };
-    let rows = match platform_store::vulns::list_in_scope(
+    let Some(cves) =
+        platform_store::vulns::cve_details_in_scope(&client, &advisory_id, &scope).await?
+    else {
+        return Ok(problem_response(ProblemDetails::not_found(
+            "advisory_not_found",
+            "Advisory not found",
+        )));
+    };
+    let mut rows = platform_store::vulns::list_in_scope(
         &client,
         &platform_store::vulns::ListFilter {
             advisory: Some(&advisory_id),
@@ -107,22 +94,15 @@ pub(crate) async fn authenticated_vulnerability_advisory(
         },
         &scope,
     )
-    .await
-    {
-        Ok(rows) => rows,
-        Err(_) => return unavailable_auth(),
-    };
+    .await?;
     // The detail's Hosts tab: as many hosts as a finding's (2,000), so
     // it is not cut off at the list's page (#239).
     // ponytail: one response; page it if advisories reach that many hosts.
-    let mut rows = rows;
     let more_available = rows.len() > ADVISORY_HOSTS;
     rows.truncate(ADVISORY_HOSTS);
     let mut items: Vec<crate::VulnerabilityView> =
         rows.into_iter().map(vulnerability_view).collect();
-    if attach_triage(&client, &mut items).await.is_err() {
-        return unavailable_auth();
-    }
+    attach_triage(&client, &mut items).await?;
     let hosts = crate::VulnerabilityPage {
         items,
         more_available,
@@ -141,5 +121,5 @@ pub(crate) async fn authenticated_vulnerability_advisory(
             epss: c.epss,
         })
         .collect();
-    Json(crate::VulnerabilityAdvisoryDetail { hosts, cves }).into_response()
+    Ok(Json(crate::VulnerabilityAdvisoryDetail { hosts, cves }).into_response())
 }

@@ -18,10 +18,11 @@ use utoipa::IntoParams;
 use super::list_page_types::VulnListView;
 use crate::{
     Permission,
-    access::guard::{authenticated_capabilities, permission_denied, scope_of, unavailable_auth},
+    access::guard::{authenticated_capabilities, permission_denied, scope_of},
     alarms::list::{is_uuid, number, pick},
     http::{
         AuthHttpState,
+        failure::Handled,
         problem::{FieldError, ProblemDetails, problem_response},
     },
 };
@@ -84,16 +85,13 @@ pub(crate) async fn list_vulnerability_page(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     query: Result<Query<VulnListParams>, QueryRejection>,
-) -> Response {
-    let (capabilities, actor_id) = match authenticated_capabilities(&state, &headers, false).await {
-        Ok(caller) => caller,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let (capabilities, actor_id) = authenticated_capabilities(&state, &headers, false).await?;
     let Some(scope) = scope_of(&capabilities, Permission::VulnerabilitiesRead) else {
-        return permission_denied();
+        return Ok(permission_denied());
     };
     let Ok(Query(mut p)) = query else {
-        return invalid_query("query");
+        return Ok(invalid_query("query"));
     };
     for v in [
         &mut p.q,
@@ -156,7 +154,7 @@ pub(crate) async fn list_vulnerability_page(
     let (group, assignee_id, descending, state_filter, severity, signal, sort, offset, limit) =
         match parsed {
             Ok(v) => v,
-            Err(field) => return invalid_query(field),
+            Err(field) => return Ok(invalid_query(field)),
         };
     let assignee = match p.assignee.as_deref() {
         None => None,
@@ -179,12 +177,8 @@ pub(crate) async fn list_vulnerability_page(
         offset,
         limit,
     };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let client = state.pool.get().await?;
     let now = Utc::now();
-    match vuln_list(&client, &vuln_query, &scope, &actor_id, now.date_naive()).await {
-        Ok(page) => axum::Json(VulnListView::new(page, now)).into_response(),
-        Err(_) => unavailable_auth(),
-    }
+    let page = vuln_list(&client, &vuln_query, &scope, &actor_id, now.date_naive()).await?;
+    Ok(axum::Json(VulnListView::new(page, now)).into_response())
 }

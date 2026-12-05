@@ -23,11 +23,12 @@ use super::{
 };
 use crate::{
     Permission,
-    access::guard::{authenticated_capabilities, permission_denied, scope_of, unavailable_auth},
+    access::guard::{authenticated_capabilities, permission_denied, scope_of},
     alarms::list::{number, pick},
     host_pages::host_order,
     http::{
         AuthHttpState,
+        failure::Handled,
         problem::{FieldError, ProblemDetails, problem_response},
     },
 };
@@ -87,16 +88,13 @@ pub(crate) async fn vulnerability_summary_page(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path(key): Path<String>,
-) -> Response {
-    let (capabilities, _) = match authenticated_capabilities(&state, &headers, false).await {
-        Ok(caller) => caller,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let (capabilities, _) = authenticated_capabilities(&state, &headers, false).await?;
     let Some(read) = scope_of(&capabilities, Permission::VulnerabilitiesRead) else {
-        return permission_denied();
+        return Ok(permission_denied());
     };
     if !valid_key(&key) {
-        return not_found();
+        return Ok(not_found());
     }
     let scope = |p| scope_of(&capabilities, p);
     let (alarms, cases) = (scope(Permission::AlarmsRead), scope(Permission::CasesRead));
@@ -105,25 +103,20 @@ pub(crate) async fn vulnerability_summary_page(
         alarms: alarms.as_ref(),
         cases: cases.as_ref(),
     };
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    let s = match vuln_summary(&client, &key, &scopes, Utc::now().date_naive()).await {
-        Ok(Lookup::Found(s)) => s,
-        Ok(Lookup::Missing) => return not_found(),
-        Ok(Lookup::SeveralCves(cves)) => return several(cves),
-        Err(_) => return unavailable_auth(),
+    let client = state.pool.get().await?;
+    let s = match vuln_summary(&client, &key, &scopes, Utc::now().date_naive()).await? {
+        Lookup::Found(s) => s,
+        Lookup::Missing => return Ok(not_found()),
+        Lookup::SeveralCves(cves) => return Ok(several(cves)),
     };
     let holds = |p| holds(&client, &s.agents, scope(p));
-    let (Ok(triage), Ok(case_write), Ok(case_read), Ok(assistant), Ok(export)) = (
-        holds(Permission::VulnerabilitiesTriage).await,
-        holds(Permission::CasesWrite).await,
-        holds(Permission::CasesRead).await,
-        holds(Permission::AssistantUse).await,
-        holds(Permission::VulnerabilitiesExport).await,
-    ) else {
-        return unavailable_auth();
-    };
+    let (triage, case_write, case_read, assistant, export) = (
+        holds(Permission::VulnerabilitiesTriage).await?,
+        holds(Permission::CasesWrite).await?,
+        holds(Permission::CasesRead).await?,
+        holds(Permission::AssistantUse).await?,
+        holds(Permission::VulnerabilitiesExport).await?,
+    );
     let can = VulnActionsView {
         triage,
         assign: triage,
@@ -133,7 +126,7 @@ pub(crate) async fn vulnerability_summary_page(
         ask: crate::assistant::shown(&state.assistant).await && assistant,
         export,
     };
-    axum::Json(VulnerabilitySummaryView::new(s, can)).into_response()
+    Ok(axum::Json(VulnerabilitySummaryView::new(s, can)).into_response())
 }
 
 /// Segment and page. Empty values count as absent.
@@ -168,17 +161,14 @@ pub(crate) async fn vulnerability_hosts_page(
     headers: HeaderMap,
     Path(key): Path<String>,
     query: Result<Query<VulnHostsParams>, QueryRejection>,
-) -> Response {
-    let (capabilities, _) = match authenticated_capabilities(&state, &headers, false).await {
-        Ok(caller) => caller,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let (capabilities, _) = authenticated_capabilities(&state, &headers, false).await?;
     let Some(read): Option<AgentScope> = scope_of(&capabilities, Permission::VulnerabilitiesRead)
     else {
-        return permission_denied();
+        return Ok(permission_denied());
     };
     let Ok(Query(p)) = query else {
-        return invalid_query("query");
+        return Ok(invalid_query("query"));
     };
     let present = |v: &Option<String>| v.clone().filter(|v| !v.is_empty());
     let (segment, offset, limit) = (present(&p.segment), present(&p.offset), present(&p.limit));
@@ -192,29 +182,28 @@ pub(crate) async fn vulnerability_hosts_page(
     let parsed = parsed.and_then(|v| Ok((v, host_order(&p.sort, &p.dir, true)?)));
     let ((segment, offset, limit), order) = match parsed {
         Ok(v) => v,
-        Err(field) => return invalid_query(field),
+        Err(field) => return Ok(invalid_query(field)),
     };
     if !valid_key(&key) {
-        return not_found();
+        return Ok(not_found());
     }
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    match vuln_hosts(
-        &client,
-        &key,
-        &read,
-        segment,
-        order,
-        offset,
-        limit,
-        Utc::now().date_naive(),
+    let client = state.pool.get().await?;
+    Ok(
+        match vuln_hosts(
+            &client,
+            &key,
+            &read,
+            segment,
+            order,
+            offset,
+            limit,
+            Utc::now().date_naive(),
+        )
+        .await?
+        {
+            Lookup::Found(page) => axum::Json(VulnerabilityHostsPage::from(page)).into_response(),
+            Lookup::Missing => not_found(),
+            Lookup::SeveralCves(cves) => several(cves),
+        },
     )
-    .await
-    {
-        Ok(Lookup::Found(page)) => axum::Json(VulnerabilityHostsPage::from(page)).into_response(),
-        Ok(Lookup::Missing) => not_found(),
-        Ok(Lookup::SeveralCves(cves)) => several(cves),
-        Err(_) => unavailable_auth(),
-    }
 }
