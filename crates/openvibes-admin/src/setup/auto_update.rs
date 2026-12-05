@@ -100,6 +100,25 @@ pub fn run<R: Runner>(
     if !at(APPLIANCE_FILE).exists() {
         return vec!["not the appliance: nothing to do".into()];
     }
+    // Whatever waited in the SFTP drop over 24 hours goes, every hour.
+    let expired: Vec<String> = super::drop::expire(root, std::time::SystemTime::now())
+        .into_iter()
+        .map(|name| format!("drop: {name} was there over 24 hours; deleted"))
+        .collect();
+    let mut log = run_hour(runner, root, plan, &clock, now);
+    log.splice(0..0, expired);
+    log
+}
+
+/// One hourly run after the drop's clean-up.
+fn run_hour<R: Runner>(
+    runner: &R,
+    root: &Path,
+    plan: Option<&Plan>,
+    clock: &impl Fn() -> NaiveDateTime,
+    now: NaiveDateTime,
+) -> Vec<String> {
+    let at = |p: &str| root.join(p.trim_start_matches('/'));
     let settings = Updates::load(root);
     if !settings.window.contains(minute_of(now)) {
         let mut log = vec![format!("outside the window {}", settings.window)];

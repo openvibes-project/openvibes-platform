@@ -367,7 +367,7 @@ pub fn run_use<R: Runner>(
     fs::create_dir_all(&work).map_err(|error| format!("{}: {error}", work.display()))?;
     if from_drop {
         // Out of the drop first: whatever happens next, it has left it.
-        take_from_drop(root, version, &file)?;
+        take_from_drop(runner, root, version, &file)?;
     }
     let result = install(runner, root, &file, &work, version);
     let _ = fs::remove_dir_all(&work);

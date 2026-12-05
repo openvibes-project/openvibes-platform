@@ -294,3 +294,20 @@ fn a_file_from_the_drop_leaves_it_even_when_it_fails_the_check() {
     let why = run_use(&fake, &fake.root, "9.9.9", true).unwrap_err();
     assert!(why.contains("not in the drop"), "{why}");
 }
+
+#[test]
+fn a_drop_file_is_unpacked_only_with_room_for_it() {
+    let fake = drop_host("drop-room", None);
+    fake.answer(&["/usr/bin/df"], 0, "Avail\n1000\n");
+    let why = run_use(&fake, &fake.root, "9.9.9", true).unwrap_err();
+    assert!(
+        why.contains("MB free") && why.contains("stays in the drop"),
+        "{why}"
+    );
+    assert_eq!(
+        platform_host::drop::waiting(&fake.root).len(),
+        1,
+        "still there"
+    );
+    assert!(!fake.called(&["/usr/bin/tar"]), "nothing unpacked");
+}

@@ -102,6 +102,7 @@ fn a_pasted_key_is_checked_added_and_applied() {
         "any SFTP client",
         "user openvibes-drop",
         "top folder",
+        "deleted after 24 hours",
     ] {
         assert!(text.contains(want), "missing {want:?} in\n{text}");
     }

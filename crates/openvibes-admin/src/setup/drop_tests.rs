@@ -131,3 +131,26 @@ fn off_takes_everything_away_uploads_included() {
         assert!(!fake.root.join(gone).exists(), "{gone}");
     }
 }
+
+#[test]
+fn files_older_than_a_day_leave_the_drop() {
+    let fake = Fake::new("drop-expire");
+    let up = fake.root.join("var/lib/openvibes-drop/upload");
+    std::fs::create_dir_all(&up).unwrap();
+    let now = std::time::SystemTime::now();
+    for (name, hours) in [
+        ("openvibes-appliance-update-0.3.3.tar", 25),
+        ("half.part", 30),
+        ("fresh.tar", 23),
+    ] {
+        let file = std::fs::File::create(up.join(name)).unwrap();
+        file.set_modified(now - std::time::Duration::from_secs(hours * 3600))
+            .unwrap();
+    }
+    assert_eq!(
+        super::expire(&fake.root, now),
+        ["half.part", "openvibes-appliance-update-0.3.3.tar"]
+    );
+    assert!(up.join("fresh.tar").exists());
+    assert!(super::expire(&fake.root.join("nowhere"), now).is_empty());
+}

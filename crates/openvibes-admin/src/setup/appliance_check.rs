@@ -7,7 +7,10 @@ use std::{fs, path::Path};
 
 use platform_host::runner::{Program::Curl, Runner};
 
-use super::{API, Release, file_name, latest, newer, tail};
+use super::{API, Release, file_name, free, latest, newer, tail};
+
+/// No update file is larger (a release's is about 300 MB).
+const MAX_DROP_FILE: u64 = 4_000_000_000;
 
 /// The newest update file in the SFTP drop (#568): `(version, uploaded
 /// YYYY-MM-DDTHH:MM local, bytes)`.
@@ -89,7 +92,12 @@ fn ask_github<R: Runner>(runner: &R) -> Result<Option<Release>, String> {
 
 /// Moves the drop's update file for `version` to `to` (a regular file
 /// only; copied when the drop is on another file system).
-pub(super) fn take_from_drop(root: &Path, version: &str, to: &Path) -> Result<(), String> {
+pub(super) fn take_from_drop<R: Runner>(
+    runner: &R,
+    root: &Path,
+    version: &str,
+    to: &Path,
+) -> Result<(), String> {
     let from = root
         .join(platform_host::drop::UPLOAD.trim_start_matches('/'))
         .join(file_name(version));
@@ -98,6 +106,27 @@ pub(super) fn take_from_drop(root: &Path, version: &str, to: &Path) -> Result<()
     if !meta.is_file() {
         let _ = fs::remove_file(&from);
         return Err(format!("{} in the drop is not a file", file_name(version)));
+    }
+    // Anyone with a drop key can upload anything: a file larger than any
+    // release is refused, and it is unpacked only with room to spare, as a
+    // download is (the security review of #568).
+    if meta.len() > MAX_DROP_FILE {
+        let _ = fs::remove_file(&from);
+        return Err(format!(
+            "{} is {} GB, larger than any update file: it was deleted from the drop",
+            file_name(version),
+            meta.len() / 1_000_000_000
+        ));
+    }
+    if let (Some(dir), Some(free)) = (to.parent(), to.parent().and_then(|d| free(runner, d)))
+        && free < meta.len() + (512 << 20)
+    {
+        return Err(format!(
+            "{} needs {} MB free in {} to be checked; it stays in the drop",
+            file_name(version),
+            (meta.len() + (512 << 20)) / 1_000_000,
+            dir.display()
+        ));
     }
     let fail = |error: std::io::Error| format!("{}: {error}", from.display());
     if fs::rename(&from, to).is_err() {

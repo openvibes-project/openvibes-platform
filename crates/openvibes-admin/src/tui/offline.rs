@@ -202,6 +202,10 @@ fn draw_done<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>, run: &Run)
                 "    Maintenance › Update OpenVIBES then offers it.",
                 t.dim(),
             ),
+            Line::styled(
+                "    Files left in the drop are deleted after 24 hours.",
+                t.dim(),
+            ),
         ]);
     } else {
         lines.push(Line::styled(

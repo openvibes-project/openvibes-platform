@@ -251,6 +251,43 @@ pub(crate) fn run_set<R: Runner>(
     Ok("done\ton".into())
 }
 
+/// How long a file may wait in the drop (user, 2026-12-05).
+pub const KEEP: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
+/// Deletes what has been in the drop longer than [`KEEP`] at `now`: files
+/// (finished or half-uploaded, any name) by their last change, and
+/// anything else the account managed to leave. Run every hour by
+/// `auto-update`. The names deleted.
+pub(crate) fn expire(root: &Path, now: std::time::SystemTime) -> Vec<String> {
+    let Ok(entries) = fs::read_dir(at(root, UPLOAD)) else {
+        return Vec::new();
+    };
+    let mut gone = Vec::new();
+    for entry in entries.flatten() {
+        let Ok(meta) = entry.path().symlink_metadata() else {
+            continue;
+        };
+        let old = meta
+            .modified()
+            .ok()
+            .and_then(|changed| now.duration_since(changed).ok())
+            .is_some_and(|age| age >= KEEP);
+        if !old {
+            continue;
+        }
+        let removed = if meta.is_dir() {
+            fs::remove_dir_all(entry.path())
+        } else {
+            fs::remove_file(entry.path())
+        };
+        if removed.is_ok() {
+            gone.push(entry.file_name().to_string_lossy().into_owned());
+        }
+    }
+    gone.sort();
+    gone
+}
+
 #[cfg(test)]
 #[path = "drop_tests.rs"]
 mod tests;
