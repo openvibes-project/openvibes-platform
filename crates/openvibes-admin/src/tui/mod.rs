@@ -21,6 +21,7 @@ mod nav;
 #[cfg(test)]
 mod nav_tests;
 mod network;
+mod offline;
 pub mod os_access;
 mod password;
 mod run;

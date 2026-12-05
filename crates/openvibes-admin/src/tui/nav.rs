@@ -31,6 +31,9 @@ pub enum Screen {
     Ssh,
     /// Appliance settings › Updates (#675).
     Updates,
+    /// Appliance settings › Offline updates (#568), and its Keys.
+    Offline,
+    OfflineKeys,
     /// System › Login password.
     LoginPassword,
     /// Appliance settings › OS access (#566).
@@ -101,6 +104,8 @@ pub fn header<H: Host>(app: &App<H>) -> (String, Option<String>) {
         Screen::Time => " · Appliance settings › Time".into(),
         Screen::Ssh => " · Appliance settings › SSH".into(),
         Screen::Updates => " · Appliance settings › Updates".into(),
+        Screen::Offline => " · Appliance settings › Offline updates".into(),
+        Screen::OfflineKeys => " · Appliance settings › Offline updates › Keys".into(),
         Screen::LoginPassword => " · Appliance settings › Login password".into(),
         Screen::OsAccess => " · Appliance settings › OS access".into(),
         Screen::Maint(page) => format!(" · Maintenance › {}", page.title()),
@@ -146,6 +151,8 @@ pub fn render<H: Host>(frame: &mut Frame, app: &App<H>) {
         Screen::Time => super::time::draw(frame, &head, app),
         Screen::Ssh => super::ssh::draw(frame, &head, app),
         Screen::Updates => super::updates::draw(frame, &head, app),
+        Screen::Offline => super::offline::draw(frame, &head, app),
+        Screen::OfflineKeys => super::offline::draw_keys(frame, &head, app),
         Screen::OsAccess => super::os_access::draw(frame, &head, app),
         Screen::LoginPassword => super::login_password::draw(frame, &head, app),
         Screen::Status => status::draw(frame, &head, app),

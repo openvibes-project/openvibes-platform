@@ -132,7 +132,12 @@ pub enum HelperCommand {
     },
     /// The appliance: checks the downloaded update file against its own
     /// keys and makes it the package source; prints `done<TAB>VERSION`.
-    UpdateUse { version: String },
+    UpdateUse {
+        version: String,
+        /// Take the file from the SFTP drop (#568) instead of a download.
+        #[arg(long)]
+        from_drop: bool,
+    },
     /// Restarts the host; prints `done<TAB>restarting`.
     OsRestart,
     /// Shuts the host down; prints `done<TAB>shutting down`.
@@ -163,6 +168,11 @@ pub enum HelperCommand {
     SshSet {
         #[command(flatten)]
         args: crate::setup::ssh::SetArgs,
+    },
+    /// Turns the appliance's SFTP drop for update files on or off (#568).
+    DropSet {
+        #[command(flatten)]
+        args: crate::setup::drop::SetArgs,
     },
     /// Saves the appliance's automatic updates (Appliance settings › Updates).
     UpdatesSet {
@@ -212,7 +222,7 @@ enum Verb {
     OsPowerOff,
     UpdateCheck,
     UpdateFetch(String, Option<u64>),
-    UpdateUse(String),
+    UpdateUse(String, bool),
     NetApply(crate::setup::net::ApplyArgs),
     NetKeep,
     NetRevert,
@@ -220,6 +230,7 @@ enum Verb {
     TimeSet(crate::setup::time::SetArgs),
     SshSet(crate::setup::ssh::SetArgs),
     UpdatesSet(crate::setup::auto_update::SetArgs),
+    DropSet(crate::setup::drop::SetArgs),
     AutoUpdate,
     LoginPassword,
     Ca(crate::helper_ca::CaVerb),
@@ -310,9 +321,9 @@ fn verb(command: &HelperCommand) -> Result<Verb, String> {
             crate::setup::appliance_update::check_version(version)?;
             Verb::UpdateFetch(version.clone(), *size)
         }
-        HelperCommand::UpdateUse { version } => {
+        HelperCommand::UpdateUse { version, from_drop } => {
             crate::setup::appliance_update::check_version(version)?;
-            Verb::UpdateUse(version.clone())
+            Verb::UpdateUse(version.clone(), *from_drop)
         }
         HelperCommand::OsUpdate => Verb::OsUpdate,
         HelperCommand::OsRestart => Verb::OsRestart,
@@ -328,6 +339,10 @@ fn verb(command: &HelperCommand) -> Result<Verb, String> {
             Verb::UpdatesSet(args.clone())
         }
         HelperCommand::AutoUpdate => Verb::AutoUpdate,
+        HelperCommand::DropSet { args } => {
+            args.checked()?;
+            Verb::DropSet(args.clone())
+        }
         HelperCommand::LoginPassword => Verb::LoginPassword,
         HelperCommand::Ca(command) => Verb::Ca(crate::helper_ca::verb(command)?),
         HelperCommand::UnitEnable { unit } => Verb::UnitFile(
@@ -436,17 +451,21 @@ pub fn run(command: &HelperCommand) -> ExitCode {
         Verb::SsoOff => crate::setup::sso_off::run(),
         Verb::Ca(verb) => crate::helper_ca::run(verb),
         Verb::OsCheck => os_result(crate::setup::os::run_check(&SystemRunner, Path::new("/"))),
-        Verb::UpdateCheck => os_result(crate::setup::appliance_update::run_check(&SystemRunner)),
+        Verb::UpdateCheck => os_result(crate::setup::appliance_update::run_check(
+            &SystemRunner,
+            Path::new("/"),
+        )),
         Verb::UpdateFetch(version, size) => os_result(crate::setup::appliance_update::run_fetch(
             &SystemRunner,
             Path::new("/"),
             &version,
             size,
         )),
-        Verb::UpdateUse(version) => os_result(crate::setup::appliance_update::run_use(
+        Verb::UpdateUse(version, from_drop) => os_result(crate::setup::appliance_update::run_use(
             &SystemRunner,
             Path::new("/"),
             &version,
+            from_drop,
         )),
         Verb::OsUpdate => os_result(crate::setup::os::run_update(&SystemRunner, Path::new("/"))),
         Verb::OsRestart => os_result(crate::setup::os::run_restart(&SystemRunner, Path::new("/"))),
@@ -468,6 +487,11 @@ pub fn run(command: &HelperCommand) -> ExitCode {
             os_result(crate::setup::auto_update::run_set(Path::new("/"), &args))
         }
         Verb::AutoUpdate => crate::setup::auto_update_now(),
+        Verb::DropSet(args) => os_result(crate::setup::drop::run_set(
+            &SystemRunner,
+            Path::new("/"),
+            &args,
+        )),
         Verb::SshSet(args) => os_result(crate::setup::ssh::run_set(
             &SystemRunner,
             Path::new("/"),

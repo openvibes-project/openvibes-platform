@@ -211,7 +211,7 @@ fn a_checked_file_becomes_the_package_source() {
     fs::write(root.join(super::REPO).join("old.rpm"), "old").unwrap();
 
     assert_eq!(
-        run_use(&SystemRunner, &root, "0.3.3").unwrap(),
+        run_use(&SystemRunner, &root, "0.3.3", false).unwrap(),
         "done\t0.3.3"
     );
     let repo = root.join(super::REPO);
@@ -223,4 +223,143 @@ fn a_checked_file_becomes_the_package_source() {
     );
     assert!(!dir.join("0.3.3.new").exists(), "and its unpacked copy");
     let _ = fs::remove_dir_all(&root);
+}
+
+/// A file in the SFTP drop (#568) and a scripted GitHub.
+fn drop_host(test: &str, github: Option<&str>) -> crate::setup::fake::Fake {
+    let fake = crate::setup::fake::Fake::new(test);
+    fake.file(
+        "/var/lib/openvibes-drop/upload/openvibes-appliance-update-9.9.9.tar",
+        &tar_header(),
+    );
+    match github {
+        Some(json) => fake.answer(&["/usr/bin/curl"], 0, json),
+        None => fake.fail(&["/usr/bin/curl"], "curl: (6) Could not resolve host"),
+    }
+    fake
+}
+
+#[test]
+fn the_drop_answers_when_github_cannot_or_is_not_newer() {
+    let fake = drop_host("drop-offline", None);
+    let line = super::run_check(&fake, &fake.root).unwrap();
+    assert!(
+        line.starts_with("done\t9.9.9\t") && line.ends_with("\t\tdrop-offline"),
+        "{line}"
+    );
+    let older = r#"{"tag_name":"v9.9.8","assets":[{"name":"openvibes-appliance-update-9.9.8.tar","size":5}]}"#;
+    let fake = drop_host("drop-newer", Some(older));
+    assert!(
+        super::run_check(&fake, &fake.root)
+            .unwrap()
+            .ends_with("\tdrop")
+    );
+    let newer = r#"{"tag_name":"v10.0.0","assets":[{"name":"openvibes-appliance-update-10.0.0.tar","size":5}]}"#;
+    let fake = drop_host("drop-older", Some(newer));
+    assert!(
+        super::run_check(&fake, &fake.root)
+            .unwrap()
+            .starts_with("done\t10.0.0\t")
+    );
+    // Without asking GitHub: the drop alone.
+    let fake = drop_host("drop-local", Some(newer));
+    assert!(
+        super::run_check_from(&fake, &fake.root, false)
+            .unwrap()
+            .ends_with("\tdrop")
+    );
+    assert!(!fake.called(&["/usr/bin/curl"]));
+}
+
+#[test]
+fn a_file_from_the_drop_leaves_it_even_when_it_fails_the_check() {
+    let fake = drop_host("drop-use", None);
+    fake.answer(&["/usr/bin/df"], 0, "Avail\n99999999999\n");
+    fake.fail(
+        &["/usr/bin/tar"],
+        "tar: This does not look like a tar archive",
+    );
+    let why = run_use(&fake, &fake.root, "9.9.9", true).unwrap_err();
+    assert!(why.contains("cannot be unpacked"), "{why}");
+    assert!(
+        platform_host::drop::waiting(&fake.root).is_empty(),
+        "gone from the drop"
+    );
+    assert!(
+        !fake
+            .root
+            .join("var/lib/openvibes/updates/openvibes-appliance-update-9.9.9.tar")
+            .exists(),
+        "and not kept"
+    );
+    let why = run_use(&fake, &fake.root, "9.9.9", true).unwrap_err();
+    assert!(why.contains("not in the drop"), "{why}");
+}
+
+#[test]
+fn a_drop_file_is_unpacked_only_with_room_for_it() {
+    let fake = drop_host("drop-room", None);
+    fake.answer(&["/usr/bin/df"], 0, "Avail\n1000\n");
+    let why = run_use(&fake, &fake.root, "9.9.9", true).unwrap_err();
+    assert!(why.contains("MB free"), "{why}");
+    // Not known is not enough either.
+    let fake = drop_host("drop-room-unknown", None);
+    fake.fail(&["/usr/bin/df"], "df: no");
+    let why = run_use(&fake, &fake.root, "9.9.9", true).unwrap_err();
+    assert!(
+        why.contains("MB free") && why.contains("stays in the drop"),
+        "{why}"
+    );
+    assert_eq!(
+        platform_host::drop::waiting(&fake.root).len(),
+        1,
+        "still there"
+    );
+    assert!(!fake.called(&["/usr/bin/tar"]), "nothing unpacked");
+}
+
+#[test]
+fn a_compressed_file_in_the_drop_is_refused_and_deleted() {
+    let fake = drop_host("drop-gzip", None);
+    fake.answer(&["/usr/bin/df"], 0, "Avail\n99999999999\n");
+    fake.file(
+        "/var/lib/openvibes-drop/upload/openvibes-appliance-update-9.9.9.tar",
+        "\u{1f}\u{8b}\u{8}gzip data",
+    );
+    let why = run_use(&fake, &fake.root, "9.9.9", true).unwrap_err();
+    assert!(why.contains("not a plain tar"), "{why}");
+    assert!(platform_host::drop::waiting(&fake.root).is_empty());
+    assert!(!fake.called(&["/usr/bin/tar"]));
+}
+
+/// A ustar header block whose checksum adds up, as text for `Fake::file`.
+fn tar_header() -> String {
+    let mut head = [0_u8; 512];
+    head[..4].copy_from_slice(b"repo");
+    head[257..263].copy_from_slice(b"ustar\0");
+    head[148..156].copy_from_slice(b"        ");
+    let sum: u32 = head.iter().map(|b| u32::from(*b)).sum();
+    head[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+    String::from_utf8(head.to_vec()).unwrap()
+}
+
+#[test]
+fn a_header_that_does_not_add_up_or_starts_compressed_is_refused() {
+    for (name, text) in [
+        ("drop-badsum", tar_header().replacen("repo", "repx", 1)),
+        (
+            "drop-gzip-ustar",
+            format!("\u{1f}\u{8b}{}", &tar_header()[2..]),
+        ),
+    ] {
+        let fake = drop_host(name, None);
+        fake.answer(&["/usr/bin/df"], 0, "Avail\n99999999999\n");
+        fake.file(
+            "/var/lib/openvibes-drop/upload/openvibes-appliance-update-9.9.9.tar",
+            &text,
+        );
+        let why = run_use(&fake, &fake.root, "9.9.9", true).unwrap_err();
+        assert!(why.contains("not a plain tar"), "{name}: {why}");
+        assert!(!fake.called(&["/usr/bin/tar"]), "{name}");
+    }
 }

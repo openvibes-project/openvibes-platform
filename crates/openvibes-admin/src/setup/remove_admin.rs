@@ -27,14 +27,16 @@ const DNF4_FILES: [&str; 2] = ["openvibes.solv", "openvibes-filenames.solvx"];
 pub(super) const BACKUPS: &str = "/var/backups/openvibes";
 /// What Reset keeps in /etc/openvibes (#667): the appliance's marker, its
 /// first account, the OS update status, the backup choices and Appliance
-/// settings › Updates (#675); the administration tool's own configuration
-/// stays as rpm's.
-pub(super) const APPLIANCE_KEEPS: [&str; 5] = [
+/// settings › Updates (#675) and the SFTP drop's keys (#568; its account,
+/// folder and sshd drop-in are outside what Reset deletes); the
+/// administration tool's own configuration stays as rpm's.
+pub(super) const APPLIANCE_KEEPS: [&str; 6] = [
     platform_host::setup::APPLIANCE_FILE,
     "/etc/openvibes/first-account",
     platform_host::os_updates::OS_UPDATES_FILE,
     super::backup::MEMORY,
     "/etc/openvibes/updates.toml",
+    platform_host::drop::KEYS_FILE,
 ];
 /// The administration tool's package's account and group (sysusers).
 pub(super) const TOOL_ACCOUNTS: [&str; 2] = ["openvibes-admin", "openvibes-operators"];

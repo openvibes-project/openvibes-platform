@@ -170,7 +170,10 @@ fn choices<H: Host>(app: &App<H>) -> Vec<Choice> {
         Some((_, true)) => out.push(Choice::Update),
         None => {}
     }
-    out.push(Choice::WhatsNew);
+    // A file from the drop has no release notes to show (#568).
+    if !app.release().is_some_and(|r| r.from_drop) {
+        out.push(Choice::WhatsNew);
+    }
     if app.host.is_appliance() {
         out.push(Choice::CheckAgain);
     }
@@ -213,7 +216,7 @@ fn row<H: Host>(app: &App<H>, choice: Choice) -> Row {
         Choice::Update if app.host.is_appliance() => Row::entry("Update now", &app.release_value()),
         Choice::Update => Row::entry("Update now", "services stop while it runs"),
         Choice::WhatsNew => Row::entry("What's new", "the release notes"),
-        Choice::CheckAgain => Row::entry("Check again", "asks GitHub for the newest release"),
+        Choice::CheckAgain => Row::entry("Check again", "asks GitHub, then looks in the drop"),
     }
 }
 

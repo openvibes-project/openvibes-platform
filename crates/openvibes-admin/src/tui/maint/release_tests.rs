@@ -40,8 +40,19 @@ fn the_answer_and_the_versions() {
             published: "2026-12-02".into(),
             size: 312_000_000,
             new: "fixes".into(),
+            from_drop: false,
+            offline: false,
         }))
     );
+    // A file in the SFTP drop (#568), GitHub out of reach.
+    let drop = parse("9.9.9\t2026-12-05T21:40\t312000000\t\tdrop-offline")
+        .unwrap()
+        .unwrap();
+    assert!(drop.from_drop && drop.offline && drop.new.is_empty());
+    let github = parse("9.9.9\t2026-12-02\t1\tfixes\tgithub")
+        .unwrap()
+        .unwrap();
+    assert!(!github.from_drop && github.new == "fixes");
     assert_eq!(parse("../x\t2026\t1\t"), None);
     assert!(newer("0.3.3", "0.3.2") && newer("0.10.0", "0.9.9"));
     assert!(!newer("0.3.2", "0.3.2") && !newer("0.3.1", "0.3.2"));

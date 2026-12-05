@@ -17,6 +17,7 @@ pub(crate) mod base;
 mod command_tests;
 mod console;
 pub(crate) mod console_cert;
+pub(crate) mod drop;
 #[cfg(test)]
 mod fake;
 mod fetch_domain;

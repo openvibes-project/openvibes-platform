@@ -21,6 +21,10 @@ fn appliance(name: &str) -> Fake {
         ("/etc/openvibes/first-account", "lime\n"),
         ("/etc/openvibes/os-updates", "total=0\n"),
         ("/etc/openvibes/backup.toml", "folder = \"/srv/backup\"\n"),
+        (
+            "/etc/openvibes/drop-keys",
+            "# added 2026-12-05\nssh-ed25519 AAAA x\n",
+        ),
         ("/etc/openvibes/admin.toml", "x"),
         ("/etc/openvibes/setup.toml", "x"),
         ("/etc/openvibes/console.toml", "x"),
@@ -94,6 +98,7 @@ fn reset_deletes_the_data_keeps_the_appliance_and_opens_setup() {
         "etc/openvibes/first-account",
         "etc/openvibes/os-updates",
         "etc/openvibes/backup.toml",
+        "etc/openvibes/drop-keys",
         "etc/openvibes/admin.toml",
         "var/lib/openvibes-appliance/repo/repodata/repomd.xml",
         // Earlier backups stay unless asked.

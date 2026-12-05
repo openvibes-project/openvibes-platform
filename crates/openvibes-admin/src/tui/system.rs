@@ -31,6 +31,7 @@ enum Entry {
     Time,
     Ssh,
     Updates,
+    Offline,
     LoginPassword,
     OsAccess,
     Restart,
@@ -56,6 +57,11 @@ fn entries<H: Host>(app: &App<H>) -> Vec<(Entry, &'static str, String)> {
             Entry::Updates,
             "Updates",
             app.maint.updates.saved.menu_line(),
+        ));
+        all.push((
+            Entry::Offline,
+            "Offline updates",
+            app.maint.offline.saved.menu_line(),
         ));
         all.push((Entry::LoginPassword, "Login password", String::new()));
         all.push((
@@ -139,6 +145,7 @@ impl<H: Host> App<H> {
             .ssh_info()
             .map(|info| platform_host::ssh::menu_line(&info));
         self.maint.updates.saved = platform_host::updates::Updates::load(&self.root);
+        self.maint.offline.saved = platform_host::drop::DropInfo::load(&self.root);
         self.nav.go(Screen::System);
     }
 
@@ -176,6 +183,11 @@ impl<H: Host> App<H> {
         if *entry == Entry::Updates {
             self.nav.go(Screen::Updates);
             self.open_updates();
+            return;
+        }
+        if *entry == Entry::Offline {
+            self.nav.go(Screen::Offline);
+            self.open_offline();
             return;
         }
         if *entry == Entry::OsAccess {

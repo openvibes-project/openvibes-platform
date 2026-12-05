@@ -28,6 +28,8 @@ pub enum Program {
     PostgresqlSetupPgdg,
     /// Operator group membership.
     Usermod,
+    /// The SFTP drop's account (#568).
+    Useradd,
     /// Firewall ports.
     FirewallCmd,
     /// The admin CLI itself (offline CA commands as root).
@@ -82,6 +84,7 @@ impl Program {
             Program::PostgresqlSetup => "/usr/bin/postgresql-setup",
             Program::PostgresqlSetupPgdg => "/usr/pgsql-17/bin/postgresql-17-setup",
             Program::Usermod => "/usr/sbin/usermod",
+            Program::Useradd => "/usr/sbin/useradd",
             Program::FirewallCmd => "/usr/bin/firewall-cmd",
             Program::Admin => "/usr/bin/openvibes-admin",
             Program::Userdel => "/usr/sbin/userdel",

@@ -188,6 +188,18 @@ both on, security fixes only, 03:00–05:00), `Window::parse` (`HH:MM–HH:MM`
 or with a hyphen, at least an hour, may cross midnight), `Window::contains`
 and the menu line. `Privileged::UpdatesSet` is the helper's `updates-set`.
 
+## SFTP drop (appliance)
+
+`drop` (#568) holds the appliance's upload-only SFTP account: its names and
+paths (`ACCOUNT`, `CHROOT`, `UPLOAD`, `KEYS_FILE`, `DROP_IN`), `parse_key`
+(one public key line: ed25519, ecdsa or RSA of 3072 bits or more, checked
+against its blob), the keys file (`keys_text`, `keys_file`: each key under
+its `# added` date), `DropInfo` (on while the drop-in exists, the keys,
+the menu line), the `sshd` drop-in text and `waiting` (the update files in
+the upload folder, newest first, regular files only).
+`Privileged::DropSet` is the helper's `drop-set`; `Privileged::UpdateUse`
+takes `--from-drop`.
+
 ## Operating system updates
 
 `os_updates` parses what `dnf` prints: `check_update_packages` (one format for
