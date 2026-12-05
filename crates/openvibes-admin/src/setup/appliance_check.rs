@@ -152,7 +152,16 @@ pub(super) fn take_from_drop<R: Runner>(
         return Err(format!("{} in the drop is not a file", file_name(version)));
     }
     let dir = to.parent().unwrap_or(Path::new("/"));
-    let need = meta.len().min(MAX_DROP_FILE) + (512 << 20);
+    // The size checked here is the most that is copied (it may still grow).
+    let size = meta.len();
+    if size > MAX_DROP_FILE {
+        let _ = fs::remove_file(&from);
+        return Err(format!(
+            "{} is larger than any update file: it was deleted from the drop",
+            file_name(version)
+        ));
+    }
+    let need = size + (512 << 20);
     match free(runner, dir) {
         Some(free) if free >= need => {}
         // Not known is not enough (fail closed).
@@ -166,8 +175,8 @@ pub(super) fn take_from_drop<R: Runner>(
         }
     }
     // Anyone with a drop key can upload anything, and may still hold the
-    // file open: its bytes are copied into a new root-owned file (at most
-    // one byte past the limit), the drop's copy goes, and every check runs
+    // file open: its bytes are copied into a new root-owned file (no more
+    // than the size checked), the drop's copy goes, and every check runs
     // on the private copy (the security review of #568).
     let fail = |error: std::io::Error| format!("{}: {error}", from.display());
     {
@@ -182,14 +191,14 @@ pub(super) fn take_from_drop<R: Runner>(
             .mode(0o600)
             .open(to)
             .map_err(|error| format!("{}: {error}", to.display()))?;
-        let copied = std::io::copy(&mut source.take(MAX_DROP_FILE + 1), &mut target)
+        let copied = std::io::copy(&mut source.take(size + 1), &mut target)
             .map_err(|error| format!("{}: {error}", to.display()));
         let _ = fs::remove_file(&from);
         let copied = copied?;
-        if copied > MAX_DROP_FILE {
+        if copied != size {
             let _ = fs::remove_file(to);
             return Err(format!(
-                "{} is larger than any update file: it was deleted from the drop",
+                "{} changed while it was taken from the drop: it was deleted; upload it again",
                 file_name(version)
             ));
         }
