@@ -214,9 +214,11 @@ pub(crate) fn run_set<R: Runner>(
     }
     let group = gid(root, ACCOUNT).ok_or_else(|| format!("{ACCOUNT} has no group"))?;
     let fail = |p: &'static str| move |error: std::io::Error| format!("{p}: {error}");
-    // sshd requires a chroot owned by root and writable by nobody else.
+    // sshd requires a chroot owned by root and writable by nobody else;
+    // the account passes through it by its group, others get nothing.
     fs::create_dir_all(at(root, UPLOAD)).map_err(fail(UPLOAD))?;
-    fs::set_permissions(at(root, CHROOT), fs::Permissions::from_mode(0o755))
+    chown(at(root, CHROOT), None, Some(group)).map_err(fail(CHROOT))?;
+    fs::set_permissions(at(root, CHROOT), fs::Permissions::from_mode(0o750))
         .map_err(fail(CHROOT))?;
     // The account may write into the folder and pass through it, not list it.
     // Root made it; only its group changes.

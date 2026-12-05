@@ -66,7 +66,11 @@ fn on_makes_the_account_its_folder_keys_and_drop_in() {
             .mode()
             & 0o7777
     };
-    assert_eq!(mode("var/lib/openvibes-drop"), 0o755);
+    assert_eq!(
+        mode("var/lib/openvibes-drop"),
+        0o750,
+        "its group passes, others nothing"
+    );
     assert_eq!(
         mode("var/lib/openvibes-drop/upload"),
         0o730,
