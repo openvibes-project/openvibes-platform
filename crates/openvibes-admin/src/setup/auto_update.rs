@@ -100,12 +100,37 @@ pub fn run<R: Runner>(
     if !at(APPLIANCE_FILE).exists() {
         return vec!["not the appliance: nothing to do".into()];
     }
+    // Whatever waited in the SFTP drop over 24 hours goes, every hour.
+    let expired: Vec<String> = super::drop::expire(root, std::time::SystemTime::now())
+        .into_iter()
+        .map(|name| format!("drop: {name} was there over 24 hours; deleted"))
+        .collect();
+    let mut log = run_hour(runner, root, plan, &clock, now);
+    log.splice(0..0, expired);
+    log
+}
+
+/// One hourly run after the drop's clean-up.
+fn run_hour<R: Runner>(
+    runner: &R,
+    root: &Path,
+    plan: Option<&Plan>,
+    clock: &impl Fn() -> NaiveDateTime,
+    now: NaiveDateTime,
+) -> Vec<String> {
+    let at = |p: &str| root.join(p.trim_start_matches('/'));
     let settings = Updates::load(root);
     if !settings.window.contains(minute_of(now)) {
         let mut log = vec![format!("outside the window {}", settings.window)];
-        if settings.releases && plan.is_some() && stale(root, now) {
-            log.push(match newest(runner, root, now) {
-                Ok(Some((version, _))) => format!("OpenVIBES: {version} is the latest release"),
+        // GitHub every 6 hours; the SFTP drop (#568) every hour.
+        let github = stale(root, now);
+        let drop = !platform_host::drop::waiting(root).is_empty();
+        if settings.releases && plan.is_some() && (github || drop) {
+            log.push(match newest(runner, root, now, github) {
+                Ok(Some(found)) if found.from_drop => {
+                    format!("OpenVIBES: {} is in the drop", found.version)
+                }
+                Ok(Some(found)) => format!("OpenVIBES: {} is the latest release", found.version),
                 Ok(None) => "OpenVIBES: no update file in the latest release".into(),
                 Err(error) => format!("OpenVIBES: {error}"),
             });
@@ -177,15 +202,24 @@ fn stale(root: &Path, now: NaiveDateTime) -> bool {
     at.is_none_or(|at| now - at >= Duration::hours(6) || at > now)
 }
 
-/// The latest release's version and update file size, recorded for Home.
+/// The newest update file: GitHub's latest release, or the SFTP drop's.
+struct Found {
+    version: String,
+    size: u64,
+    from_drop: bool,
+}
+
+/// The newest update file (asking GitHub only with `github`), recorded for
+/// Home with the time GitHub was asked.
 fn newest<R: Runner>(
     runner: &R,
     root: &Path,
     now: NaiveDateTime,
-) -> Result<Option<(String, u64)>, String> {
-    // `done<TAB>VERSION<TAB>DATE<TAB>BYTES<TAB>NEW`, or `done<TAB>none`.
-    let found = appliance_update::run_check(runner)?;
-    let fields: Vec<&str> = found.split('\t').collect();
+    github: bool,
+) -> Result<Option<Found>, String> {
+    // `done<TAB>VERSION<TAB>DATE<TAB>BYTES<TAB>NEW<TAB>FROM`, or `done<TAB>none`.
+    let line = appliance_update::run_check_from(runner, root, github)?;
+    let fields: Vec<&str> = line.split('\t').collect();
     let (Some(version), Some(size)) = (
         fields.get(1).filter(|v| **v != "none"),
         fields.get(3).and_then(|b| b.parse::<u64>().ok()),
@@ -196,12 +230,22 @@ fn newest<R: Runner>(
     if let Some(dir) = path.parent() {
         let _ = fs::create_dir_all(dir);
     }
+    // When GitHub was not asked, the time of its last answer stays.
+    let asked = if github {
+        now.format("%Y-%m-%dT%H:%M").to_string()
+    } else {
+        fs::read_to_string(&path)
+            .ok()
+            .and_then(|t| t.split_whitespace().nth(1).map(str::to_owned))
+            .unwrap_or_else(|| "1970-01-01T00:00".into())
+    };
     // ponytail: best effort; only Home's line reads it.
-    let _ = fs::write(
-        &path,
-        format!("{version} {}\n", now.format("%Y-%m-%dT%H:%M")),
-    );
-    Ok(Some(((*version).to_owned(), size)))
+    let _ = fs::write(&path, format!("{version} {asked}\n"));
+    Ok(Some(Found {
+        version: (*version).to_owned(),
+        size,
+        from_drop: fields.get(5).is_some_and(|f| f.starts_with("drop")),
+    }))
 }
 
 /// The newest release recorded, for Home's line; `None` without one.
@@ -220,16 +264,18 @@ fn release<R: Runner>(
     plan: &Plan,
     now: NaiveDateTime,
 ) -> Result<String, String> {
-    let Some((version, size)) = newest(runner, root, now)? else {
+    let Some(found) = newest(runner, root, now, true)? else {
         return Ok("no update file in the latest release".into());
     };
-    let version = version.as_str();
+    let version = found.version.as_str();
     let installed = env!("CARGO_PKG_VERSION");
     if !appliance_update::newer(version, installed) {
         return Ok(format!("{installed} is the newest"));
     }
-    appliance_update::run_fetch(runner, root, version, Some(size))?;
-    appliance_update::run_use(runner, root, version)?;
+    if !found.from_drop {
+        appliance_update::run_fetch(runner, root, version, Some(found.size))?;
+    }
+    appliance_update::run_use(runner, root, version, found.from_drop)?;
     let _lock = super::system::lock(root)?;
     let dir = root.join(BACKUPS.trim_start_matches('/'));
     fs::create_dir_all(&dir).map_err(|error| format!("{BACKUPS}: {error}"))?;

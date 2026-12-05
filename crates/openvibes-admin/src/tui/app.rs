@@ -368,6 +368,8 @@ impl<H: Host> App<H> {
                 Screen::Time => self.time_key(key),
                 Screen::Ssh => self.ssh_key(key),
                 Screen::Updates => self.updates_key(key),
+                Screen::Offline => self.offline_key(key),
+                Screen::OfflineKeys => self.offline_keys_key(key),
                 Screen::LoginPassword => self.login_password_key(key),
                 Screen::OsAccess => self.os_access_key(key),
                 Screen::Status => self.status_key(key),
@@ -389,6 +391,9 @@ impl<H: Host> App<H> {
 
     /// The paste box is open and nothing is asked in the bar.
     fn takes_paste(&self) -> bool {
+        if self.offline_takes_paste() && self.asking.is_none() {
+            return true;
+        }
         matches!(
             self.nav.screen,
             Screen::Install(super::install::Stage::Add(_))

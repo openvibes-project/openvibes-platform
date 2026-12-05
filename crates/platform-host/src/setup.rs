@@ -362,8 +362,11 @@ pub enum Privileged<'a> {
     UpdateCheck,
     /// `update-fetch VERSION [--size BYTES]`: downloads it.
     UpdateFetch(&'a str, Option<u64>),
-    /// `update-use VERSION`: checks it and makes it the package source.
-    UpdateUse(&'a str),
+    /// `update-use VERSION [--from-drop]`: checks it and makes it the
+    /// package source; from the SFTP drop (#568) instead of a download.
+    UpdateUse(&'a str, bool),
+    /// `drop-set --on yes|no [--key LINE]…`: the appliance's SFTP drop (#568).
+    DropSet(&'a [String]),
     /// `os-restart`: reboots the host.
     OsRestart,
     /// `os-power-off`: shuts the host down.
@@ -455,7 +458,18 @@ impl Privileged<'_> {
                 }
                 all
             }
-            Privileged::UpdateUse(version) => vec!["update-use".into(), (*version).to_owned()],
+            Privileged::UpdateUse(version, from_drop) => {
+                let mut all = vec!["update-use".to_owned(), (*version).to_owned()];
+                if *from_drop {
+                    all.push("--from-drop".into());
+                }
+                all
+            }
+            Privileged::DropSet(args) => {
+                let mut all = vec!["drop-set".to_owned()];
+                all.extend(args.iter().cloned());
+                all
+            }
             Privileged::OsPowerOff => vec!["os-power-off".into()],
             Privileged::NetApply(args) => {
                 let mut all = vec!["net-apply".to_owned()];

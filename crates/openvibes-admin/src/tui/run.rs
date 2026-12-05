@@ -56,7 +56,8 @@ pub enum Call {
     /// The appliance's update file (#674): check, download, use.
     UpdateCheck,
     UpdateFetch(String, Option<u64>),
-    UpdateUse(String),
+    /// `update-use VERSION [--from-drop]`.
+    UpdateUse(String, bool),
     /// `os-update`: `dnf upgrade`, then a check.
     OsUpdate,
     /// `os-restart`: reboots the host.
@@ -77,6 +78,8 @@ pub enum Call {
     SshSet(Vec<String>),
     /// `updates-set ARGS`.
     UpdatesSet(Vec<String>),
+    /// `drop-set ARGS`.
+    DropSet(Vec<String>),
     /// `login-password`; the new password goes on stdin.
     LoginPassword(Bundle),
 }
@@ -195,7 +198,9 @@ pub fn execute<H: Host>(host: &H, call: &Call, secret: &Secret) -> Result<String
         Call::UpdateFetch(version, size) => {
             host.privileged(Privileged::UpdateFetch(version, *size), secret)
         }
-        Call::UpdateUse(version) => host.privileged(Privileged::UpdateUse(version), secret),
+        Call::UpdateUse(version, from_drop) => {
+            host.privileged(Privileged::UpdateUse(version, *from_drop), secret)
+        }
         Call::OsUpdate => host.privileged(Privileged::OsUpdate, secret),
         Call::OsRestart => host.privileged(Privileged::OsRestart, secret),
         Call::OsPowerOff => host.privileged(Privileged::OsPowerOff, secret),
@@ -206,6 +211,7 @@ pub fn execute<H: Host>(host: &H, call: &Call, secret: &Secret) -> Result<String
         Call::TimeSet(args) => host.privileged(Privileged::TimeSet(args), secret),
         Call::SshSet(args) => host.privileged(Privileged::SshSet(args), secret),
         Call::UpdatesSet(args) => host.privileged(Privileged::UpdatesSet(args), secret),
+        Call::DropSet(args) => host.privileged(Privileged::DropSet(args), secret),
         Call::LoginPassword(new) => {
             let new = Secret::new(String::clone(&new.0));
             host.privileged(Privileged::LoginPassword(&new), secret)
@@ -228,7 +234,7 @@ pub fn state_of(call: &Call, result: &Result<String, HostError>) -> StepState {
             | Call::OsCheck
             | Call::UpdateCheck
             | Call::UpdateFetch(..)
-            | Call::UpdateUse(_)
+            | Call::UpdateUse(..)
             | Call::OsUpdate
             | Call::OsRestart
             | Call::OsPowerOff
@@ -239,6 +245,7 @@ pub fn state_of(call: &Call, result: &Result<String, HostError>) -> StepState {
             | Call::TimeSet(_)
             | Call::SshSet(_)
             | Call::UpdatesSet(_)
+            | Call::DropSet(_)
             | Call::LoginPassword(_),
             Ok(out),
         ) => StepState::parse(out.trim_end()).unwrap_or_else(|| {

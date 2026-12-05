@@ -80,7 +80,8 @@ pub(super) fn draw_run<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>, 
     };
     let skip = skipped(run);
     let pre = release::fetched(run);
-    let titles: Vec<String> = release::FETCH_STEPS[..pre]
+    // From the drop there is no download: only the check (#568).
+    let titles: Vec<String> = release::FETCH_STEPS[release::FETCH_STEPS.len() - pre..]
         .iter()
         .chain(&STEPS[skip..])
         .map(|s| (*s).to_owned())
