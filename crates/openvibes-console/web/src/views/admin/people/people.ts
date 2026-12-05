@@ -11,7 +11,9 @@ export type AccessGroup = { key: string; title: string; lines: AccessLine[] };
 export const LAST_ADMIN = "This is the last Administrator. Give someone else the Administrator role first.";
 
 /** "Password", or "Single sign-on" for `sso`. */
-export const signsIn = (source: string) => (source === "sso" ? "Single sign-on" : "Password");
+/** "Signs in with" (#691): the second step too; `required_not_set_up` reads "Password · not set up". */
+export const signsIn = (source: string, twoStep?: string) =>
+  source === "sso" ? "Single sign-on" : twoStep === "app" ? "Password + app" : twoStep === "required_not_set_up" ? "Password · not set up" : "Password";
 
 export const userPath = (id: string) => `/api/v1/users/${encodeURIComponent(id)}`;
 
@@ -80,13 +82,14 @@ export async function changeRole(userId: string, roleId: string, give: boolean):
   refreshPeople();
 }
 
-export type PersonAction = { value: "reset" | "disable" | "enable"; label: string };
+export type PersonAction = { value: "reset" | "two_step" | "disable" | "enable"; label: string };
 
 /** The ⋯ menu: none on your own page (the server refuses both on yourself). */
 export function personActions(person: PersonView, self: boolean, manage: boolean): PersonAction[] {
   if (self || !manage) return [];
   return [
     ...(person.auth_source === "sso" ? [] : [{ value: "reset" as const, label: "Reset password…" }]),
+    ...(person.two_step === "app" ? [{ value: "two_step" as const, label: "Reset two-step sign-in…" }] : []),
     person.enabled ? { value: "disable" as const, label: "Disable user…" } : { value: "enable" as const, label: "Enable user" },
   ];
 }

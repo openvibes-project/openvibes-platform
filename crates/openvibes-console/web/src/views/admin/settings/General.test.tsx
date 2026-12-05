@@ -8,9 +8,9 @@ vi.hoisted(() => {
 });
 
 import { ApiError } from "../../../api/client";
-import type { Role, SettingsView } from "../../../api/types";
+import type { PersonRow, Role, SettingView, SettingsView } from "../../../api/types";
 import { SessionContext } from "../../../app/session";
-import { GeneralBody, saveValue } from "./General";
+import { GeneralBody, saveValue, twoStepFooter } from "./General";
 import { type Send, createRowEditor } from "./rowEditor";
 
 const settings: SettingsView = {
@@ -181,5 +181,23 @@ describe("row editor", () => {
     ed.type("0");
     await ed.commit();
     expect(ed.state).toMatchObject({ text: "0", busy: false, result: { ok: false, message: "Use a whole number from 1 to 3650" } });
+  });
+});
+
+describe("two-step sign-in's line under the section (#691)", () => {
+  const setting = (key: string, value: unknown) => ({ key, value, default: null }) as unknown as SettingView;
+  const person = (name: string, roles: string[], twoStep: string, source = "password") =>
+    ({ display_name: name, enabled: true, auth_source: source, two_step: twoStep, roles: roles.map((role_id) => ({ role_id })) }) as unknown as PersonRow;
+  const people = [person("Ann", ["admin"], "app"), person("Ola Operator", ["operator"], "none"), person("Sso Sue", ["admin"], "none", "sso")];
+
+  it("says anyone may set it up when nobody must", () => {
+    expect(twoStepFooter([setting("two_step.required", "nobody")], people)).toBe("Anyone can still set it up for themselves from the account menu.");
+  });
+
+  it("names who must and has not, leaving single sign-on out", () => {
+    expect(twoStepFooter([setting("two_step.required", "everyone")], people))
+      .toBe("1 of 2 people have not set it up yet: Ola Operator. They are asked at their next sign-in.");
+    expect(twoStepFooter([setting("two_step.required", "roles"), setting("two_step.required_roles", "admin")], people))
+      .toBe("Everyone it applies to has set it up.");
   });
 });

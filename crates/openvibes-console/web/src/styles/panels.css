@@ -418,3 +418,12 @@ dialog.bulk-modal::backdrop { background: var(--backdrop); backdrop-filter: blur
 /* A closed item's decision: the note, who and when, and Reopen. */
 .decision { display: grid; gap: 8px; padding: 12px; border-radius: var(--r-2); background: var(--surface-2); border: 1px solid var(--line); font-size: 13px; }
 .decision__foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+
+/* Two-step sign-in (#691): the QR code, the code field, the recovery codes. */
+.qr { width: 168px; height: 168px; border-radius: var(--r-2); flex: none; }
+.app-setup { display: flex; gap: 20px; align-items: flex-start; }
+.app-setup__key { font-size: 15px; letter-spacing: 0.06em; margin: 4px 0; }
+.signin__card .app-setup { flex-direction: column; align-items: center; }
+.code-input { text-align: center; font-size: 18px; letter-spacing: 0.3em; font-variant-numeric: tabular-nums; }
+.recovery-codes { list-style: none; margin: 0; padding: 14px 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 24px; border: 1px solid var(--line); border-radius: var(--r-2); background: var(--canvas); }
+.two-step__row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid var(--line); }

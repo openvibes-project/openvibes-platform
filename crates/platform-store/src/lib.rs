@@ -73,6 +73,8 @@ pub mod console_settings;
 pub mod console_sso;
 /// Versioned analyst workflow state and history for current findings.
 pub mod console_triage;
+/// Two-step sign-in: authenticator apps, recovery codes, the step between (schema 81).
+pub mod console_two_step;
 /// CPE matching: NVD applicability ranges and lower-confidence findings (schema 39).
 pub mod cpe;
 /// User dashboards: layouts, sharing by role, home (schema 26).

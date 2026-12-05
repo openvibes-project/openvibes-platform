@@ -16,7 +16,7 @@ import { PersonBody } from "./PersonPage";
 import { LAST_ADMIN, accessGroups, changeRole, personActions, refusal } from "./people";
 
 const wendy: PersonView = {
-  user_id: "u-wendy", username: "wendy", display_name: "Wendy Ward", email: "wendy@corp.example", enabled: true, auth_source: "password",
+  user_id: "u-wendy", username: "wendy", display_name: "Wendy Ward", email: "wendy@corp.example", enabled: true, auth_source: "password", two_step: "none",
   last_sign_in_at: null, created_at: "2026-10-04T10:00:00Z",
   roles: [
     { role_id: "r-win", name: "Windows lead", description: "", builtin: false, members: 1, version: 1, permissions: ["hosts.read", "alarms.triage"], reach: { kind: "groups", groups: [{ asset_group_id: "g-win", name: "WindowsServers" }] } },

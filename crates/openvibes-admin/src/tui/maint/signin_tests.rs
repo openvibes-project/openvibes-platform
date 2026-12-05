@@ -169,15 +169,14 @@ fn with_sso(state: &str, answers: Vec<Result<String, HostError>>) -> App<SetupHo
 #[test]
 fn the_page_says_whether_single_sign_on_is_on() {
     for (state, want) in [
-        ("on", "Single sign-on: on"),
-        ("off", "Single sign-on: off"),
-        ("not set up", "Single sign-on: not set up"),
+        ("on", "on · through the identity provider"),
+        ("off", "Single sign-on"),
+        ("not set up", "not set up"),
     ] {
         let text = screen(&with_sso(state, vec![]));
         assert!(text.contains(want), "{state}: {text}");
-        assert!(text.contains("Turn single sign-on off"), "{text}");
     }
-    assert!(screen(&page(vec![])).contains("Single sign-on: unknown"));
+    assert!(screen(&page(vec![])).contains("cannot be read"));
 }
 
 #[test]
@@ -201,7 +200,7 @@ fn the_second_row_turns_it_off_after_a_question() {
     *app.host.sso.borrow_mut() = Some("off".into());
     app.key(Key::Enter);
     assert_eq!(app.nav.screen, Screen::Maint(Page::SignIn));
-    assert!(screen(&app).contains("Single sign-on: off"));
+    assert!(!screen(&app).contains("identity provider"));
 }
 
 #[test]
@@ -216,6 +215,128 @@ fn nothing_is_asked_when_it_is_not_on() {
 #[test]
 fn a_failed_turn_off_says_so_and_can_be_tried_again() {
     let mut app = with_sso("on", vec![Ok("failed\tDatabase is down.\n".into())]);
+    app.key(Key::Down);
+    app.key(Key::Enter);
+    app.key(Key::Enter);
+    type_text(&mut app, "pw");
+    app.key(Key::Enter);
+    let text = screen(&app);
+    assert!(text.contains("✗ Database is down."), "{text}");
+    assert!(text.contains("Try again"), "{text}");
+}
+
+/// Single sign-on on, password sign-in off, the admin with an app (#691).
+fn locked_out(answers: Vec<Result<String, HostError>>) -> App<SetupHost> {
+    let mut app = set_up(answers);
+    *app.host.sso.borrow_mut() = Some("on".into());
+    *app.host.passwords.borrow_mut() = Some("off".into());
+    *app.host.two_step.borrow_mut() = Some("app".into());
+    app.nav.go(Screen::Maintenance);
+    app.open_page(Page::SignIn);
+    app
+}
+
+#[test]
+fn password_sign_in_off_says_the_admin_cannot_use_its_password() {
+    let mut app = locked_out(vec![]);
+    let text = screen(&app);
+    for want in [
+        "Password sign-in",
+        "off · single sign-on only",
+        "Two-step sign-in",
+        "the admin: app",
+    ] {
+        assert!(text.contains(want), "missing {want:?} in\n{text}");
+    }
+    app.key(Key::Down);
+    app.key(Key::Down);
+    let text = screen(&app);
+    assert!(text.contains("Enter  Turn password sign-in on"), "{text}");
+    assert!(
+        text.contains("Single sign-on only: the local admin cannot sign in with its password."),
+        "{text}"
+    );
+}
+
+#[test]
+fn password_sign_in_turns_on_after_a_question_that_starts_on_yes() {
+    let mut app = locked_out(vec![Ok("done\ton\n".into())]);
+    app.key(Key::Down);
+    app.key(Key::Down);
+    app.key(Key::Enter);
+    let text = screen(&app);
+    assert!(text.contains("Turn password sign-in on again?"), "{text}");
+    assert!(
+        matches!(&app.question, Some((crate::tui::app::Question::Maint { detail, .. }, _))
+            if detail == "the local admin can sign in")
+    );
+    assert_eq!(app.question.as_ref().map(|q| q.1), Some(true));
+    app.key(Key::Enter);
+    type_text(&mut app, "pw");
+    app.key(Key::Enter);
+    let text = screen(&app);
+    assert!(
+        text.contains("✓ Password sign-in is on. Sign in as admin, then fix single sign-on."),
+        "{text}"
+    );
+    assert!(text.contains("on · usernames and passwords too"), "{text}");
+    assert_eq!(app.host.calls.borrow()[0].0, "passwords-on");
+    // The next key reads the page again.
+    *app.host.passwords.borrow_mut() = Some("on".into());
+    app.key(Key::Up);
+    assert!(app.run.is_none());
+    assert_eq!(app.maint.passwords.as_deref(), Some("on"));
+}
+
+#[test]
+fn nothing_is_asked_when_password_sign_in_is_on() {
+    let mut app = locked_out(vec![]);
+    *app.host.passwords.borrow_mut() = Some("on".into());
+    app.open_page(Page::SignIn);
+    app.key(Key::Down);
+    app.key(Key::Down);
+    app.key(Key::Enter);
+    assert!(app.question.is_none());
+}
+
+#[test]
+fn the_admins_two_step_resets_after_a_question_that_starts_on_no() {
+    let mut app = locked_out(vec![Ok("done\treset\n".into())]);
+    for _ in 0..3 {
+        app.key(Key::Down);
+    }
+    let text = screen(&app);
+    assert!(
+        text.contains("The admin sets a new one up at the next sign-in when it is required."),
+        "{text}"
+    );
+    app.key(Key::Enter);
+    let text = screen(&app);
+    assert!(
+        text.contains("Reset the admin's two-step sign-in?"),
+        "{text}"
+    );
+    assert_eq!(app.question.as_ref().map(|q| q.1), Some(false));
+    app.key(Key::Left);
+    app.key(Key::Enter);
+    type_text(&mut app, "pw");
+    app.key(Key::Enter);
+    let text = screen(&app);
+    assert!(
+        text.contains("✓ The admin's two-step sign-in is reset."),
+        "{text}"
+    );
+    assert!(text.contains("the admin: not set up"), "{text}");
+    assert_eq!(app.host.calls.borrow()[0].0, "two-step-reset");
+}
+
+#[test]
+fn a_failed_change_says_why_and_enter_tries_again() {
+    let mut app = locked_out(vec![
+        Ok("failed\tDatabase is down.\n".into()),
+        Ok("done\ton\n".into()),
+    ]);
+    app.key(Key::Down);
     app.key(Key::Down);
     app.key(Key::Enter);
     app.key(Key::Enter);

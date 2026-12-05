@@ -46,8 +46,8 @@ pub use access::{
     AuthenticationLevel, AuthenticationMethod, ChangePasswordRequest, CreateServiceAccountRequest,
     CreateServiceTokenRequest, CreateUserRequest, CreatedServiceToken, CreatedUser,
     EffectiveCapability, LoginRequest, LoginResponse, Permission, PermissionScope, PreauthResponse,
-    RoleName, ServiceAccountPage, ServiceAccountView, ServiceTokenPage, ServiceTokenView,
-    SessionPrincipal, SessionResponse,
+    RoleName, SecondStepNeeded, ServiceAccountPage, ServiceAccountView, ServiceTokenPage,
+    ServiceTokenView, SessionPrincipal, SessionResponse,
 };
 pub use assistant::{AssistantInternet, AssistantInternetTest, UpdateAssistantInternetRequest};
 pub use audit::{

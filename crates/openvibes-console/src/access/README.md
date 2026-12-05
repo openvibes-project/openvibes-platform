@@ -21,7 +21,9 @@ Who may do what in the console: sign-in and the session, the checks every area's
 | `people_types.rs` | Request and response types of the People API and the host-group list. |
 | `editor.rs` | Who is changing access (`caller`), and the share checks on whole stored roles (`role_fits`, `roles_fit`, `within_share`). |
 | `session.rs` | The browser session read. |
-| `login.rs` | Sign-in: the pre-login challenge, login and logout. |
+| `login.rs` | Sign-in: the pre-login challenge, login and logout; with a second step due, the step instead of a session. |
+| `issue.rs` | The session once sign-in is complete (after the password or the second step), and where a request came from. |
+| `two_step/` | Two-step sign-in (#691): authenticator apps, recovery codes, the second step. |
 | `throttle.rs` | Sign-in throttle buckets and failure limits, per account and per source address. |
 | `service_accounts.rs` | Service accounts: list (filtered to the share), create, disable. |
 | `service_tokens.rs` | Service-account tokens: list, create, revoke. |

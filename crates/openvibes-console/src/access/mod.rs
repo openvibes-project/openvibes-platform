@@ -15,6 +15,7 @@ pub mod catalogue;
 pub(crate) mod editor;
 mod grant_types;
 pub(crate) mod guard;
+pub(crate) mod issue;
 pub(crate) mod login;
 pub(crate) mod people;
 pub(crate) mod people_admin;
@@ -32,6 +33,7 @@ mod session_types;
 pub(crate) mod share;
 pub mod templates;
 pub(crate) mod throttle;
+pub(crate) mod two_step;
 pub(crate) mod users;
 
 pub use grant_types::{
@@ -42,7 +44,7 @@ pub use permission::{Permission, PermissionScope};
 pub use session_types::{
     AuthenticationLevel, AuthenticationMethod, ChangePasswordRequest, CreateUserRequest,
     CreatedUser, EffectiveCapability, LoginRequest, LoginResponse, PreauthResponse,
-    SessionPrincipal, SessionResponse,
+    SecondStepNeeded, SessionPrincipal, SessionResponse,
 };
 
 /// The signed-in session, its password change, and access control: roles,
@@ -58,6 +60,23 @@ pub(crate) fn routes() -> Router<AuthHttpState> {
         )
         .route("/v1/session", get(session::authenticated_session))
         .route("/v1/session/password", post(users::change_password))
+        .route("/v1/session/two-step", get(two_step::account::view))
+        .route(
+            "/v1/session/two-step/app",
+            post(two_step::account::start).delete(two_step::account::remove),
+        )
+        .route(
+            "/v1/session/two-step/app/confirm",
+            post(two_step::account::confirm),
+        )
+        .route(
+            "/v1/session/two-step/recovery-codes",
+            post(two_step::account::new_codes),
+        )
+        .route(
+            "/v1/users/{user_id}/two-step",
+            axum::routing::delete(two_step::account::reset),
+        )
         .route("/v1/permissions", get(roles::permissions))
         .route("/v1/role-templates", get(roles::role_templates))
         .route("/v1/roles", get(roles::list_roles).post(roles::create_role))

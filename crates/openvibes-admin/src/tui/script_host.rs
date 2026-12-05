@@ -50,6 +50,9 @@ pub(super) struct SetupHost {
     pub(super) os_reads: Cell<usize>,
     /// `database(SsoStatus)`: what single sign-on reads as; none: cannot be read.
     pub(super) sso: RefCell<Option<String>>,
+    /// What `sso passwords` and `two-step status admin` say (#691).
+    pub(super) passwords: RefCell<Option<String>>,
+    pub(super) two_step: RefCell<Option<String>>,
     /// `network_info()`: the wired connection; none: no NetworkManager.
     pub(super) net: RefCell<Option<platform_host::network::NetInfo>>,
     /// DNS servers that do not answer.
@@ -155,10 +158,15 @@ impl Host for SetupHost {
         }
     }
     fn database(&self, command: platform_host::Database) -> Result<String, HostError> {
-        match (command, self.sso.borrow().clone()) {
-            (platform_host::Database::SsoStatus, Some(state)) => Ok(format!("{state}\n")),
-            _ => Err(HostError::Failed("not supported on this host".into())),
-        }
+        let state = match command {
+            platform_host::Database::SsoStatus => self.sso.borrow().clone(),
+            platform_host::Database::Passwords => self.passwords.borrow().clone(),
+            platform_host::Database::AdminTwoStep => self.two_step.borrow().clone(),
+            _ => None,
+        };
+        state
+            .map(|state| format!("{state}\n"))
+            .ok_or_else(|| HostError::Failed("not supported on this host".into()))
     }
     fn privileged(&self, verb: Privileged<'_>, password: &Secret) -> Result<String, HostError> {
         self.calls
@@ -219,6 +227,8 @@ fn built(
         os: RefCell::new(None),
         os_reads: Cell::new(0),
         sso: RefCell::new(None),
+        passwords: RefCell::new(None),
+        two_step: RefCell::new(None),
         appliance: Cell::new(false),
         accesses: std::cell::RefCell::new(Vec::new()),
         net: RefCell::new(None),

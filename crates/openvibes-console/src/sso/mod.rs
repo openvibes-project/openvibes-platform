@@ -34,6 +34,33 @@ pub(crate) fn managed_by_sso() -> axum::response::Response {
     ))
 }
 
+/// Password sign-in on again, when single sign-on was just turned off
+/// (#691): without both nobody could sign in. Audited like any change.
+pub(crate) async fn passwords_back_on(
+    client: &mut platform_store::Client,
+    actor: &str,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<(), platform_store::StoreError> {
+    use platform_settings::sso_keys::PASSWORD_SIGNIN;
+    use platform_store::console_settings;
+    let stored = console_settings::values(&*client).await?;
+    if stored.get(PASSWORD_SIGNIN) == Some(&serde_json::Value::Bool(false)) {
+        console_settings::set(client, PASSWORD_SIGNIN, &true.into(), actor, now).await?;
+    }
+    Ok(())
+}
+
+/// Whether usernames and passwords sign in now: on unless single sign-on is
+/// on and password sign-in was turned off.
+pub(crate) fn passwords_allowed(
+    stored: &std::collections::HashMap<String, serde_json::Value>,
+) -> bool {
+    use platform_settings::sso_keys::{ENABLED, PASSWORD_SIGNIN};
+    let off = serde_json::Value::Bool(false);
+    stored.get(ENABLED) != Some(&serde_json::Value::Bool(true))
+        || stored.get(PASSWORD_SIGNIN) != Some(&off)
+}
+
 /// The console's API paths.
 pub(crate) fn api_routes() -> Router<AuthHttpState> {
     Router::new()

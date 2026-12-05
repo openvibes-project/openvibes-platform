@@ -1669,3 +1669,17 @@ writes as the owner. `check` is a reserved word: quote it in SQL.
   console's start-up backfill. Unverifiable bundles stay listed.
 
 Tests: `tests/rule_meta.rs`.
+
+Since #691 (schema 81) `console_two_step` holds two-step sign-in:
+`console_totp` (a person's authenticator app secret, 20 bytes, NULL
+`confirmed_at` while being set up, `last_step` so a code is never taken
+twice), `console_recovery_codes` (SHA-256 hashes, `used_at`) and
+`console_second_step` (the half-signed-in step after a right password:
+token and browser hashes, ten minutes, used once, void when the account's
+`auth_generation` changes; expired rows are deleted when a new one starts).
+Only the console's role may read them. `remove` deletes a person's app and
+codes; by anyone else it also bumps `auth_generation` and revokes their
+sessions (`auth.two_step.reset`). `console_sessions.multi_factor` records
+a session that began with a second step; `Person.two_step_app` says who has
+a confirmed app; `console_auth::record_second_step_failure` counts a wrong
+code in the account's throttle bucket and returns the failures so far.

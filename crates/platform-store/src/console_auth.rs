@@ -122,6 +122,8 @@ pub struct Session {
     pub password_must_change: bool,
     /// `password` or `sso`: where the account signs in.
     pub auth_source: String,
+    /// It began with a second step after the password (#691).
+    pub multi_factor: bool,
 }
 
 /// Active role binding for a local console user.
@@ -835,8 +837,8 @@ pub async fn create_session(
         .execute(
             "INSERT INTO console_sessions
                 (session_sha256, csrf_sha256, user_id, auth_generation, created_at,
-                 last_seen_at, idle_expires_at, absolute_expires_at)
-             SELECT $1, $2, u.user_id, u.auth_generation, $3, $3, $4, $5
+                 last_seen_at, idle_expires_at, absolute_expires_at, multi_factor)
+             SELECT $1, $2, u.user_id, u.auth_generation, $3, $3, $4, $5, $8
              FROM console_users u
              WHERE u.user_id = $6::text::uuid AND u.enabled AND u.auth_generation = $7",
             &[
@@ -847,6 +849,8 @@ pub async fn create_session(
                 &session.absolute_expires_at,
                 &session.user_id,
                 &session.auth_generation,
+                // `local_password+app`, `+recovery_code`: a second step.
+                &session.authentication_method.contains('+'),
             ],
         )
         .await?;
@@ -904,7 +908,7 @@ pub async fn session(
         .query_opt(
             "SELECT u.user_id::text, u.username, u.display_name, s.csrf_sha256,
                     s.last_seen_at, s.idle_expires_at, s.absolute_expires_at,
-                    u.password_must_change, u.auth_source
+                    u.password_must_change, u.auth_source, s.multi_factor
              FROM console_sessions s JOIN console_users u USING (user_id)
              WHERE s.session_sha256 = $1 AND s.revoked_at IS NULL
                AND s.idle_expires_at > $2 AND s.absolute_expires_at > $2
@@ -1511,6 +1515,50 @@ pub async fn record_login_failure(
     Ok(())
 }
 
+/// Counts one wrong second-step code (#691) against the account's bucket,
+/// audited, and says how many failures the window now holds.
+#[allow(clippy::too_many_arguments)] // one audited write; a struct would only rename the arguments
+pub async fn record_second_step_failure(
+    client: &mut Client,
+    bucket_sha256: &[u8],
+    now: DateTime<Utc>,
+    window: Duration,
+    failure_limit: i32,
+    lock_for: Duration,
+    user_id: &str,
+    audit: &AuditContext<'_>,
+) -> Result<i32, StoreError> {
+    let tx = client.transaction().await?;
+    count_failure(&tx, bucket_sha256, now, window, failure_limit, lock_for).await?;
+    let failures: i32 = tx
+        .query_one(
+            "SELECT failures FROM console_auth_throttle WHERE bucket_sha256 = $1",
+            &[&bucket_sha256],
+        )
+        .await?
+        .get(0);
+    append_auth_event(
+        &tx,
+        audit,
+        AuthAuditEvent {
+            actor: user_id,
+            action: "auth.two_step.failed",
+            target: Some(user_id),
+            result: "failure",
+            actor_kind: Some("user"),
+            actor_id: Some(user_id),
+            actor_display: None,
+            authentication_method: Some("local_password"),
+            target_kind: Some("user"),
+            target_id: Some(user_id),
+            reason_code: Some("invalid_code"),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(failures)
+}
+
 /// Clears successful login throttle buckets.
 pub async fn clear_login_throttle(
     client: &Client,
@@ -1550,6 +1598,7 @@ fn session_from_row(row: &Row) -> Session {
         absolute_expires_at: row.get(6),
         password_must_change: row.get(7),
         auth_source: row.get(8),
+        multi_factor: row.get(9),
     }
 }
 

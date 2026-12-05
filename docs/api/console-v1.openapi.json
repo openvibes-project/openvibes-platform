@@ -9971,6 +9971,152 @@
         }
       }
     },
+    "/api/v1/session/two-step": {
+      "get": {
+        "tags": [
+          "authentication"
+        ],
+        "summary": "Your two-step sign-in.",
+        "operationId": "two_step_view",
+        "responses": {
+          "200": {
+            "description": "Where it stands",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoStepView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/session/two-step/app": {
+      "post": {
+        "tags": [
+          "authentication"
+        ],
+        "summary": "Starts setting up an authenticator app.",
+        "operationId": "two_step_app_start",
+        "responses": {
+          "200": {
+            "description": "The key and QR code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppSetup"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "app_exists or managed_by_sso",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "authentication"
+        ],
+        "summary": "Removes your app and recovery codes; refused while you must use it.",
+        "operationId": "two_step_app_remove",
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "409": {
+            "description": "two_step_required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/session/two-step/app/confirm": {
+      "post": {
+        "tags": [
+          "authentication"
+        ],
+        "summary": "Confirms the app with its code; answers the recovery codes, shown once.",
+        "operationId": "two_step_app_confirm",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Set up, with the recovery codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodes"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "wrong_code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/session/two-step/recovery-codes": {
+      "post": {
+        "tags": [
+          "authentication"
+        ],
+        "summary": "Replaces your recovery codes (\"Make new codes\").",
+        "operationId": "two_step_recovery_codes",
+        "responses": {
+          "200": {
+            "description": "The new codes, shown once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodes"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "no_app: set up an app first",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/settings": {
       "get": {
         "tags": [
@@ -11560,6 +11706,50 @@
         }
       }
     },
+    "/api/v1/users/{user_id}/two-step": {
+      "delete": {
+        "tags": [
+          "access"
+        ],
+        "summary": "Resets someone else's two-step sign-in (People): their app and recovery\ncodes go and their sessions end. Nobody resets their own.",
+        "operationId": "two_step_reset",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Reset; their sessions ended"
+          },
+          "403": {
+            "description": "Needs access.users; not your own",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "two_step_not_set_up or user_not_found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/vulnerabilities": {
       "get": {
         "tags": [
@@ -12462,6 +12652,119 @@
           },
           "503": {
             "description": "Authentication unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/v1/second-step": {
+      "post": {
+        "tags": [
+          "authentication"
+        ],
+        "summary": "The second step: an app code or a recovery code.",
+        "operationId": "second_step_verify",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in; sets the session cookie",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "wrong_code (tries left in the title), second_step_locked or second_step_expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/v1/second-step/app": {
+      "post": {
+        "tags": [
+          "authentication"
+        ],
+        "summary": "Required and not set up: starts setting an app up.",
+        "operationId": "second_step_app_set_up",
+        "responses": {
+          "200": {
+            "description": "The key and QR code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppSetup"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "set_up_not_needed: they have an app, or it is not required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/v1/second-step/app/confirm": {
+      "post": {
+        "tags": [
+          "authentication"
+        ],
+        "summary": "Required and not set up: confirms the new app with its code, then signs\nin; the answer carries the recovery codes, shown once.",
+        "operationId": "second_step_app_confirm",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in, with the recovery codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodes"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "wrong_code, second_step_locked or second_step_expired",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -14264,6 +14567,30 @@
             "type": "integer",
             "format": "int64",
             "description": "Version for If-Match (also the ETag)."
+          }
+        }
+      },
+      "AppSetup": {
+        "type": "object",
+        "description": "An app being set up: the key to type, and the QR code to scan.",
+        "required": [
+          "key",
+          "qr_size",
+          "qr_path"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The secret in base32, in groups of four."
+          },
+          "qr_path": {
+            "type": "string",
+            "description": "The QR code's dark modules as one SVG path."
+          },
+          "qr_size": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The QR code's side in modules, quiet zone included."
           }
         }
       },
@@ -17160,6 +17487,21 @@
           },
           "question": {
             "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CodeRequest": {
+        "type": "object",
+        "description": "The confirming code from the app.",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Six digits (spaces allowed).",
+            "maxLength": 16
           }
         },
         "additionalProperties": false
@@ -20176,7 +20518,18 @@
         "properties": {
           "authenticated": {
             "type": "boolean",
-            "description": "Always true for the successful response; the session cookie is set separately."
+            "description": "True when signed in (the session cookie is set separately); false\nwhen the password was right and the second step is still to come."
+          },
+          "second_step": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SecondStepNeeded",
+                "description": "The second step still to come (#691), with no session yet."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -20413,6 +20766,7 @@
           "display_name",
           "enabled",
           "auth_source",
+          "two_step",
           "roles"
         ],
         "properties": {
@@ -20453,6 +20807,10 @@
             },
             "description": "The roles they hold, with their reach."
           },
+          "two_step": {
+            "type": "string",
+            "description": "Their second step (#691): `app`, `none`, or `required_not_set_up`\n(required and not set up; it is set up at the next sign-in)."
+          },
           "user_id": {
             "type": "string"
           },
@@ -20470,6 +20828,7 @@
           "display_name",
           "enabled",
           "auth_source",
+          "two_step",
           "created_at",
           "roles",
           "access",
@@ -20526,6 +20885,10 @@
             "items": {
               "$ref": "#/components/schemas/RoleView"
             }
+          },
+          "two_step": {
+            "type": "string",
+            "description": "Their second step: `app`, `none` or `required_not_set_up` (#691)."
           },
           "user_id": {
             "type": "string"
@@ -21825,6 +22188,22 @@
         ],
         "description": "The hosts a role reaches, with group names."
       },
+      "RecoveryCodes": {
+        "type": "object",
+        "description": "New recovery codes, shown once.",
+        "required": [
+          "recovery_codes"
+        ],
+        "properties": {
+          "recovery_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ten single-use codes."
+          }
+        }
+      },
       "RejectAlarmSuppressionRequest": {
         "type": "object",
         "description": "Rejecting a waiting request.",
@@ -22610,6 +22989,29 @@
           "query": {
             "type": "string",
             "description": "The URL query string (at most 1000 characters)."
+          }
+        }
+      },
+      "SecondStepNeeded": {
+        "type": "object",
+        "description": "What the sign-in page asks for after a right password (#691).",
+        "required": [
+          "kind",
+          "name",
+          "csrf_token"
+        ],
+        "properties": {
+          "csrf_token": {
+            "type": "string",
+            "description": "The token the second step's requests carry in `X-CSRF-Token`."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`code` (the app's code or a recovery code) or `set_up` (required\nand not set up yet: set it up now)."
+          },
+          "name": {
+            "type": "string",
+            "description": "Whose password was accepted, for \"Password accepted for NAME\"."
           }
         }
       },
@@ -25815,6 +26217,35 @@
               "$ref": "#/components/schemas/TriageEventView"
             },
             "description": "Newest first."
+          }
+        }
+      },
+      "TwoStepView": {
+        "type": "object",
+        "description": "Where your two-step sign-in stands.",
+        "required": [
+          "password_user",
+          "required",
+          "app",
+          "recovery_codes_left"
+        ],
+        "properties": {
+          "app": {
+            "type": "boolean",
+            "description": "An authenticator app is set up."
+          },
+          "password_user": {
+            "type": "boolean",
+            "description": "You sign in with a password (single sign-on users have no second\nstep here: the identity provider asks for it)."
+          },
+          "recovery_codes_left": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unused recovery codes."
+          },
+          "required": {
+            "type": "boolean",
+            "description": "You must use it."
           }
         }
       },

@@ -10,11 +10,11 @@ vi.hoisted(() => {
 vi.mock("../../../api/client", () => ({
   apiMessage: () => "", invalidate() {}, request: async () => ({}),
   useResource: () => ({ loading: false, data: [
-    { user_id: "u-wendy", username: "wendy", display_name: "Wendy Ward", enabled: true, auth_source: "password", last_sign_in_at: null, roles: [
+    { user_id: "u-wendy", username: "wendy", display_name: "Wendy Ward", enabled: true, auth_source: "password", two_step: "none", last_sign_in_at: null, roles: [
       { role_id: "r-win", name: "Windows lead", builtin: false, permissions: [], reach: { kind: "groups", groups: [{ asset_group_id: "g-win", name: "WindowsServers" }] } },
       { role_id: "r-view", name: "Viewer", builtin: false, permissions: [], reach: { kind: "all" } },
     ] },
-    { user_id: "u-sam", username: "sam", display_name: "Sam Analyst", enabled: false, auth_source: "sso", last_sign_in_at: null, roles: [] },
+    { user_id: "u-sam", username: "sam", display_name: "Sam Analyst", enabled: false, auth_source: "sso", two_step: "none", last_sign_in_at: null, roles: [] },
   ] }),
 }));
 

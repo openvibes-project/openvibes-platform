@@ -71,7 +71,7 @@ export function PersonBody({ person, error, onError }: { person: PersonView; err
               <dt>Name</dt><dd>{person.display_name}</dd>
               <dt>Email</dt><dd>{person.email || <span className="subtle">None</span>}</dd>
               <dt>Username</dt><dd className="mono">{person.username}</dd>
-              <dt>Signs in with</dt><dd>{signsIn(person.auth_source)}</dd>
+              <dt>Signs in with</dt><dd className={person.two_step === "required_not_set_up" ? "text-warn" : undefined}>{signsIn(person.auth_source, person.two_step)}</dd>
               <dt>Last sign-in</dt><dd>{person.last_sign_in_at ? <Ago value={person.last_sign_in_at} /> : "Never"}</dd>
               <dt>Created</dt><dd>{date(person.created_at)}</dd>
             </dl>

@@ -21,7 +21,8 @@ const APPROVE = "alarms.suppressions.approve";
 /** What a section's "default" means, where it is not the built-in value. */
 const SECTION_NOTES: Record<string, string> = {
   "Vulnerability feeds": "Until a value is changed here, the server's own setting applies. A change takes effect within a minute and restarts feed downloads that are running.",
-  "Single sign-on": "Needs an application set up in your identity provider with the values under “Enter this in your identity provider”. People who are in none of the groups that match a role name cannot sign in. The local admin account always signs in with its password. Sign-in is offered on the login page once the switch is on. Each time someone signs in, their roles are set again from their groups.",
+  "Single sign-on": "Needs an application set up in your identity provider with the values under “Enter this in your identity provider”. People who are in none of the groups that match a role name cannot sign in. Sign-in is offered on the login page once the switch is on. Each time someone signs in, their roles are set again from their groups.",
+  "Two-step sign-in": "A second step after the password: a code from an authenticator app. It applies to password sign-in only; people who use single sign-on get it from their identity provider. Service account tokens are not affected.",
   "Assistant": `Turns the assistant (${ASSISTANT_STAGE}: ${ASSISTANT_STAGE_NOTE.toLowerCase()}) on and names its model; what it may look up on the internet is under the Assistant tab. Until a value is changed here, the server's own setting applies. A change applies the next time the console restarts (Maintenance › Service in the admin tool). If the settings do not work together, the assistant stays off and the console logs why.`,
   "Agent connections": "Server tuning: the defaults suit most installs. A change applies the next time the service restarts (Maintenance › Service in the admin tool).",
   "Rule distribution": "Server tuning: the defaults suit most installs. A change applies the next time the service restarts (Maintenance › Service in the admin tool).",
@@ -33,7 +34,13 @@ const CERTIFICATES = "sso.idp_certificates";
 const SAML_KEYS = new Set(["sso.idp_entity_id", "sso.idp_sso_url", CERTIFICATES, "sso.group_attribute", "sso.name_attribute", "sso.email_attribute"]);
 const OIDC_KEYS = new Set(["sso.oidc_issuer", "sso.oidc_client_id", "sso.oidc_client_secret", "sso.oidc_groups_claim", "sso.oidc_name_claim", "sso.oidc_email_claim"]);
 /** Words for choice values that are codes. */
-const CHOICE_LABELS: Record<string, string> = { saml: "SAML", oidc: "OpenID Connect" };
+const CHOICE_LABELS: Record<string, string> = { saml: "SAML", oidc: "OpenID Connect", nobody: "Nobody", everyone: "Everyone", roles: "Chosen roles" };
+const REQUIRED = "two_step.required";
+const REQUIRED_ROLES = "two_step.required_roles";
+const valueOf = (items: readonly SettingView[], key: string) => {
+  const s = items.find((i) => i.key === key);
+  return s?.value ?? s?.default;
+};
 /** Whether OpenID Connect is the chosen single sign-on protocol. */
 const oidcChosen = (items: readonly SettingView[]) => {
   const p = items.find((i) => i.key === "sso.protocol");
@@ -180,15 +187,62 @@ function ServiceProvider({ oidc }: { oidc: boolean }) {
   );
 }
 
-export function GeneralBody({ settings, roles, names = new Map() }: { settings: SettingsView; roles?: readonly Role[] | undefined; names?: ReadonlyMap<string, string> }) {
+/** Two-step sign-in's chosen roles (#691, mfa-16): a chip per role, saved as their ids. */
+function RolesRow({ setting, roles }: { setting: SettingView; roles: readonly Role[] }) {
+  const { can } = useSession();
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<Saved>();
+  const chosen = new Set(String(setting.value ?? "").split(",").filter(Boolean));
+  const flip = (id: string) => {
+    const next = new Set(chosen);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    setBusy(true);
+    void saveValue(setting.key, [...next].join(",")).then((saved) => { setResult(saved); invalidate("/api/v1/settings"); }).finally(() => setBusy(false));
+  };
+  return (
+    <div className="row row--between general-row">
+      <div className="stack general-row__text">
+        <strong>{setting.label}</strong>
+        <span className="subtle">{setting.help}</span>
+        <span className="subtle" role="status">{result?.ok ? result.message : ""}</span>
+        {result?.ok === false && <span className="general-row__error" role="alert">{result.message}</span>}
+      </div>
+      <div className="general-row__chips">
+        {roles.map((r) => (
+          <button key={r.role_id} type="button" className="chip" aria-pressed={chosen.has(r.role_id)}
+            disabled={busy || !can("settings.manage")} onClick={() => flip(r.role_id)}>{chosen.has(r.role_id) && "✓ "}{r.name}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Who must use two-step sign-in and has not set it up yet (mfa-15, mfa-16). */
+export function twoStepFooter(items: readonly SettingView[], people: readonly PersonRow[]): string {
+  const required = valueOf(items, REQUIRED);
+  if (required !== "everyone" && required !== "roles") return "Anyone can still set it up for themselves from the account menu.";
+  const chosen = String(valueOf(items, REQUIRED_ROLES) ?? "").split(",").filter(Boolean);
+  const must = people.filter((p) => p.enabled && p.auth_source === "password"
+    && (required === "everyone" || p.roles.some((r) => chosen.includes(r.role_id))));
+  const missing = must.filter((p) => p.two_step !== "app");
+  const whom = required === "roles" ? "people with these roles" : "people";
+  if (missing.length === 0) return must.length === 0 ? "Nobody it applies to signs in with a password yet." : "Everyone it applies to has set it up.";
+  return `${missing.length} of ${must.length} ${whom} have not set it up yet: ${missing.map((p) => p.display_name).join(", ")}. They are asked at their next sign-in.`;
+}
+
+export function GeneralBody({ settings, roles, names = new Map(), people }: { settings: SettingsView; roles?: readonly Role[] | undefined; names?: ReadonlyMap<string, string>; people?: readonly PersonRow[] | undefined }) {
   const every = [...new Set(settings.items.map((s) => s.section))];
   const sections = [...every.filter((s) => !ADVANCED.has(s)), ...every.filter((s) => ADVANCED.has(s))];
   const approvers = roles?.filter((r) => r.permissions.includes(APPROVE)).map((r) => r.name);
   const oidc = oidcChosen(settings.items);
-  const rows = (s: string) => settings.items.filter((i) => i.section === s && !(oidc ? SAML_KEYS : OIDC_KEYS).has(i.key));
+  const byRoles = valueOf(settings.items, REQUIRED) === "roles";
+  const rows = (s: string) => settings.items.filter((i) => i.section === s && !(oidc ? SAML_KEYS : OIDC_KEYS).has(i.key)
+    && (i.key !== REQUIRED_ROLES || byRoles));
   const list = (s: string) => rows(s).map((item) => (
                     <div key={item.key} className="stack">
-                      <Row setting={item} restartSaid={(SECTION_NOTES[s] ?? "").includes("applies the next time")} />
+                      {item.key === REQUIRED_ROLES && roles
+                        ? <RolesRow setting={item} roles={roles} />
+                        : <Row setting={item} restartSaid={(SECTION_NOTES[s] ?? "").includes("applies the next time")} />}
                       {item.key === CERTIFICATES && <Certificates setting={item} />}
                       {item.key === "suppressions.require_approval" && item.value === true && approvers && (
                         <p className="subtle">Approvers: people whose role holds Approve suppressions on those hosts — {approvers.length ? approvers.join(", ") : "no role holds it yet"}</p>
@@ -223,6 +277,7 @@ export function GeneralBody({ settings, roles, names = new Map() }: { settings: 
                   {ADVANCED.has(s)
                     ? <details><summary className="link-button">Show the {rows(s).length} settings</summary><div className="stack">{list(s)}</div></details>
                     : list(s)}
+                  {s === "Two-step sign-in" && <p className="subtle">{twoStepFooter(settings.items, people ?? [])}</p>}
                   {s === "Single sign-on" && oidc && <OidcCheckRow />}
                   {s === "Single sign-on" && <ServiceProvider oidc={oidc} />}
                 </div>
@@ -242,5 +297,5 @@ export function General() {
   const people = useResource<PersonRow[]>(can("access.read") ? "/api/v1/users" : null);
   if (settings.error) return <div className="view-pad"><ErrorBox error={settings.error} /></div>;
   if (!settings.data) return <Loading />;
-  return <GeneralBody settings={settings.data} roles={roles.data} names={new Map((people.data ?? []).map((p) => [p.user_id, p.display_name]))} />;
+  return <GeneralBody settings={settings.data} roles={roles.data} people={people.data} names={new Map((people.data ?? []).map((p) => [p.user_id, p.display_name]))} />;
 }

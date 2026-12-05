@@ -50,7 +50,8 @@ fn local_auth_contract_is_closed_and_never_serializes_login_credentials() {
     assert_eq!(preauth, serde_json::json!({"csrf_token":"opaque-token"}));
     assert_eq!(
         serde_json::to_value(LoginResponse {
-            authenticated: true
+            authenticated: true,
+            second_step: None,
         })
         .unwrap(),
         serde_json::json!({"authenticated":true})

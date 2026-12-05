@@ -36,6 +36,10 @@ pub enum Call {
     AdminReset,
     /// `sso-off`: turns single sign-on off.
     SsoOff,
+    /// `passwords-on`: turns password sign-in on again (#691).
+    PasswordsOn,
+    /// `two-step-reset`: removes the console admin's two-step sign-in (#691).
+    TwoStepReset,
     /// `shell-open`: sudo checks the password and the call is journalled;
     /// the shell itself opens once the run is done.
     ShellOpen,
@@ -180,6 +184,8 @@ pub fn execute<H: Host>(host: &H, call: &Call, secret: &Secret) -> Result<String
         Call::Logs(unit, lines) => host.logs(*unit, *lines).map(|l| l.join("\n")),
         Call::AdminReset => host.privileged(Privileged::AdminReset, secret),
         Call::SsoOff => host.privileged(Privileged::SsoOff, secret),
+        Call::PasswordsOn => host.privileged(Privileged::PasswordsOn, secret),
+        Call::TwoStepReset => host.privileged(Privileged::TwoStepReset, secret),
         Call::ShellOpen => host.privileged(Privileged::ShellOpen, secret),
         Call::CaRequest(copy) => host.privileged(Privileged::CaRequest(copy.as_deref()), secret),
         Call::CaAccept(cert, root) => host.privileged(Privileged::CaAccept(cert, root), secret),
@@ -230,6 +236,8 @@ pub fn state_of(call: &Call, result: &Result<String, HostError>) -> StepState {
             | Call::Remove(..)
             | Call::AdminReset
             | Call::SsoOff
+            | Call::PasswordsOn
+            | Call::TwoStepReset
             | Call::ShellOpen
             | Call::OsCheck
             | Call::UpdateCheck

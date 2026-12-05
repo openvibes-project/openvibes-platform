@@ -174,8 +174,24 @@ impl Drop for PreauthResponse {
 }
 
 /// Acknowledgement returned after a local password login succeeds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, ToSchema)]
 pub struct LoginResponse {
-    /// Always true for the successful response; the session cookie is set separately.
+    /// True when signed in (the session cookie is set separately); false
+    /// when the password was right and the second step is still to come.
     pub authenticated: bool,
+    /// The second step still to come (#691), with no session yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub second_step: Option<SecondStepNeeded>,
+}
+
+/// What the sign-in page asks for after a right password (#691).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, ToSchema)]
+pub struct SecondStepNeeded {
+    /// `code` (the app's code or a recovery code) or `set_up` (required
+    /// and not set up yet: set it up now).
+    pub kind: String,
+    /// Whose password was accepted, for "Password accepted for NAME".
+    pub name: String,
+    /// The token the second step's requests carry in `X-CSRF-Token`.
+    pub csrf_token: String,
 }

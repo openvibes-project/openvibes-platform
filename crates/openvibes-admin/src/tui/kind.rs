@@ -52,6 +52,10 @@ pub enum Kind {
     SignIn,
     /// Single sign-on turned off.
     SsoOff,
+    /// Password sign-in turned on again (#691).
+    PasswordsOn,
+    /// The console admin's two-step sign-in reset (#691).
+    TwoStepReset,
     /// Maintenance › Shell: the password, then the operator's shell.
     Shell,
     /// The first install, run from the Install screens.
@@ -125,6 +129,8 @@ impl Kind {
             Kind::Release => "Asking GitHub for the newest release".into(),
             Kind::SignIn => "Resetting the admin password".into(),
             Kind::SsoOff => "Turning single sign-on off".into(),
+            Kind::PasswordsOn => "Turning password sign-in on".into(),
+            Kind::TwoStepReset => "Resetting the admin's two-step sign-in".into(),
             Kind::Shell => "Opening the shell".into(),
             Kind::Install => "Installing".into(),
             Kind::Ca { accept: false } => "Making the request".into(),
@@ -168,6 +174,8 @@ impl Kind {
             Kind::Release => "Checked".into(),
             Kind::SignIn => "Admin password reset".into(),
             Kind::SsoOff => "Single sign-on is off".into(),
+            Kind::PasswordsOn => "Password sign-in is on".into(),
+            Kind::TwoStepReset => "The admin's two-step sign-in is reset".into(),
             Kind::Shell => "Shell opened".into(),
             Kind::Install => "OpenVIBES is installed".into(),
             Kind::Ca { accept: false } => "Request made".into(),
@@ -205,6 +213,8 @@ impl Kind {
             Kind::Release => "GitHub cannot be reached".into(),
             Kind::SignIn => "The reset failed".into(),
             Kind::SsoOff => "Single sign-on is still as it was".into(),
+            Kind::PasswordsOn => "Password sign-in is still as it was".into(),
+            Kind::TwoStepReset => "The admin's two-step sign-in is as it was".into(),
             Kind::Shell => "The shell did not open".into(),
             Kind::Install => "The install stopped".into(),
             Kind::Ca { accept: false } => "The request failed".into(),
@@ -249,6 +259,8 @@ impl Kind {
             Kind::Release => "Check",
             Kind::SignIn => "Reset",
             Kind::SsoOff => "Turn off",
+            Kind::PasswordsOn => "Turn on",
+            Kind::TwoStepReset => "Reset",
             Kind::Shell => "Open",
             Kind::Install => "Install",
             Kind::Ca { accept: false } => "Continue",

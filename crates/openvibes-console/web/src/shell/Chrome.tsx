@@ -16,6 +16,7 @@ import { personas, type Persona } from "../demo/personas";
 import { Avatar } from "../ui/avatar";
 import { Icon } from "../ui/Icon";
 import { PictureDialog } from "../views/admin/people/PictureDialog";
+import { TwoStepDialog } from "./TwoStep";
 import { setDensity, setTheme, useDensity, useTheme } from "./theme";
 
 const pinKey = "openvibes.v2.rail.pinned";
@@ -134,6 +135,9 @@ export function TopBar({ title, onPalette, onLogout, onChangePassword, persona, 
   }, [menu]);
   const nextTheme = theme === "dark" ? "light" : theme === "light" ? "system" : "dark";
   const [picturing, setPicturing] = useState(false);
+  const [twoStep, setTwoStep] = useState(false);
+  // Password sign-in only: single sign-on leaves the second step to the identity provider.
+  const password = session?.authentication_method === "local_password";
 
   return (
     <header className="topbar">
@@ -177,11 +181,13 @@ export function TopBar({ title, onPalette, onLogout, onChangePassword, persona, 
               </button>
               <button type="button" role="menuitem" className="menu__item" onClick={() => { setMenu(false); setPicturing(true); }}><Icon name="user" size={14} /> Change picture</button>
               {!persona && <button type="button" role="menuitem" className="menu__item" onClick={() => { setMenu(false); onChangePassword(); }}><Icon name="access" size={14} /> Change password</button>}
+              {!persona && password && <button type="button" role="menuitem" className="menu__item" onClick={() => { setMenu(false); setTwoStep(true); }}><Icon name="access" size={14} /> Two-step sign-in</button>}
               {!persona && <button type="button" role="menuitem" className="menu__item" onClick={onLogout}><Icon name="logout" size={14} /> Sign out</button>}
             </div>
           )}
         </div>
       </div>
+      {twoStep && <TwoStepDialog onClose={() => setTwoStep(false)} />}
       {picturing && session && <PictureDialog userId={session.principal.id} name={session.principal.display_name} hasPicture={!!session.principal.picture} onClose={() => setPicturing(false)} />}
     </header>
   );

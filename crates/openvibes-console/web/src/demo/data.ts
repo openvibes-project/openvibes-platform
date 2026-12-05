@@ -287,6 +287,8 @@ export function buildDemoData(now = Date.now()) {
     ],
     users: people.map(([user_id, username, display_name], index) => ({
       user_id: user_id as string, username: username as string, display_name: display_name as string, email: null as string | null, enabled: true, auth_source: "password",
+      // Two-step sign-in (#691): a few have set an app up.
+      two_step: ["u-admin", "u-lee", "u-wen"].includes(user_id as string) ? "app" : "none",
       last_sign_in_at: iso(now - (index + 1) * 3 * 3_600_000) as string | null, created_at: iso(now - (90 - index * 10) * DAY),
     })),
     host_groups: groups,

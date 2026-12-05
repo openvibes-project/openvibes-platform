@@ -16,6 +16,9 @@ pub struct PersonRow {
     pub enabled: bool,
     /// How they sign in: `password` or `sso`.
     pub auth_source: String,
+    /// Their second step (#691): `app`, `none`, or `required_not_set_up`
+    /// (required and not set up; it is set up at the next sign-in).
+    pub two_step: String,
     /// RFC 3339; null until their first sign-in.
     pub last_sign_in_at: Option<String>,
     /// The roles they hold, with their reach.
@@ -34,6 +37,8 @@ pub struct PersonView {
     pub email: Option<String>,
     pub enabled: bool,
     pub auth_source: String,
+    /// Their second step: `app`, `none` or `required_not_set_up` (#691).
+    pub two_step: String,
     pub last_sign_in_at: Option<String>,
     pub created_at: String,
     pub roles: Vec<RoleView>,

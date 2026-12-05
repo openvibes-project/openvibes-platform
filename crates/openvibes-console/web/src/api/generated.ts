@@ -1950,6 +1950,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/session/two-step": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your two-step sign-in. */
+        get: operations["two_step_view"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/session/two-step/app": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Starts setting up an authenticator app. */
+        post: operations["two_step_app_start"];
+        /** Removes your app and recovery codes; refused while you must use it. */
+        delete: operations["two_step_app_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/session/two-step/app/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirms the app with its code; answers the recovery codes, shown once. */
+        post: operations["two_step_app_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/session/two-step/recovery-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Replaces your recovery codes ("Make new codes"). */
+        post: operations["two_step_recovery_codes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings": {
         parameters: {
             query?: never;
@@ -2274,6 +2343,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/{user_id}/two-step": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Resets someone else's two-step sign-in (People): their app and recovery
+         *     codes go and their sessions end. Nobody resets their own.
+         */
+        delete: operations["two_step_reset"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vulnerabilities": {
         parameters: {
             query?: never;
@@ -2464,6 +2553,60 @@ export interface paths {
         get: operations["preauth"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/v1/second-step": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The second step: an app code or a recovery code. */
+        post: operations["second_step_verify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/v1/second-step/app": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Required and not set up: starts setting an app up. */
+        post: operations["second_step_app_set_up"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/v1/second-step/app/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Required and not set up: confirms the new app with its code, then signs
+         *     in; the answer carries the recovery codes, shown once.
+         */
+        post: operations["second_step_app_confirm"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3203,6 +3346,18 @@ export interface components {
              * @description Version for If-Match (also the ETag).
              */
             version: number;
+        };
+        /** @description An app being set up: the key to type, and the QR code to scan. */
+        AppSetup: {
+            /** @description The secret in base32, in groups of four. */
+            key: string;
+            /** @description The QR code's dark modules as one SVG path. */
+            qr_path: string;
+            /**
+             * Format: int32
+             * @description The QR code's side in modules, quiet zone included.
+             */
+            qr_size: number;
         };
         /**
          * @description Where a permission applies.
@@ -4487,6 +4642,11 @@ export interface components {
             answer: string;
             question: string;
         };
+        /** @description The confirming code from the app. */
+        CodeRequest: {
+            /** @description Six digits (spaces allowed). */
+            code: string;
+        };
         /** @description A filter value and how many hosts have it. */
         CountView: {
             /**
@@ -5747,8 +5907,12 @@ export interface components {
         };
         /** @description Acknowledgement returned after a local password login succeeds. */
         LoginResponse: {
-            /** @description Always true for the successful response; the session cookie is set separately. */
+            /**
+             * @description True when signed in (the session cookie is set separately); false
+             *     when the password was right and the second step is still to come.
+             */
             authenticated: boolean;
+            second_step?: components["schemas"]["SecondStepNeeded"] | null;
         };
         /** @description A metric's daily values, oldest first; days after the first stored day repeat the last known value. */
         MetricHistory: {
@@ -5840,6 +6004,11 @@ export interface components {
             picture?: string | null;
             /** @description The roles they hold, with their reach. */
             roles: components["schemas"]["RoleView"][];
+            /**
+             * @description Their second step (#691): `app`, `none`, or `required_not_set_up`
+             *     (required and not set up; it is set up at the next sign-in).
+             */
+            two_step: string;
             user_id: string;
             username: string;
         };
@@ -5861,6 +6030,8 @@ export interface components {
             /** @description Their newest actions (at most 10). */
             recent: components["schemas"]["ActivityLine"][];
             roles: components["schemas"]["RoleView"][];
+            /** @description Their second step: `app`, `none` or `required_not_set_up` (#691). */
+            two_step: string;
             user_id: string;
             username: string;
         };
@@ -6425,6 +6596,11 @@ export interface components {
             /** @enum {string} */
             kind: "groups";
         };
+        /** @description New recovery codes, shown once. */
+        RecoveryCodes: {
+            /** @description Ten single-use codes. */
+            recovery_codes: string[];
+        };
         /** @description Rejecting a waiting request. */
         RejectAlarmSuppressionRequest: {
             /** @description Why, 1 to 4,000 characters (required). */
@@ -6763,6 +6939,18 @@ export interface components {
             page: string;
             /** @description The URL query string (at most 1000 characters). */
             query: string;
+        };
+        /** @description What the sign-in page asks for after a right password (#691). */
+        SecondStepNeeded: {
+            /** @description The token the second step's requests carry in `X-CSRF-Token`. */
+            csrf_token: string;
+            /**
+             * @description `code` (the app's code or a recovery code) or `set_up` (required
+             *     and not set up yet: set it up now).
+             */
+            kind: string;
+            /** @description Whose password was accepted, for "Password accepted for NAME". */
+            name: string;
         };
         /** @description Bounded service-account inventory. */
         ServiceAccountPage: {
@@ -8229,6 +8417,23 @@ export interface components {
         TriageHistoryView: {
             /** @description Newest first. */
             items: components["schemas"]["TriageEventView"][];
+        };
+        /** @description Where your two-step sign-in stands. */
+        TwoStepView: {
+            /** @description An authenticator app is set up. */
+            app: boolean;
+            /**
+             * @description You sign in with a password (single sign-on users have no second
+             *     step here: the identity provider asks for it).
+             */
+            password_user: boolean;
+            /**
+             * Format: int64
+             * @description Unused recovery codes.
+             */
+            recovery_codes_left: number;
+            /** @description You must use it. */
+            required: boolean;
         };
         /**
          * @description One service unit across the caller's hosts: a page of the hosts
@@ -16291,6 +16496,144 @@ export interface operations {
             };
         };
     };
+    two_step_view: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Where it stands */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwoStepView"];
+                };
+            };
+        };
+    };
+    two_step_app_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The key and QR code */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppSetup"];
+                };
+            };
+            /** @description app_exists or managed_by_sso */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    two_step_app_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description two_step_required */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    two_step_app_confirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodeRequest"];
+            };
+        };
+        responses: {
+            /** @description Set up, with the recovery codes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodes"];
+                };
+            };
+            /** @description wrong_code */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    two_step_recovery_codes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The new codes, shown once */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodes"];
+                };
+            };
+            /** @description no_app: set up an app first */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     list_settings: {
         parameters: {
             query?: never;
@@ -17437,6 +17780,44 @@ export interface operations {
             };
         };
     };
+    two_step_reset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reset; their sessions ended */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Needs access.users; not your own */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description two_step_not_set_up or user_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     authenticated_vulnerabilities: {
         parameters: {
             query?: {
@@ -18029,6 +18410,101 @@ export interface operations {
             };
             /** @description Authentication unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    second_step_verify: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodeRequest"];
+            };
+        };
+        responses: {
+            /** @description Signed in; sets the session cookie */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResponse"];
+                };
+            };
+            /** @description wrong_code (tries left in the title), second_step_locked or second_step_expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    second_step_app_set_up: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The key and QR code */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppSetup"];
+                };
+            };
+            /** @description set_up_not_needed: they have an app, or it is not required */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    second_step_app_confirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodeRequest"];
+            };
+        };
+        responses: {
+            /** @description Signed in, with the recovery codes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodes"];
+                };
+            };
+            /** @description wrong_code, second_step_locked or second_step_expired */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

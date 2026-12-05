@@ -171,9 +171,16 @@ pub(crate) async fn update_setting(
     }
     if reset {
         store::reset(&mut client, def.key, &editor.actor, now).await?;
+        if def.key == platform_settings::sso_keys::ENABLED {
+            crate::sso::passwords_back_on(&mut client, &editor.actor, now).await?;
+        }
         return Ok(Json(view(def, None, None)).into_response());
     }
     store::set(&mut client, def.key, &request.value, &editor.actor, now).await?;
+    // Turning single sign-on off turns password sign-in on again (#691).
+    if def.key == platform_settings::sso_keys::ENABLED && request.value == false {
+        crate::sso::passwords_back_on(&mut client, &editor.actor, now).await?;
+    }
     let stored = StoredSetting {
         key: key.clone(),
         value: request.value,

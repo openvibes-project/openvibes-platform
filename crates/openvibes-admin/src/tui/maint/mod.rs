@@ -129,6 +129,10 @@ pub struct Maint {
     /// Console sign-in: whether single sign-on is `on`, `off` or `not set up`,
     /// read when the page opens.
     pub sso: Option<String>,
+    /// Console sign-in: whether password sign-in is `on` or `off` (#691).
+    pub passwords: Option<String>,
+    /// Console sign-in: the admin's two-step sign-in, `app` or `not set up`.
+    pub admin_two_step: Option<String>,
     /// Operating system: the distribution and last check, read when the page opens.
     pub os: Option<platform_host::os_updates::OsInfo>,
     /// System › Network: the connection, the edits, the value being typed.
@@ -188,6 +192,8 @@ pub enum Then {
     ConsoleCertReset,
     SignIn,
     SsoOff,
+    PasswordsOn,
+    TwoStepReset,
     Shell,
     /// Yes to OS access › Read only or User (#566).
     OsAccess(platform_host::shell::Access),
@@ -525,6 +531,8 @@ impl<H: Host> App<H> {
             Then::ConsoleCertReset => self.console_reset_yes(),
             Then::SignIn => self.signin_yes(),
             Then::SsoOff => self.sso_off_yes(),
+            Then::PasswordsOn => self.passwords_on_yes(),
+            Then::TwoStepReset => self.two_step_reset_yes(),
             Then::Shell => self.shell_yes(),
             Then::OsAccess(access) => self.os_access_yes(access),
         }

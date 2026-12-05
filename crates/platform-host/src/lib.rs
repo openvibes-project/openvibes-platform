@@ -89,6 +89,10 @@ pub enum Database {
     RulesList,
     /// `sso status`: `on`, `off` or `not set up`.
     SsoStatus,
+    /// `sso passwords`: `on` or `off` (#691).
+    Passwords,
+    /// `two-step status admin`: `app` or `not set up` (#691).
+    AdminTwoStep,
 }
 
 impl Database {
@@ -100,6 +104,8 @@ impl Database {
             Database::FeedsStatus => &["feeds", "status"],
             Database::RulesList => &["rules", "list"],
             Database::SsoStatus => &["sso", "status"],
+            Database::Passwords => &["sso", "passwords"],
+            Database::AdminTwoStep => &["two-step", "status", "admin"],
         }
     }
 }

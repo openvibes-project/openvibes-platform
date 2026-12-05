@@ -145,6 +145,8 @@ impl Host for FakeHost {
             )),
             Database::RulesList => Ok("baseline v1 keys 1 expires 2028-09-27T00:00:00Z\n".into()),
             Database::SsoStatus => Ok("on\n".into()),
+            Database::Passwords => Ok("on\n".into()),
+            Database::AdminTwoStep => Ok("not set up\n".into()),
             Database::FeedsStatus => {
                 Ok("osv-rocky 10 advisories checked 2026-09-28 changed never \
                                          error: HTTP 503\n"
