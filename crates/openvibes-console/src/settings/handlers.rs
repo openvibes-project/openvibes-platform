@@ -11,7 +11,7 @@ use platform_store::console_settings::{self as store, SecretInfo, StoredSetting}
 use super::types::{SettingChangeView, SettingView, SettingsView, UpdateSetting};
 use crate::Permission;
 use crate::access::editor::caller;
-use crate::access::guard::unavailable_auth;
+use crate::http::failure::Handled;
 use crate::http::{
     AuthHttpState,
     problem::{FieldError, ProblemDetails, problem_response},
@@ -70,24 +70,17 @@ fn view(
 pub(crate) async fn list_settings(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
-) -> Response {
-    let editor = match caller(&state, &headers, false).await {
-        Ok(editor) => editor,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let editor = caller(&state, &headers, false).await?;
     if let Some(response) = editor.denied(Permission::SettingsManage) {
-        return response;
+        return Ok(response);
     }
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    let (Ok(stored), Ok(secrets), Ok(recent)) = (
-        store::all(&client).await,
-        store::secrets_set(&client).await,
-        store::recent(&client, 5).await,
-    ) else {
-        return unavailable_auth();
-    };
+    let client = state.pool.get().await?;
+    let (stored, secrets, recent) = (
+        store::all(&client).await?,
+        store::secrets_set(&client).await?,
+        store::recent(&client, 5).await?,
+    );
     let items = all()
         .map(|def| {
             view(
@@ -107,7 +100,7 @@ pub(crate) async fn list_settings(
             new: line.detail["new"].clone(),
         })
         .collect();
-    Json(SettingsView { items, recent }).into_response()
+    Ok(Json(SettingsView { items, recent }).into_response())
 }
 
 /// Sets one setting; the change is recorded in the audit log.
@@ -122,27 +115,22 @@ pub(crate) async fn update_setting(
     headers: HeaderMap,
     Path(key): Path<String>,
     payload: Result<Json<UpdateSetting>, JsonRejection>,
-) -> Response {
-    let editor = match caller(&state, &headers, true).await {
-        Ok(editor) => editor,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let editor = caller(&state, &headers, true).await?;
     if let Some(response) = editor.denied(Permission::SettingsManage) {
-        return response;
+        return Ok(response);
     }
     let Some(def) = find(&key) else {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::NOT_FOUND,
             "setting_not_found",
             "No such setting",
-        ));
+        )));
     };
     let Ok(Json(request)) = payload else {
-        return invalid("The request body is invalid");
+        return Ok(invalid("The request body is invalid"));
     };
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let mut client = state.pool.get().await?;
     let now = Utc::now();
     // Null puts the setting back to its default; a secret is removed.
     let mut request = request;
@@ -154,53 +142,36 @@ pub(crate) async fn update_setting(
     }
     let reset = request.value.is_null();
     if !reset && let Err(message) = def.check(&request.value) {
-        return invalid(&message);
+        return Ok(invalid(&message));
     }
     if def.key.starts_with("sso.") {
-        let Ok(stored) = store::values(&client).await else {
-            return unavailable_auth();
-        };
+        let stored = store::values(&client).await?;
         if let Err(message) = crate::sso::check_change(&stored, def.key, &request.value) {
-            return invalid(&message);
+            return Ok(invalid(&message));
         }
     }
     if def.is_secret() {
         let text = request.value.as_str();
-        if store::set_secret(&mut client, def.key, text, &editor.actor, now)
-            .await
-            .is_err()
-        {
-            return unavailable_auth();
-        }
+        store::set_secret(&mut client, def.key, text, &editor.actor, now).await?;
         let secret = text.map(|_| SecretInfo {
             key: key.clone(),
             changed_at: now,
             changed_by: editor.actor.clone(),
         });
-        return Json(view(def, None, secret.as_ref())).into_response();
+        return Ok(Json(view(def, None, secret.as_ref())).into_response());
     }
     if reset {
-        if store::reset(&mut client, def.key, &editor.actor, now)
-            .await
-            .is_err()
-        {
-            return unavailable_auth();
-        }
-        return Json(view(def, None, None)).into_response();
+        store::reset(&mut client, def.key, &editor.actor, now).await?;
+        return Ok(Json(view(def, None, None)).into_response());
     }
-    if store::set(&mut client, def.key, &request.value, &editor.actor, now)
-        .await
-        .is_err()
-    {
-        return unavailable_auth();
-    }
+    store::set(&mut client, def.key, &request.value, &editor.actor, now).await?;
     let stored = StoredSetting {
         key: key.clone(),
         value: request.value,
         changed_at: now,
         changed_by: editor.actor.clone(),
     };
-    Json(view(def, Some(&stored), None)).into_response()
+    Ok(Json(view(def, Some(&stored), None)).into_response())
 }
 
 fn invalid(message: &str) -> Response {

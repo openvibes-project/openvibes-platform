@@ -10,13 +10,11 @@ use axum::{
 use chrono::{SecondsFormat, Utc};
 use platform_store::{Pool, assistant_internet as store};
 
+use crate::http::failure::{Failure, Handled, internal};
 use crate::{
     AssistantInternet, AssistantInternetTest, Permission, ProblemDetails,
-    UpdateAssistantInternetRequest,
-    access::guard::{authenticated_permission, unavailable_auth},
-    http::AuthHttpState,
-    http::headers::parse_if_match_version,
-    http::problem::problem_response,
+    UpdateAssistantInternetRequest, access::guard::authenticated_permission, http::AuthHttpState,
+    http::headers::parse_if_match_version, http::problem::problem_response,
 };
 
 /// The level in force (0 off, 1 pages, 2 pages and search). Any error reads
@@ -95,19 +93,14 @@ fn setting_response(state: &AuthHttpState, setting: store::Setting) -> Response 
 pub(crate) async fn get_assistant_internet(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
-) -> Response {
-    match authenticated_permission(&state, &headers, Permission::AssistantAdmin, false).await {
-        Ok((platform_store::console_read::AgentScope::Global, _)) => {}
-        Ok(_) => return forbidden(),
-        Err(response) => return response,
+) -> Handled {
+    match authenticated_permission(&state, &headers, Permission::AssistantAdmin, false).await? {
+        (platform_store::console_read::AgentScope::Global, _) => {}
+        _ => return Ok(forbidden()),
     }
-    let Ok(client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
-    match store::get(&client).await {
-        Ok(setting) => setting_response(&state, setting),
-        Err(_) => unavailable_auth(),
-    }
+    let client = state.pool.get().await?;
+    let setting = store::get(&client).await?;
+    Ok(setting_response(&state, setting))
 }
 
 #[utoipa::path(
@@ -134,66 +127,65 @@ pub(crate) async fn update_assistant_internet(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     payload: Result<Json<UpdateAssistantInternetRequest>, JsonRejection>,
-) -> Response {
+) -> Handled {
     let user_id =
-        match authenticated_permission(&state, &headers, Permission::AssistantAdmin, true).await {
-            Ok((platform_store::console_read::AgentScope::Global, user_id)) => user_id,
-            Ok(_) => return forbidden(),
-            Err(response) => return response,
+        match authenticated_permission(&state, &headers, Permission::AssistantAdmin, true).await? {
+            (platform_store::console_read::AgentScope::Global, user_id) => user_id,
+            _ => return Ok(forbidden()),
         };
     let expected_version = match parse_if_match_version(&headers) {
         Ok(Some(version)) => version,
         Ok(None) => {
-            return problem_response(ProblemDetails::new(
+            return Ok(problem_response(ProblemDetails::new(
                 StatusCode::PRECONDITION_REQUIRED,
                 "precondition_required",
                 "If-Match is required",
-            ));
+            )));
         }
         Err(()) => {
-            return problem_response(ProblemDetails::new(
+            return Ok(problem_response(ProblemDetails::new(
                 StatusCode::BAD_REQUEST,
                 "invalid_precondition",
                 "If-Match must contain one quoted setting version",
-            ));
+            )));
         }
     };
     let Ok(Json(payload)) = payload else {
-        return invalid("Setting request is invalid");
+        return Ok(invalid("Setting request is invalid"));
     };
     if payload.level > 2 {
-        return invalid("Level must be 0, 1 or 2");
+        return Ok(invalid("Level must be 0, 1 or 2"));
     }
     if payload.level == 2 && payload.searxng_url.is_none() {
-        return invalid("Level 2 needs a SearXNG URL");
+        return Ok(invalid("Level 2 needs a SearXNG URL"));
     }
     if payload
         .searxng_url
         .as_deref()
         .is_some_and(|url| !valid_searxng_url(url))
     {
-        return invalid("SearXNG URL must be https, or http on a local or private address");
+        return Ok(invalid(
+            "SearXNG URL must be https, or http on a local or private address",
+        ));
     }
     let update = store::Update {
         level: i16::from(payload.level),
         searxng_url: payload.searxng_url,
         internal_domains: payload.internal_domains,
     };
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let mut client = state.pool.get().await?;
     match store::update(&mut client, &update, expected_version, &user_id, Utc::now()).await {
-        Ok(Some(setting)) => setting_response(&state, setting),
-        Ok(None) => problem_response(ProblemDetails::new(
+        Ok(Some(setting)) => Ok(setting_response(&state, setting)),
+        Ok(None) => Ok(problem_response(ProblemDetails::new(
             StatusCode::PRECONDITION_FAILED,
             "stale_setting",
             "The setting changed; reload before saving",
-        )),
+        ))),
         // The store refuses what the checks above let through (domain names).
-        Err(platform_store::StoreError::Query) => {
-            invalid("Internal domains must be lowercase names, at most 50")
-        }
-        Err(_) => unavailable_auth(),
+        Err(platform_store::StoreError::Query) => Ok(invalid(
+            "Internal domains must be lowercase names, at most 50",
+        )),
+        Err(error) => Err(Failure::from(error)),
     }
 }
 
@@ -215,24 +207,24 @@ pub(crate) async fn update_assistant_internet(
 pub(crate) async fn test_assistant_internet(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
-) -> Response {
+) -> Handled {
     let user =
-        match authenticated_permission(&state, &headers, Permission::AssistantAdmin, true).await {
-            Ok((platform_store::console_read::AgentScope::Global, user_id)) => user_id,
-            Ok(_) => return forbidden(),
-            Err(response) => return response,
+        match authenticated_permission(&state, &headers, Permission::AssistantAdmin, true).await? {
+            (platform_store::console_read::AgentScope::Global, user_id) => user_id,
+            _ => return Ok(forbidden()),
         };
-    match crate::assistant::fetch_client::test_search(
+    let (ok, detail) = crate::assistant::fetch_client::test_search(
         &state.pool,
         &state.fetch_socket,
         &state.internet_limits,
         user,
     )
     .await
-    {
-        Ok((ok, detail)) => Json(AssistantInternetTest { ok, detail }).into_response(),
-        Err(_) => unavailable_auth(),
-    }
+    .map_err(|error| match error {
+        platform_assistant::LookupError::Store => Failure::from(platform_store::StoreError::Query),
+        other => internal("internet test", format!("{other:?}")),
+    })?;
+    Ok(Json(AssistantInternetTest { ok, detail }).into_response())
 }
 
 #[cfg(test)]

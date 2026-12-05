@@ -11,9 +11,10 @@ use platform_store::console_auth;
 use crate::access::editor::{authenticated_editor, caller, role_fits, roles_fit};
 use crate::access::people::{Roles, all_roles, held};
 use crate::access::people_roles::account_in_share;
+use crate::http::failure::Handled;
 use crate::http::headers::no_store;
 use crate::{
-    access::guard::{authenticated_permission, unavailable_auth},
+    access::guard::authenticated_permission,
     http::{
         AuthHttpState,
         problem::{ProblemDetails, problem_response},
@@ -25,58 +26,42 @@ use crate::{
 pub(crate) async fn authenticated_service_accounts(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
-) -> Response {
+) -> Handled {
     use chrono::SecondsFormat;
-    let (scope, actor) = match authenticated_permission(
+    let (scope, actor) = authenticated_permission(
         &state,
         &headers,
         crate::Permission::ServiceAccountsRead,
         false,
     )
-    .await
-    {
-        Ok(value) => value,
-        Err(response) => return response,
-    };
+    .await?;
     if !matches!(scope, platform_store::console_read::AgentScope::Global) {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::FORBIDDEN,
             "permission_denied",
             "Access is not available",
-        ));
+        )));
     }
-    let client = match state.pool.get().await {
-        Ok(value) => value,
-        Err(_) => return unavailable_auth(),
-    };
-    let accounts = match console_auth::list_service_accounts(&client).await {
-        Ok(value) => value,
-        Err(_) => return unavailable_auth(),
-    };
+    let client = state.pool.get().await?;
+    let accounts = console_auth::list_service_accounts(&client).await?;
     // Only accounts whose roles all fit inside the caller's share (§4.4).
-    let (Ok(editor), Ok(roles)) = (
-        authenticated_editor(&client, &headers, &actor).await,
-        all_roles(&client).await,
-    ) else {
-        return unavailable_auth();
-    };
+    let (editor, roles) = (
+        authenticated_editor(&client, &headers, &actor).await?,
+        all_roles(&client).await?,
+    );
     let accounts: Vec<_> = accounts
         .into_iter()
         .filter(|account| roles_fit(&editor, &held(&account.role_ids, &roles)))
         .collect();
-    if platform_store::audit::record(
+    platform_store::audit::record(
         &client,
         &actor,
         "service_accounts.viewed",
         Some("service_accounts"),
         "success",
     )
-    .await
-    .is_err()
-    {
-        return unavailable_auth();
-    }
-    no_store(
+    .await?;
+    Ok(no_store(
         Json(crate::ServiceAccountPage {
             items: accounts
                 .into_iter()
@@ -93,7 +78,7 @@ pub(crate) async fn authenticated_service_accounts(
                 .collect(),
         })
         .into_response(),
-    )
+    ))
 }
 
 fn invalid_service_account() -> Response {
@@ -124,18 +109,15 @@ pub(crate) async fn create_authenticated_service_account(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     payload: Result<Json<crate::CreateServiceAccountRequest>, JsonRejection>,
-) -> Response {
+) -> Handled {
     // Authentication, CSRF and permission first: nothing about the body is
     // answered to a caller who may not make the request.
-    let editor = match caller(&state, &headers, true).await {
-        Ok(editor) => editor,
-        Err(response) => return response,
-    };
+    let editor = caller(&state, &headers, true).await?;
     if let Some(response) = editor.denied(crate::Permission::ServiceAccountsManage) {
-        return response;
+        return Ok(response);
     }
     let Ok(Json(request)) = payload else {
-        return invalid_service_account();
+        return Ok(invalid_service_account());
     };
     let name = request.name.trim();
     let mut role_ids = request.role_ids.clone();
@@ -147,26 +129,20 @@ pub(crate) async fn create_authenticated_service_account(
         || role_ids.is_empty()
         || role_ids.len() > 64
     {
-        return invalid_service_account();
+        return Ok(invalid_service_account());
     }
-    let mut client = match state.pool.get().await {
-        Ok(value) => value,
-        Err(_) => return unavailable_auth(),
-    };
-    let roles = match all_roles(&client).await {
-        Ok(roles) => roles,
-        Err(response) => return response,
-    };
+    let mut client = state.pool.get().await?;
+    let roles = all_roles(&client).await?;
     for id in &role_ids {
         let Some(role) = roles.get(id) else {
-            return problem_response(ProblemDetails::new(
+            return Ok(problem_response(ProblemDetails::new(
                 StatusCode::BAD_REQUEST,
                 "unknown_role",
                 "Choose an existing role",
-            ));
+            )));
         };
         if let Err(problem) = role_fits(&editor, role) {
-            return problem_response(problem);
+            return Ok(problem_response(problem));
         }
     }
     let id = match console_auth::create_service_account(
@@ -176,17 +152,16 @@ pub(crate) async fn create_authenticated_service_account(
         &editor.actor,
         Utc::now(),
     )
-    .await
+    .await?
     {
-        Ok(Some(id)) => id,
-        Ok(None) => {
-            return problem_response(ProblemDetails::new(
+        Some(id) => id,
+        None => {
+            return Ok(problem_response(ProblemDetails::new(
                 StatusCode::CONFLICT,
                 "service_account_conflict",
                 "A service account with this name already exists",
-            ));
+            )));
         }
-        Err(_) => return unavailable_auth(),
     };
     let mut response = Json(crate::ServiceAccountView {
         service_account_id: id,
@@ -198,7 +173,7 @@ pub(crate) async fn create_authenticated_service_account(
     })
     .into_response();
     *response.status_mut() = StatusCode::CREATED;
-    no_store(response)
+    Ok(no_store(response))
 }
 
 /// Disables an account and revokes its issued tokens.
@@ -207,49 +182,38 @@ pub(crate) async fn disable_authenticated_service_account(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path(service_account_id): Path<String>,
-) -> Response {
-    let (scope, actor) = match authenticated_permission(
+) -> Handled {
+    let (scope, actor) = authenticated_permission(
         &state,
         &headers,
         crate::Permission::ServiceAccountsManage,
         true,
     )
-    .await
-    {
-        Ok(value) => value,
-        Err(response) => return response,
-    };
+    .await?;
     if !matches!(scope, platform_store::console_read::AgentScope::Global) {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::FORBIDDEN,
             "permission_denied",
             "Access is not available",
-        ));
+        )));
     }
     // An account outside the caller's share is answered as missing (§4.4).
     let service_account_id =
-        match account_in_share(&state, &headers, &actor, &service_account_id).await {
-            Ok(id) => id,
-            Err(response) => return response,
-        };
-    let mut client = match state.pool.get().await {
-        Ok(value) => value,
-        Err(_) => return unavailable_auth(),
-    };
+        account_in_share(&state, &headers, &actor, &service_account_id).await?;
+    let mut client = state.pool.get().await?;
     match console_auth::disable_service_account(
         &mut client,
         &service_account_id,
         &actor,
         Utc::now(),
     )
-    .await
+    .await?
     {
-        Ok(true) => StatusCode::NO_CONTENT.into_response(),
-        Ok(false) => problem_response(ProblemDetails::new(
+        true => Ok(StatusCode::NO_CONTENT.into_response()),
+        false => Ok(problem_response(ProblemDetails::new(
             StatusCode::NOT_FOUND,
             "service_account_not_found",
             "Service account not found or already disabled",
-        )),
-        Err(_) => unavailable_auth(),
+        ))),
     }
 }

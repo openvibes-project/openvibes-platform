@@ -6,7 +6,7 @@
 use axum::{
     extract::{Json, Path, State},
     http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
+    response::IntoResponse,
 };
 use chrono::Utc;
 use platform_store::{
@@ -16,10 +16,10 @@ use platform_store::{
 
 use crate::Permission;
 use crate::access::editor::{Editor, caller};
-use crate::access::guard::unavailable_auth;
 use crate::access::people::{forbidden, last_administrator, user_not_found, visible_person};
 use crate::access::people_types::OneTimePassword;
 use crate::access::users::one_time_credentials;
+use crate::http::failure::{Failure, Handled};
 use crate::http::{
     AuthHttpState,
     headers::no_store,
@@ -38,13 +38,10 @@ pub(crate) async fn disable_person(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path(user_id): Path<String>,
-) -> Response {
-    let (editor, mut client, person) = match managed(&state, &headers, &user_id).await {
-        Ok(found) => found,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let (editor, mut client, person) = managed(&state, &headers, &user_id).await?;
     if person.user_id == editor.actor {
-        return forbidden("You cannot disable your own account");
+        return Ok(forbidden("You cannot disable your own account"));
     }
     let outcome = console_auth::disable_local_user(
         &mut client,
@@ -55,13 +52,12 @@ pub(crate) async fn disable_person(
         "user",
     )
     .await;
-    match outcome {
+    match outcome? {
         // Already disabled is the same as disabled now.
-        Ok(DisableOutcome::Disabled | DisableOutcome::NotFound) => {
-            StatusCode::NO_CONTENT.into_response()
+        DisableOutcome::Disabled | DisableOutcome::NotFound => {
+            Ok(StatusCode::NO_CONTENT.into_response())
         }
-        Ok(DisableOutcome::LastAdministrator) => last_administrator(),
-        Err(_) => unavailable_auth(),
+        DisableOutcome::LastAdministrator => Ok(last_administrator()),
     }
 }
 
@@ -75,16 +71,11 @@ pub(crate) async fn enable_person(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path(user_id): Path<String>,
-) -> Response {
-    let (editor, mut client, person) = match managed(&state, &headers, &user_id).await {
-        Ok(found) => found,
-        Err(response) => return response,
-    };
-    match console_people::enable_user(&mut client, &person.user_id, &editor.actor, Utc::now()).await
-    {
-        Ok(_) => StatusCode::NO_CONTENT.into_response(),
-        Err(_) => unavailable_auth(),
-    }
+) -> Handled {
+    let (editor, mut client, person) = managed(&state, &headers, &user_id).await?;
+    let _ = console_people::enable_user(&mut client, &person.user_id, &editor.actor, Utc::now())
+        .await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 /// Gives a person a one-time password, shown only here: they must set
@@ -99,27 +90,21 @@ pub(crate) async fn reset_password(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path(user_id): Path<String>,
-) -> Response {
-    let (editor, mut client, person) = match managed(&state, &headers, &user_id).await {
-        Ok(found) => found,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let (editor, mut client, person) = managed(&state, &headers, &user_id).await?;
     // Your own password changes with the current one (POST
     // /api/v1/session/password), never by reset.
     if person.user_id == editor.actor {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::FORBIDDEN,
             "use_change_password",
             "Use Change password for your own account",
-        ));
+        )));
     }
     if person.auth_source == "sso" {
-        return crate::sso::managed_by_sso();
+        return Ok(crate::sso::managed_by_sso());
     }
-    let (password, phc) = match one_time_credentials(&state).await {
-        Ok(credentials) => credentials,
-        Err(response) => return response,
-    };
+    let (password, phc) = one_time_credentials(&state).await?;
     let reset = console_people::reset_password(
         &mut client,
         &person.user_id,
@@ -128,15 +113,14 @@ pub(crate) async fn reset_password(
         Utc::now(),
     )
     .await;
-    match reset {
-        Ok(true) => no_store(
+    match reset? {
+        true => Ok(no_store(
             Json(OneTimePassword {
                 one_time_password: password,
             })
             .into_response(),
-        ),
-        Ok(false) => user_not_found(),
-        Err(_) => unavailable_auth(),
+        )),
+        false => Ok(user_not_found()),
     }
 }
 
@@ -146,12 +130,12 @@ async fn managed(
     state: &AuthHttpState,
     headers: &HeaderMap,
     user_id: &str,
-) -> Result<(Editor, platform_store::Client, Person), Response> {
+) -> Result<(Editor, platform_store::Client, Person), Failure> {
     let editor = caller(state, headers, true).await?;
     if let Some(response) = editor.denied(Permission::AccessUsers) {
-        return Err(response);
+        return Err(Failure::from(response));
     }
-    let client = state.pool.get().await.map_err(|_| unavailable_auth())?;
+    let client = state.pool.get().await?;
     let (person, _) = visible_person(&client, &editor, user_id).await?;
     Ok((editor, client, person))
 }

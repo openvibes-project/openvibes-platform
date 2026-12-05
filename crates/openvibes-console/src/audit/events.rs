@@ -8,8 +8,9 @@ use axum::{
 use chrono::Utc;
 
 use super::query::{AuditEventCursorToken, AuditEventListParams};
+use crate::http::failure::Handled;
 use crate::{
-    access::guard::{authenticated_permission, unavailable_auth},
+    access::guard::authenticated_permission,
     http::{
         AuthHttpState,
         problem::{ProblemDetails, problem_response},
@@ -35,7 +36,7 @@ pub(crate) async fn authenticated_audit_events(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     query: Result<Query<AuditEventListParams>, QueryRejection>,
-) -> Response {
+) -> Handled {
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     use chrono::{DateTime, SecondsFormat};
     use platform_store::{
@@ -43,25 +44,21 @@ pub(crate) async fn authenticated_audit_events(
         console_read::{AgentScope, PageLimit},
     };
     let (scope, user_id) =
-        match authenticated_permission(&state, &headers, crate::Permission::AuditRead, false).await
-        {
-            Ok(context) => context,
-            Err(response) => return response,
-        };
+        authenticated_permission(&state, &headers, crate::Permission::AuditRead, false).await?;
     if !matches!(scope, AgentScope::Global) {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::FORBIDDEN,
             "permission_denied",
             "Access is not available",
-        ));
+        )));
     }
     let Query(params) = match query {
         Ok(query) => query,
-        Err(_) => return invalid_query(),
+        Err(_) => return Ok(invalid_query()),
     };
     let since = match DateTime::parse_from_rfc3339(&params.since) {
         Ok(v) => v.with_timezone(&Utc),
-        Err(_) => return invalid_query(),
+        Err(_) => return Ok(invalid_query()),
     };
     let until = match params
         .until
@@ -70,7 +67,7 @@ pub(crate) async fn authenticated_audit_events(
         .transpose()
     {
         Ok(v) => v.map(|v| v.with_timezone(&Utc)),
-        Err(_) => return invalid_query(),
+        Err(_) => return Ok(invalid_query()),
     };
     let now = Utc::now();
     if since > now
@@ -91,26 +88,26 @@ pub(crate) async fn authenticated_audit_events(
                     .all(|b| b.is_ascii_lowercase() || b == b'_' || b == b'.')
         })
     {
-        return invalid_query();
+        return Ok(invalid_query());
     }
     let limit = match PageLimit::new(params.limit.unwrap_or(crate::DEFAULT_PAGE_SIZE)) {
         Some(v) => v,
-        None => return invalid_query(),
+        None => return Ok(invalid_query()),
     };
     let after = match params.cursor.as_deref() {
         None => None,
         Some(encoded) if encoded.len() <= crate::MAX_CURSOR_LENGTH => {
             let decoded = match URL_SAFE_NO_PAD.decode(encoded) {
                 Ok(v) => v,
-                Err(_) => return invalid_query(),
+                Err(_) => return Ok(invalid_query()),
             };
             let token: AuditEventCursorToken = match serde_json::from_slice(&decoded) {
                 Ok(v) => v,
-                Err(_) => return invalid_query(),
+                Err(_) => return Ok(invalid_query()),
             };
             let token_since = match DateTime::parse_from_rfc3339(&token.since) {
                 Ok(v) => v.with_timezone(&Utc),
-                Err(_) => return invalid_query(),
+                Err(_) => return Ok(invalid_query()),
             };
             let token_until = match token
                 .until
@@ -119,7 +116,7 @@ pub(crate) async fn authenticated_audit_events(
                 .transpose()
             {
                 Ok(v) => v.map(|v| v.with_timezone(&Utc)),
-                Err(_) => return invalid_query(),
+                Err(_) => return Ok(invalid_query()),
             };
             if token_since != since
                 || token_until != until
@@ -128,21 +125,18 @@ pub(crate) async fn authenticated_audit_events(
                 || token.result != params.result
                 || token.action_prefix != params.action_prefix
             {
-                return invalid_query();
+                return Ok(invalid_query());
             }
             let at = match DateTime::parse_from_rfc3339(&token.at) {
                 Ok(v) => v.with_timezone(&Utc),
-                Err(_) => return invalid_query(),
+                Err(_) => return Ok(invalid_query()),
             };
             Some(AuditCursor { at, id: token.id })
         }
-        _ => return invalid_query(),
+        _ => return Ok(invalid_query()),
     };
-    let client = match state.pool.get().await {
-        Ok(v) => v,
-        Err(_) => return unavailable_auth(),
-    };
-    let page = match events(
+    let client = state.pool.get().await?;
+    let page = events(
         &client,
         &AuditQuery {
             since,
@@ -155,23 +149,15 @@ pub(crate) async fn authenticated_audit_events(
             limit,
         },
     )
-    .await
-    {
-        Ok(v) => v,
-        Err(_) => return unavailable_auth(),
-    };
-    if platform_store::audit::record(
+    .await?;
+    platform_store::audit::record(
         &client,
         &user_id,
         "audit.accessed",
         Some("audit_events"),
         "success",
     )
-    .await
-    .is_err()
-    {
-        return unavailable_auth();
-    }
+    .await?;
     let next_cursor = page.next.and_then(|cursor| {
         let token = AuditEventCursorToken {
             since: since.to_rfc3339(),
@@ -187,7 +173,7 @@ pub(crate) async fn authenticated_audit_events(
             .map(|v| URL_SAFE_NO_PAD.encode(v))
             .ok()
     });
-    Json(crate::AuditEventPage {
+    Ok(Json(crate::AuditEventPage {
         items: page
             .items
             .into_iter()
@@ -211,7 +197,7 @@ pub(crate) async fn authenticated_audit_events(
             .collect(),
         next_cursor,
     })
-    .into_response()
+    .into_response())
 }
 
 pub(super) fn invalid_query() -> Response {

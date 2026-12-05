@@ -7,8 +7,9 @@ use axum::{
 };
 use chrono::{SecondsFormat, Utc};
 
+use crate::http::failure::Handled;
 use crate::{
-    access::guard::{authenticated_permission, unavailable_auth},
+    access::guard::authenticated_permission,
     http::headers::parse_if_match_version,
     http::{
         AuthHttpState,
@@ -30,42 +31,27 @@ use crate::{
 pub(crate) async fn authenticated_audit_retention(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
-) -> Response {
+) -> Handled {
     let (scope, user_id) =
-        match authenticated_permission(&state, &headers, crate::Permission::AuditRead, false).await
-        {
-            Ok(context) => context,
-            Err(response) => return response,
-        };
+        authenticated_permission(&state, &headers, crate::Permission::AuditRead, false).await?;
     if !matches!(scope, platform_store::console_read::AgentScope::Global) {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::FORBIDDEN,
             "permission_denied",
             "Access is not available",
-        ));
+        )));
     }
-    let client = match state.pool.get().await {
-        Ok(client) => client,
-        Err(_) => return unavailable_auth(),
-    };
-    match platform_store::audit::retention_policy(&client).await {
-        Ok(policy) => {
-            if platform_store::audit::record(
-                &client,
-                &user_id,
-                "audit.accessed",
-                Some("audit_retention"),
-                "success",
-            )
-            .await
-            .is_err()
-            {
-                return unavailable_auth();
-            }
-            retention_policy_response(policy)
-        }
-        Err(_) => unavailable_auth(),
-    }
+    let client = state.pool.get().await?;
+    let policy = platform_store::audit::retention_policy(&client).await?;
+    platform_store::audit::record(
+        &client,
+        &user_id,
+        "audit.accessed",
+        Some("audit_retention"),
+        "success",
+    )
+    .await?;
+    Ok(retention_policy_response(policy))
 }
 
 #[utoipa::path(
@@ -95,63 +81,56 @@ pub(crate) async fn update_authenticated_audit_retention(
         Json<crate::UpdateAuditRetentionRequest>,
         axum::extract::rejection::JsonRejection,
     >,
-) -> Response {
-    let (scope, user_id) = match authenticated_permission(
+) -> Handled {
+    let (scope, user_id) = authenticated_permission(
         &state,
         &headers,
         crate::Permission::AuditRetentionManage,
         true,
     )
-    .await
-    {
-        Ok(context) => context,
-        Err(response) => return response,
-    };
+    .await?;
     if !matches!(scope, platform_store::console_read::AgentScope::Global) {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::FORBIDDEN,
             "permission_denied",
             "Access is not available",
-        ));
+        )));
     }
     let expected_version = match parse_if_match_version(&headers) {
         Ok(Some(version)) => version,
         Ok(None) => {
-            return problem_response(ProblemDetails::new(
+            return Ok(problem_response(ProblemDetails::new(
                 StatusCode::PRECONDITION_REQUIRED,
                 "precondition_required",
                 "If-Match is required",
-            ));
+            )));
         }
         Err(()) => {
-            return problem_response(ProblemDetails::new(
+            return Ok(problem_response(ProblemDetails::new(
                 StatusCode::BAD_REQUEST,
                 "invalid_precondition",
                 "If-Match must contain one quoted policy version",
-            ));
+            )));
         }
     };
     let Json(payload) = match payload {
         Ok(payload) => payload,
         Err(_) => {
-            return problem_response(ProblemDetails::new(
+            return Ok(problem_response(ProblemDetails::new(
                 StatusCode::BAD_REQUEST,
                 "invalid_request",
                 "Retention request is invalid",
-            ));
+            )));
         }
     };
     if !(1..=36_500).contains(&payload.retention_days) {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::BAD_REQUEST,
             "invalid_retention",
             "Retention must be between 1 and 36500 days",
-        ));
+        )));
     }
-    let mut client = match state.pool.get().await {
-        Ok(client) => client,
-        Err(_) => return unavailable_auth(),
-    };
+    let mut client = state.pool.get().await?;
     match platform_store::audit::update_retention_policy(
         &mut client,
         payload.retention_days as i32,
@@ -159,15 +138,14 @@ pub(crate) async fn update_authenticated_audit_retention(
         &user_id,
         Utc::now(),
     )
-    .await
+    .await?
     {
-        Ok(Some(policy)) => retention_policy_response(policy),
-        Ok(None) => problem_response(ProblemDetails::new(
+        Some(policy) => Ok(retention_policy_response(policy)),
+        None => Ok(problem_response(ProblemDetails::new(
             StatusCode::PRECONDITION_FAILED,
             "stale_policy",
             "Audit retention policy changed; reload before saving",
-        )),
-        Err(_) => unavailable_auth(),
+        ))),
     }
 }
 

@@ -6,7 +6,7 @@
 use axum::{
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
+    response::IntoResponse,
 };
 use chrono::Utc;
 use platform_store::{
@@ -17,10 +17,10 @@ use platform_store::{
 
 use crate::Permission;
 use crate::access::editor::{Editor, authenticated_editor, caller, role_fits, roles_fit};
-use crate::access::guard::unavailable_auth;
 use crate::access::people::{
     all_roles, forbidden, held, last_administrator, user_not_found, visible_person,
 };
+use crate::http::failure::{Failure, Handled};
 use crate::http::{
     AuthHttpState,
     problem::{ProblemDetails, problem_response},
@@ -43,7 +43,7 @@ pub(crate) async fn give_user_role(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path((user_id, role_id)): Path<(String, String)>,
-) -> Response {
+) -> Handled {
     change(&state, &headers, Holder::User(user_id), &role_id, true).await
 }
 
@@ -58,7 +58,7 @@ pub(crate) async fn remove_user_role(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path((user_id, role_id)): Path<(String, String)>,
-) -> Response {
+) -> Handled {
     change(&state, &headers, Holder::User(user_id), &role_id, false).await
 }
 
@@ -72,7 +72,7 @@ pub(crate) async fn give_account_role(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path((account_id, role_id)): Path<(String, String)>,
-) -> Response {
+) -> Handled {
     change(
         &state,
         &headers,
@@ -93,7 +93,7 @@ pub(crate) async fn remove_account_role(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path((account_id, role_id)): Path<(String, String)>,
-) -> Response {
+) -> Handled {
     change(
         &state,
         &headers,
@@ -110,45 +110,38 @@ async fn change(
     holder: Holder,
     role_id: &str,
     give: bool,
-) -> Response {
-    let editor = match caller(state, headers, true).await {
-        Ok(editor) => editor,
-        Err(response) => return response,
-    };
+) -> Handled {
+    let editor = caller(state, headers, true).await?;
     if let Some(response) = editor.denied(Permission::AccessGrant) {
-        return response;
+        return Ok(response);
     }
-    let Ok(mut client) = state.pool.get().await else {
-        return unavailable_auth();
-    };
+    let mut client = state.pool.get().await?;
     let id = match &holder {
-        Holder::User(id) => match visible_person(&client, &editor, id).await {
-            Ok((person, _)) if person.user_id == editor.actor => {
-                return forbidden("Nobody can change their own roles");
+        Holder::User(id) => match visible_person(&client, &editor, id).await? {
+            (person, _) if person.user_id == editor.actor => {
+                return Ok(forbidden("Nobody can change their own roles"));
             }
-            Ok((person, _)) if person.auth_source == "sso" && give => {
-                return crate::sso::managed_by_sso();
+            (person, _) if person.auth_source == "sso" && give => {
+                return Ok(crate::sso::managed_by_sso());
             }
-            Ok((person, _)) => person.user_id,
-            Err(response) => return response,
+            (person, _) => person.user_id,
         },
-        Holder::Account(id) => match visible_account(&client, &editor, id).await {
-            Ok(id) => id,
-            Err(response) => return response,
-        },
+        Holder::Account(id) => visible_account(&client, &editor, id).await?,
     };
-    let role = match console_roles::role(&client, role_id).await {
-        Ok(Some(role)) => role,
-        Ok(None) => {
-            return problem_response(ProblemDetails::not_found("role_not_found", "No such role"));
+    let role = match console_roles::role(&client, role_id).await? {
+        Some(role) => role,
+        None => {
+            return Ok(problem_response(ProblemDetails::not_found(
+                "role_not_found",
+                "No such role",
+            )));
         }
-        Err(_) => return unavailable_auth(),
     };
     // ponytail: the share is decided before, not inside, the store's
     // transaction; a concurrent role edit in between is not seen (the last
     // Administrator is still guarded inside it).
     if let Err(problem) = role_fits(&editor, &role) {
-        return problem_response(problem);
+        return Ok(problem_response(problem));
     }
     let principal = match holder {
         Holder::User(_) => Principal::User(&id),
@@ -156,19 +149,19 @@ async fn change(
     };
     let now = Utc::now();
     if give {
-        match console_people::give_role(&mut client, principal, role_id, &editor.actor, now).await {
-            Ok(RoleGift::Given | RoleGift::AlreadyHeld) => StatusCode::NO_CONTENT.into_response(),
-            Ok(RoleGift::NotFound) => user_not_found(),
-            Err(_) => unavailable_auth(),
+        match console_people::give_role(&mut client, principal, role_id, &editor.actor, now).await?
+        {
+            RoleGift::Given | RoleGift::AlreadyHeld => Ok(StatusCode::NO_CONTENT.into_response()),
+            RoleGift::NotFound => Ok(user_not_found()),
         }
     } else {
-        match console_people::remove_role(&mut client, principal, role_id, &editor.actor, now).await
+        match console_people::remove_role(&mut client, principal, role_id, &editor.actor, now)
+            .await?
         {
-            Ok(BindingRevocation::Revoked | BindingRevocation::NotFound) => {
-                StatusCode::NO_CONTENT.into_response()
+            BindingRevocation::Revoked | BindingRevocation::NotFound => {
+                Ok(StatusCode::NO_CONTENT.into_response())
             }
-            Ok(BindingRevocation::LastAdministrator) => last_administrator(),
-            Err(_) => unavailable_auth(),
+            BindingRevocation::LastAdministrator => Ok(last_administrator()),
         }
     }
 }
@@ -182,7 +175,7 @@ pub(crate) async fn visible_account(
     client: &Client,
     editor: &Editor,
     id: &str,
-) -> Result<String, Response> {
+) -> Result<String, Failure> {
     let not_found = || {
         problem_response(ProblemDetails::not_found(
             "service_account_not_found",
@@ -190,18 +183,16 @@ pub(crate) async fn visible_account(
         ))
     };
     if !valid_uuid(id) {
-        return Err(not_found());
+        return Err(Failure::from(not_found()));
     }
-    let accounts = console_auth::list_service_accounts(client)
-        .await
-        .map_err(|_| unavailable_auth())?;
+    let accounts = console_auth::list_service_accounts(client).await?;
     let account = accounts
         .into_iter()
         .find(|a| a.service_account_id.eq_ignore_ascii_case(id))
         .ok_or_else(not_found)?;
     let roles = all_roles(client).await?;
     if !roles_fit(editor, &held(&account.role_ids, &roles)) {
-        return Err(not_found());
+        return Err(Failure::from(not_found()));
     }
     Ok(account.service_account_id)
 }
@@ -215,10 +206,8 @@ pub(crate) async fn account_in_share(
     headers: &HeaderMap,
     actor: &str,
     id: &str,
-) -> Result<String, Response> {
-    let client = state.pool.get().await.map_err(|_| unavailable_auth())?;
-    let editor = authenticated_editor(&client, headers, actor)
-        .await
-        .map_err(|_| unavailable_auth())?;
+) -> Result<String, Failure> {
+    let client = state.pool.get().await?;
+    let editor = authenticated_editor(&client, headers, actor).await?;
     visible_account(&client, &editor, id).await
 }

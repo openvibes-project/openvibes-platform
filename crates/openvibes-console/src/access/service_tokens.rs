@@ -9,9 +9,10 @@ use chrono::Utc;
 use platform_store::console_auth;
 
 use crate::access::people_roles::account_in_share;
+use crate::http::failure::{Handled, internal};
 use crate::http::headers::no_store;
 use crate::{
-    access::guard::{authenticated_permission, unavailable_auth},
+    access::guard::authenticated_permission,
     http::{
         AuthHttpState,
         problem::{ProblemDetails, problem_response},
@@ -24,60 +25,45 @@ pub(crate) async fn authenticated_service_tokens(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path(service_account_id): Path<String>,
-) -> Response {
+) -> Handled {
     use chrono::SecondsFormat;
-    let (scope, actor) = match authenticated_permission(
+    let (scope, actor) = authenticated_permission(
         &state,
         &headers,
         crate::Permission::ServiceAccountsRead,
         false,
     )
-    .await
-    {
-        Ok(value) => value,
-        Err(response) => return response,
-    };
+    .await?;
     if !matches!(scope, platform_store::console_read::AgentScope::Global) {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::FORBIDDEN,
             "permission_denied",
             "Access is not available",
-        ));
+        )));
     }
     // An account outside the caller's share is answered as missing (§4.4).
     let service_account_id =
-        match account_in_share(&state, &headers, &actor, &service_account_id).await {
-            Ok(id) => id,
-            Err(response) => return response,
-        };
-    let client = match state.pool.get().await {
-        Ok(value) => value,
-        Err(_) => return unavailable_auth(),
-    };
-    let tokens = match console_auth::list_service_tokens(&client, &service_account_id).await {
-        Ok(Some(value)) => value,
-        Ok(None) => {
-            return problem_response(ProblemDetails::new(
+        account_in_share(&state, &headers, &actor, &service_account_id).await?;
+    let client = state.pool.get().await?;
+    let tokens = match console_auth::list_service_tokens(&client, &service_account_id).await? {
+        Some(value) => value,
+        None => {
+            return Ok(problem_response(ProblemDetails::new(
                 StatusCode::NOT_FOUND,
                 "service_account_not_found",
                 "Service account not found",
-            ));
+            )));
         }
-        Err(_) => return unavailable_auth(),
     };
-    if platform_store::audit::record(
+    platform_store::audit::record(
         &client,
         &actor,
         "service_tokens.viewed",
         Some(&service_account_id),
         "success",
     )
-    .await
-    .is_err()
-    {
-        return unavailable_auth();
-    }
-    no_store(
+    .await?;
+    Ok(no_store(
         Json(crate::ServiceTokenPage {
             items: tokens
                 .into_iter()
@@ -95,7 +81,7 @@ pub(crate) async fn authenticated_service_tokens(
                 .collect(),
         })
         .into_response(),
-    )
+    ))
 }
 
 /// Issues an expiring service bearer secret once.
@@ -117,7 +103,7 @@ pub(crate) async fn create_authenticated_service_token(
     headers: HeaderMap,
     Path(service_account_id): Path<String>,
     payload: Result<Json<crate::CreateServiceTokenRequest>, JsonRejection>,
-) -> Response {
+) -> Handled {
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     use chrono::Duration;
     use ring::{
@@ -125,39 +111,32 @@ pub(crate) async fn create_authenticated_service_token(
         rand::{SecureRandom, SystemRandom},
     };
     use zeroize::Zeroize;
-    let (scope, actor) = match authenticated_permission(
+    let (scope, actor) = authenticated_permission(
         &state,
         &headers,
         crate::Permission::ServiceAccountsTokens,
         true,
     )
-    .await
-    {
-        Ok(value) => value,
-        Err(response) => return response,
-    };
+    .await?;
     if !matches!(scope, platform_store::console_read::AgentScope::Global) {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::FORBIDDEN,
             "permission_denied",
             "Access is not available",
-        ));
+        )));
     }
     // An account outside the caller's share is answered as missing (§4.4).
     let service_account_id =
-        match account_in_share(&state, &headers, &actor, &service_account_id).await {
-            Ok(id) => id,
-            Err(response) => return response,
-        };
+        account_in_share(&state, &headers, &actor, &service_account_id).await?;
     let Ok(Json(request)) = payload else {
-        return invalid_service_token();
+        return Ok(invalid_service_token());
     };
     let label = request.label.trim();
     if !(1..=8760).contains(&request.expires_in_hours)
         || label.chars().count() > 128
         || label.chars().any(char::is_control)
     {
-        return invalid_service_token();
+        return Ok(invalid_service_token());
     }
     let Some(idempotency_key) = headers
         .get("idempotency-key")
@@ -166,16 +145,16 @@ pub(crate) async fn create_authenticated_service_token(
             (16..=128).contains(&key.len()) && key.bytes().all(|byte| byte.is_ascii_graphic())
         })
     else {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::BAD_REQUEST,
             "idempotency_key_required",
             "Provide an Idempotency-Key header between 16 and 128 visible ASCII characters",
-        ));
+        )));
     };
     let mut secret = [0u8; 32];
-    if SystemRandom::new().fill(&mut secret).is_err() {
-        return unavailable_auth();
-    }
+    SystemRandom::new()
+        .fill(&mut secret)
+        .map_err(|error| internal("random token", error))?;
     let token = zeroize::Zeroizing::new(format!("ovc_{}", URL_SAFE_NO_PAD.encode(secret)));
     let hash = crate::access::auth::session_digest(token.as_str());
     secret.zeroize();
@@ -189,11 +168,8 @@ pub(crate) async fn create_authenticated_service_token(
             .unwrap_or_default();
     let mut request_hash = [0u8; 32];
     request_hash.copy_from_slice(digest::digest(&digest::SHA256, &request_bytes).as_ref());
-    let mut client = match state.pool.get().await {
-        Ok(value) => value,
-        Err(_) => return unavailable_auth(),
-    };
-    let creation = match console_auth::create_service_token(
+    let mut client = state.pool.get().await?;
+    let creation = console_auth::create_service_token(
         &mut client,
         &console_auth::NewServiceToken {
             service_account_id: &service_account_id,
@@ -206,11 +182,7 @@ pub(crate) async fn create_authenticated_service_token(
             request_sha256: &request_hash,
         },
     )
-    .await
-    {
-        Ok(value) => value,
-        Err(_) => return unavailable_auth(),
-    };
+    .await?;
     let (status, token_id, expiry, secret, replayed) = match creation {
         console_auth::ServiceTokenCreation::Created { token_id } => (
             StatusCode::CREATED,
@@ -224,18 +196,18 @@ pub(crate) async fn create_authenticated_service_token(
             expires_at,
         } => (StatusCode::OK, token_id, expires_at, None, true),
         console_auth::ServiceTokenCreation::Conflict => {
-            return problem_response(ProblemDetails::new(
+            return Ok(problem_response(ProblemDetails::new(
                 StatusCode::CONFLICT,
                 "idempotency_conflict",
                 "This Idempotency-Key was already used with different token settings",
-            ));
+            )));
         }
         console_auth::ServiceTokenCreation::MissingAccount => {
-            return problem_response(ProblemDetails::new(
+            return Ok(problem_response(ProblemDetails::new(
                 StatusCode::NOT_FOUND,
                 "service_account_not_found",
                 "Service account not found or disabled",
-            ));
+            )));
         }
     };
     let mut response = (
@@ -252,7 +224,7 @@ pub(crate) async fn create_authenticated_service_token(
     response
         .headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    response
+    Ok(response)
 }
 
 /// Revokes one service bearer token.
@@ -261,35 +233,25 @@ pub(crate) async fn revoke_authenticated_service_token(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
     Path((service_account_id, token_id)): Path<(String, String)>,
-) -> Response {
-    let (scope, actor) = match authenticated_permission(
+) -> Handled {
+    let (scope, actor) = authenticated_permission(
         &state,
         &headers,
         crate::Permission::ServiceAccountsTokens,
         true,
     )
-    .await
-    {
-        Ok(value) => value,
-        Err(response) => return response,
-    };
+    .await?;
     if !matches!(scope, platform_store::console_read::AgentScope::Global) {
-        return problem_response(ProblemDetails::new(
+        return Ok(problem_response(ProblemDetails::new(
             StatusCode::FORBIDDEN,
             "permission_denied",
             "Access is not available",
-        ));
+        )));
     }
     // An account outside the caller's share is answered as missing (§4.4).
     let service_account_id =
-        match account_in_share(&state, &headers, &actor, &service_account_id).await {
-            Ok(id) => id,
-            Err(response) => return response,
-        };
-    let mut client = match state.pool.get().await {
-        Ok(value) => value,
-        Err(_) => return unavailable_auth(),
-    };
+        account_in_share(&state, &headers, &actor, &service_account_id).await?;
+    let mut client = state.pool.get().await?;
     match console_auth::revoke_service_token(
         &mut client,
         &service_account_id,
@@ -297,15 +259,14 @@ pub(crate) async fn revoke_authenticated_service_token(
         &actor,
         Utc::now(),
     )
-    .await
+    .await?
     {
-        Ok(true) => StatusCode::NO_CONTENT.into_response(),
-        Ok(false) => problem_response(ProblemDetails::new(
+        true => Ok(StatusCode::NO_CONTENT.into_response()),
+        false => Ok(problem_response(ProblemDetails::new(
             StatusCode::NOT_FOUND,
             "service_token_not_found",
             "Service token not found or already revoked",
-        )),
-        Err(_) => unavailable_auth(),
+        ))),
     }
 }
 

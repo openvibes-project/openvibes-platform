@@ -144,3 +144,35 @@ async fn sharers_list_the_roles_they_hold_and_see_the_shared_role_by_name() {
     assert_eq!(list["items"][0]["roles"][0]["name"], "Sharers", "{list}");
     fx.db.drop().await;
 }
+
+#[tokio::test]
+async fn a_failing_read_is_the_databases_problem_not_sign_in() {
+    // #573: after sign-in, a read that fails (here its table is gone) says
+    // so, not "Authentication is temporarily unavailable".
+    let Some(fx) = Fx::new().await else { return };
+    let uris = ["/api/v1/service-accounts", "/api/v1/dashboards"];
+    for uri in uris {
+        assert_eq!(
+            fx.call(&fx.admin, "GET", uri, None).await.0,
+            StatusCode::OK,
+            "{uri}"
+        );
+    }
+    let client = fx.db.pool.get().await.unwrap();
+    client
+        .batch_execute(
+            "ALTER TABLE console_service_accounts RENAME TO console_service_accounts_gone;
+             ALTER TABLE console_dashboards RENAME TO console_dashboards_gone",
+        )
+        .await
+        .unwrap();
+    for uri in uris {
+        let (status, body) = fx.call(&fx.admin, "GET", uri, None).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{uri}: {body}");
+        assert_eq!(body["code"], "store_unavailable", "{uri}");
+    }
+    // Sign-in itself still works: the session answers.
+    let (status, _) = fx.call(&fx.admin, "GET", "/api/v1/session", None).await;
+    assert_eq!(status, StatusCode::OK);
+    fx.db.drop().await;
+}
