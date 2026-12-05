@@ -111,6 +111,9 @@ done
 # This host is the appliance: the admin TUI shows System and Log out.
 install -d -m 0755 /etc/openvibes
 : > /etc/openvibes/appliance
+# Automatic updates as shipped (#675): the hourly timer follows
+# Appliance settings › Updates (both on, security fixes, 03:00–05:00).
+systemctl enable openvibes-auto-update.timer
 
 # SSH (#562): only the first account may sign in with a password; every
 # other account uses keys. System > SSH rewrites this file the same way.

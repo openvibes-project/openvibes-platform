@@ -50,6 +50,17 @@ pub fn check_version(version: &str) -> Result<(), String> {
     }
 }
 
+/// `0.3.3` newer than `0.3.2`: numeric parts first, then the text.
+// ponytail: a pre-release suffix compares as text; enough for our tags.
+pub fn newer(candidate: &str, installed: &str) -> bool {
+    let key = |v: &str| -> Vec<u64> {
+        v.split(['.', '-'])
+            .map(|p| p.parse().unwrap_or(0))
+            .collect()
+    };
+    key(candidate) > key(installed)
+}
+
 pub fn file_name(version: &str) -> String {
     format!("{TREE}-{version}.tar")
 }

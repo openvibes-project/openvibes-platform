@@ -1,0 +1,11 @@
+[Unit]
+Description=Hourly check for the appliance's automatic updates
+
+[Timer]
+# Hourly: the run itself checks the window chosen in Appliance settings ›
+# Updates and runs once inside it.
+OnCalendar=hourly
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

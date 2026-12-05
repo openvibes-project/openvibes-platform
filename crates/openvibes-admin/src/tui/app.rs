@@ -367,6 +367,7 @@ impl<H: Host> App<H> {
                 Screen::Network => self.network_key(key),
                 Screen::Time => self.time_key(key),
                 Screen::Ssh => self.ssh_key(key),
+                Screen::Updates => self.updates_key(key),
                 Screen::LoginPassword => self.login_password_key(key),
                 Screen::OsAccess => self.os_access_key(key),
                 Screen::Status => self.status_key(key),
@@ -438,6 +439,11 @@ impl<H: Host> App<H> {
     /// Reads again what the helper writes for the TUI (the half-done mark).
     pub(super) fn files_changed(&mut self) {
         self.half_done = super::maint::update_half_done(&self.root);
+        // The appliance's automatic updates, for Home's line (#675).
+        if self.host.is_appliance() {
+            self.maint.updates.saved = platform_host::updates::Updates::load(&self.root);
+            self.maint.updates.latest = crate::setup::auto_update::latest_seen(&self.root);
+        }
         self.restart_needed = self
             .host
             .os_info()

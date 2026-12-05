@@ -42,7 +42,7 @@ fn the_appliance_adds_system_and_ends_in_log_out() {
     let text = body(&app);
     assert!(
         text.contains("Appliance settings")
-            && text.contains("network, time, SSH, OS access, restart"),
+            && text.contains("network, time, SSH, updates, OS access"),
         "{text}"
     );
     assert!(text.contains("Log out"), "{text}");
@@ -78,7 +78,8 @@ fn system_opens_with_restart_and_shut_down() {
 fn restart_asks_on_no_then_runs_the_verb() {
     let mut app = appliance(vec![Ok("done\trestarting\n".into())]);
     app.nav.go(Screen::System);
-    // OS access sits above Restart (#566).
+    // Updates (#675) and OS access (#566) sit above Restart.
+    app.key(Key::Down);
     app.key(Key::Down);
     app.key(Key::Down);
     app.key(Key::Enter);
@@ -95,7 +96,8 @@ fn restart_asks_on_no_then_runs_the_verb() {
 fn shut_down_asks_and_declining_runs_nothing() {
     let mut app = appliance(vec![]);
     app.nav.go(Screen::System);
-    // OS access sits above Restart (#566).
+    // Updates (#675) and OS access (#566) sit above Restart.
+    app.key(Key::Down);
     app.key(Key::Down);
     app.key(Key::Down);
     app.key(Key::Down);
@@ -110,7 +112,8 @@ fn shut_down_asks_and_declining_runs_nothing() {
 fn shut_down_runs_its_own_verb() {
     let mut app = appliance(vec![Ok("done\tshutting down\n".into())]);
     app.nav.go(Screen::System);
-    // OS access sits above Restart (#566).
+    // Updates (#675) and OS access (#566) sit above Restart.
+    app.key(Key::Down);
     app.key(Key::Down);
     app.key(Key::Down);
     app.key(Key::Down);
@@ -130,7 +133,8 @@ fn a_failed_shut_down_says_why_and_can_be_tried_again() {
         Ok("done\tshutting down\n".into()),
     ]);
     app.nav.go(Screen::System);
-    // OS access sits above Restart (#566).
+    // Updates (#675) and OS access (#566) sit above Restart.
+    app.key(Key::Down);
     app.key(Key::Down);
     app.key(Key::Down);
     app.key(Key::Down);
@@ -154,7 +158,8 @@ fn a_failed_restart_does_not_hide_the_entries_when_the_page_is_opened_again() {
     app.key(Key::Down);
     app.key(Key::Down);
     app.key(Key::Enter);
-    // OS access sits above Restart (#566).
+    // Updates (#675) and OS access (#566) sit above Restart.
+    app.key(Key::Down);
     app.key(Key::Down);
     app.key(Key::Down);
     app.key(Key::Enter);
@@ -173,6 +178,7 @@ fn a_failed_restart_does_not_hide_the_entries_when_the_page_is_opened_again() {
     app.key(Key::Down);
     app.key(Key::Down);
     app.key(Key::Down);
+    app.key(Key::Down);
     app.key(Key::Enter);
     assert!(screen(&app).contains("Shut the appliance down?"));
 }
@@ -181,7 +187,8 @@ fn a_failed_restart_does_not_hide_the_entries_when_the_page_is_opened_again() {
 fn a_failed_shut_down_does_not_show_on_the_operating_system_page() {
     let mut app = appliance(vec![Err(HostError::Failed("no".into()))]);
     app.nav.go(Screen::System);
-    // OS access sits above Restart (#566).
+    // Updates (#675) and OS access (#566) sit above Restart.
+    app.key(Key::Down);
     app.key(Key::Down);
     app.key(Key::Down);
     app.key(Key::Down);

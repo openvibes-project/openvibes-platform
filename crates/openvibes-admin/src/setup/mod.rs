@@ -10,6 +10,7 @@ mod assistant;
 mod auto_agent;
 mod auto_migrate;
 mod auto_rules;
+pub(crate) mod auto_update;
 pub(crate) mod backup;
 pub(crate) mod base;
 #[cfg(test)]
@@ -401,6 +402,17 @@ pub fn upgrade_migrate() -> ExitCode {
     } else {
         ExitCode::FAILURE
     }
+}
+
+/// `helper auto-update`: the journal lines; exit 0 (the next hour tries again).
+pub fn auto_update_now() -> ExitCode {
+    let root = Path::new("/");
+    let plan = load_plan(root).ok();
+    let clock = || chrono::Local::now().naive_local();
+    for line in auto_update::run(&SystemRunner, root, plan.as_ref(), clock) {
+        println!("{line}");
+    }
+    ExitCode::SUCCESS
 }
 
 /// `helper remove-step STEP …`.

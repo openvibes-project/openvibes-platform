@@ -75,6 +75,8 @@ pub enum Call {
     TimeSet(Vec<String>),
     /// `ssh-set ARGS`.
     SshSet(Vec<String>),
+    /// `updates-set ARGS`.
+    UpdatesSet(Vec<String>),
     /// `login-password`; the new password goes on stdin.
     LoginPassword(Bundle),
 }
@@ -203,6 +205,7 @@ pub fn execute<H: Host>(host: &H, call: &Call, secret: &Secret) -> Result<String
         Call::HostnameSet(name) => host.privileged(Privileged::HostnameSet(name), secret),
         Call::TimeSet(args) => host.privileged(Privileged::TimeSet(args), secret),
         Call::SshSet(args) => host.privileged(Privileged::SshSet(args), secret),
+        Call::UpdatesSet(args) => host.privileged(Privileged::UpdatesSet(args), secret),
         Call::LoginPassword(new) => {
             let new = Secret::new(String::clone(&new.0));
             host.privileged(Privileged::LoginPassword(&new), secret)
@@ -235,6 +238,7 @@ pub fn state_of(call: &Call, result: &Result<String, HostError>) -> StepState {
             | Call::HostnameSet(_)
             | Call::TimeSet(_)
             | Call::SshSet(_)
+            | Call::UpdatesSet(_)
             | Call::LoginPassword(_),
             Ok(out),
         ) => StepState::parse(out.trim_end()).unwrap_or_else(|| {

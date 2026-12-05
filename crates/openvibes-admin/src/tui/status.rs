@@ -378,7 +378,7 @@ impl<H: Host> App<H> {
             };
             (mark, style, format!("{things} attention · see Status"))
         };
-        Line::from(vec![
+        let mut spans = vec![
             Span::raw("    "),
             Span::styled(mark, style),
             if self.message.is_some() {
@@ -386,7 +386,13 @@ impl<H: Host> App<H> {
             } else {
                 Span::raw(text)
             },
-        ])
+        ];
+        // The appliance: when a newer release installs by itself (#675).
+        if let Some(note) = self.maint.updates.home_note() {
+            spans.push(Span::styled("   ▲ ", self.theme.yellow()));
+            spans.push(Span::raw(note));
+        }
+        Line::from(spans)
     }
 
     /// Remembers the highlighted item before Status is left.

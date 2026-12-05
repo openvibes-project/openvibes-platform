@@ -50,16 +50,7 @@ pub fn parse(detail: &str) -> Option<Option<Release>> {
     }))
 }
 
-/// `0.3.3` newer than `0.3.2`: numeric parts first, then the text.
-// ponytail: a pre-release suffix compares as text; enough for our tags.
-pub fn newer(candidate: &str, installed: &str) -> bool {
-    let key = |v: &str| -> Vec<u64> {
-        v.split(['.', '-'])
-            .map(|p| p.parse().unwrap_or(0))
-            .collect()
-    };
-    key(candidate) > key(installed)
-}
+pub use crate::setup::appliance_update::newer;
 
 pub fn check_work() -> Work {
     Work::new(Kind::Release, vec![Call::UpdateCheck])
