@@ -240,8 +240,6 @@ install -D -m 0644 $S/packaging/rpm/openvibes-maintenance.service %{buildroot}%{
 install -D -m 0644 $S/packaging/rpm/openvibes-maintenance.timer %{buildroot}%{_unitdir}/openvibes-maintenance.timer
 install -D -m 0644 $S/packaging/rpm/openvibes-certificates.service %{buildroot}%{_unitdir}/openvibes-certificates.service
 install -D -m 0644 $S/packaging/rpm/openvibes-certificates.timer %{buildroot}%{_unitdir}/openvibes-certificates.timer
-%{_unitdir}/openvibes-auto-update.service
-%{_unitdir}/openvibes-auto-update.timer
 install -D -m 0644 $S/packaging/rpm/openvibes-auto-update.service %{buildroot}%{_unitdir}/openvibes-auto-update.service
 install -D -m 0644 $S/packaging/rpm/openvibes-auto-update.timer %{buildroot}%{_unitdir}/openvibes-auto-update.timer
 install -D -m 0644 $S/packaging/rpm/openvibes-migrate.service %{buildroot}%{_unitdir}/openvibes-migrate.service
@@ -575,6 +573,8 @@ fi
 %{_unitdir}/openvibes-maintenance.timer
 %{_unitdir}/openvibes-certificates.service
 %{_unitdir}/openvibes-certificates.timer
+%{_unitdir}/openvibes-auto-update.service
+%{_unitdir}/openvibes-auto-update.timer
 %{_unitdir}/openvibes-migrate.service
 %{_unitdir}/openvibes-rules-apply.service
 %{_sysusersdir}/openvibes-admin.conf
