@@ -95,9 +95,18 @@ made with samael's own identity provider, then broken one way at a time),
 - Turning it off without the console: `openvibes-admin sso status` prints
   `on`, `off` or `not set up`; `openvibes-admin sso off` sets the stored
   switch off (audited as `settings.changed`; `already off` or `not set up`
-  change nothing). The TUI's Maintenance › Console sign-in shows the state
-  and has "Turn single sign-on off" (helper verb `sso-off`, asks for the sudo
+  change nothing; `off` also turns password sign-in on again). The TUI's
+  Maintenance › Console sign-in shows the state on its Single sign-on row,
+  where Enter turns it off (helper verb `sso-off`, asks for the sudo
   password like the password reset).
+- Password sign-in (#691, `sso.password_signin`): on as shipped; off only
+  while single sign-on is on, and then nobody signs in with a password,
+  the local admin included; the login page shows only the single sign-on
+  button. Turning single sign-on off turns it on again, and so does the
+  TUI's Password sign-in row (helper verb `passwords-on`, `openvibes-admin
+  sso passwords-on`) when the identity provider breaks. The login page puts
+  single sign-on below the password form. See
+  [console-auth-http.md](console-auth-http.md#two-step-sign-in-691).
 
 ## OpenID Connect (#690)
 

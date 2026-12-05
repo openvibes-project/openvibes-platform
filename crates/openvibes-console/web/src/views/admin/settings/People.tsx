@@ -40,7 +40,8 @@ export function People() {
             { key: "roles", header: "Roles", render: (p) => <span className="row row--wrap people-roles">{p.roles.length === 0 ? <span className="subtle">No roles</span> : p.roles.map((r) => (
               <span key={r.role_id} className="badge badge--accent badge--plain">{r.name}<span className="people-roles__where"> · {hostsSummary(r.reach)}</span></span>
             ))}</span> },
-            { key: "signs-in", header: "Signs in with", width: "150px", sort: (p) => signsIn(p.auth_source), render: (p) => <span className="subtle">{signsIn(p.auth_source)}</span> },
+            { key: "signs-in", header: "Signs in with", width: "150px", sort: (p) => signsIn(p.auth_source, p.two_step),
+              render: (p) => <span className={p.two_step === "required_not_set_up" ? "text-warn" : "subtle"}>{signsIn(p.auth_source, p.two_step)}</span> },
             { key: "status", header: "Status", width: "110px", sort: (p) => Number(!p.enabled), render: (p) => <span className={p.enabled ? "badge badge--ok" : "badge badge--plain"}>{p.enabled ? "Active" : "Disabled"}</span> },
             { key: "seen", header: "Last sign-in", width: "140px", sort: (p) => p.last_sign_in_at ?? "", render: (p) => (p.last_sign_in_at ? <Ago value={p.last_sign_in_at} /> : <span className="subtle">Never</span>) },
           ]} />

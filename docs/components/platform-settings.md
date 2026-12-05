@@ -28,7 +28,7 @@ the service reads them once at start. General (console reads them itself): `supp
 the single sign-on ones (`sso.*`, 8, all `Live`: `enabled`, `idp_entity_id`,
 `idp_sso_url`, `idp_certificates` (PEM text, at most three certificates,
 checked for shape here and parsed by the console), the group, name and email
-attribute names, and `remove_inactive_days`). Vulnerability feeds (all live): feed mirror address
+attribute names, and `remove_inactive_days`; since #690 the protocol and OpenID Connect's seven; since #691 `password_signin`, on as shipped, which the console lets turn off only while single sign-on is on), two-step sign-in (#691: `two_step.required`, a choice of `nobody`, `everyone` or `roles`, and `two_step.required_roles`, `Text::RoleListOrEmpty`: role ids separated by commas). Vulnerability feeds (all live): feed mirror address
 (`vulns.feed_mirror_url`, empty by default), check interval,
 metalink URL, architecture, proxy, largest download (MiB), KEV, EPSS, NVD,
 EUVD and OSV addresses, largest OSV download (MiB), and the NVD API key (a

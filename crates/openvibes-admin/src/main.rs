@@ -31,6 +31,7 @@ mod token;
 mod tui;
 mod tune;
 mod tune_run;
+mod two_step;
 mod user;
 mod vulns;
 
@@ -109,10 +110,16 @@ enum Command {
         #[command(subcommand)]
         command: user::UserCommand,
     },
-    /// Single sign-on: its state, and turning it off.
+    /// Single sign-on: its state, turning it off, and password sign-in.
     Sso {
         #[command(subcommand)]
         command: sso::SsoCommand,
+    },
+    /// Two-step sign-in: a user's state, and resetting it.
+    #[command(name = "two-step")]
+    TwoStep {
+        #[command(subcommand)]
+        command: two_step::TwoStepCommand,
     },
     /// Vulnerability feeds: import (offline) and status.
     Feeds {
@@ -232,6 +239,7 @@ impl Command {
             Self::Rules { command } => command.name(),
             Self::User { command } => command.name(),
             Self::Sso { command } => command.name(),
+            Self::TwoStep { command } => command.name(),
             Self::Feeds { command } => command.name(),
             Self::Vulns { command } => command.name(),
             Self::Import { .. } => "import",
@@ -430,6 +438,10 @@ async fn main() -> ExitCode {
             Ok(()) => sso::run(command, &mut client, &actor).await,
             Err(error) => (Err(error), None),
         },
+        Command::TwoStep { command } => match require_current_schema(&client).await {
+            Ok(()) => two_step::run(command, &mut client, &actor).await,
+            Err(error) => (Err(error), None),
+        },
         Command::Feeds { command } => match require_current_schema(&client).await {
             Ok(()) => vulns::run_feeds(command, &mut client).await,
             Err(error) => (Err(error), None),
@@ -572,6 +584,8 @@ const STATUS_READS: &[&str] = &[
     "rules trust list",
     "agent list",
     "sso status",
+    "sso passwords",
+    "two-step status",
 ];
 
 async fn run(command: &Command, client: &mut platform_store::Client) -> Result<String, String> {
@@ -600,6 +614,7 @@ async fn run(command: &Command, client: &mut platform_store::Client) -> Result<S
         | Command::Rules { .. }
         | Command::User { .. }
         | Command::Sso { .. }
+        | Command::TwoStep { .. }
         | Command::Feeds { .. }
         | Command::Vulns { .. }
         | Command::Import { .. }

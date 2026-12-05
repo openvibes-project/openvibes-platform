@@ -30,15 +30,18 @@ pub const OIDC_GROUPS_CLAIM: &str = "sso.oidc_groups_claim";
 pub const OIDC_NAME_CLAIM: &str = "sso.oidc_name_claim";
 /// The ID token claim with the email address.
 pub const OIDC_EMAIL_CLAIM: &str = "sso.oidc_email_claim";
+/// Whether usernames and passwords sign in too (#691); off only while
+/// single sign-on is on.
+pub const PASSWORD_SIGNIN: &str = "sso.password_signin";
 
 const SECTION: &str = "Single sign-on";
 
-pub(crate) static DEFINITIONS: [Definition; 15] = [
+pub(crate) static DEFINITIONS: [Definition; 16] = [
     Definition {
         key: ENABLED,
         section: SECTION,
         label: "Single sign-on",
-        help: "Needs the entity ID, sign-in address and a current certificate below (SAML), or the issuer, client ID and secret and a passing check (OpenID Connect). The login page then offers single sign-on. The local admin always signs in with a password.",
+        help: "Needs the entity ID, sign-in address and a current certificate below (SAML), or the issuer, client ID and secret and a passing check (OpenID Connect). The login page then offers single sign-on below the password form. Turning it off turns password sign-in on again.",
         kind: Kind::Bool { default: false },
         applies: Applies::Live,
     },
@@ -51,6 +54,14 @@ pub(crate) static DEFINITIONS: [Definition; 15] = [
             options: &["saml", "oidc"],
             default: "saml",
         },
+        applies: Applies::Live,
+    },
+    Definition {
+        key: PASSWORD_SIGNIN,
+        section: SECTION,
+        label: "Password sign-in",
+        help: "On: the login page also takes usernames and passwords, the local admin's included. Off: single sign-on only. Turning single sign-on off turns passwords on again, and the admin tool can do it too (Maintenance › Console sign-in, over SSH or at the console).",
+        kind: Kind::Bool { default: true },
         applies: Applies::Live,
     },
     Definition {

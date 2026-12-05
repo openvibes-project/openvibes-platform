@@ -180,3 +180,27 @@ fn certificate_text_holds_up_to_three_pem_blocks_and_nothing_else() {
             .is_err()
     );
 }
+
+#[test]
+fn two_step_roles_are_role_ids_separated_by_commas() {
+    let roles = find("two_step.required_roles").unwrap();
+    for good in ["", "admin", "admin,analyst", "soc_lead,admin2"] {
+        assert!(roles.check(&json!(good)).is_ok(), "{good}");
+    }
+    for bad in [
+        "Admin",
+        "admin,",
+        ",admin",
+        "admin analyst",
+        "1admin",
+        "a-b",
+    ] {
+        assert!(roles.check(&json!(bad)).is_err(), "{bad}");
+    }
+    let required = find("two_step.required").unwrap();
+    assert_eq!(required.default_value(), json!("nobody"));
+    assert_eq!(
+        find("sso.password_signin").unwrap().default_value(),
+        json!(true)
+    );
+}

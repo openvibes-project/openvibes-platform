@@ -26,6 +26,8 @@ pub enum Text {
     Plain,
     /// Up to three PEM certificates (several lines); empty means none.
     CertificatesOrEmpty,
+    /// Role ids separated by commas; empty means none.
+    RoleListOrEmpty,
 }
 
 /// A setting's type and limits.
@@ -192,6 +194,7 @@ fn check_text(check: Text, text: &str) -> Result<(), String> {
         },
         Text::Plain => Ok(()),
         Text::CertificatesOrEmpty => Ok(()),
+        Text::RoleListOrEmpty => check_roles(text),
         Text::Arch => {
             if !text.is_empty() && text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
                 Ok(())
@@ -207,6 +210,22 @@ pub const MAX_CERTIFICATES: usize = 3;
 const MAX_CERTIFICATES_TEXT: usize = 16 * 1024;
 
 /// PEM `CERTIFICATE` blocks and nothing else; the console parses them.
+/// Role ids (`[a-z][a-z0-9_]{0,63}`) separated by commas, at most 64.
+fn check_roles(text: &str) -> Result<(), String> {
+    let id = |role: &str| {
+        role.len() <= 64
+            && role.starts_with(|c: char| c.is_ascii_lowercase())
+            && role
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+    };
+    if text.is_empty() || (text.split(',').count() <= 64 && text.split(',').all(id)) {
+        Ok(())
+    } else {
+        Err("Use role ids separated by commas".into())
+    }
+}
+
 fn check_certificates(text: &str) -> Result<(), String> {
     const BEGIN: &str = "-----BEGIN CERTIFICATE-----";
     const END: &str = "-----END CERTIFICATE-----";

@@ -340,7 +340,7 @@ describe("demo general settings", () => {
   it("lists, saves with an audit line, and refuses like the server", async () => {
     const server = createDemoServer({ persona: "admin" });
     const first = await json(await server.handle("GET", "/api/v1/settings"));
-    expect((first.items as { key: string; value: unknown }[]).map((i) => [i.key, i.value])).toEqual([["suppressions.require_approval", false], ["sso.remove_inactive_days", 90]]);
+    expect((first.items as { key: string; value: unknown }[]).map((i) => [i.key, i.value])).toEqual([["suppressions.require_approval", false], ["two_step.required", "nobody"], ["two_step.required_roles", ""], ["sso.remove_inactive_days", 90]]);
     const saved = await server.handle("PATCH", "/api/v1/settings/suppressions.require_approval", { value: true });
     expect(saved.status).toBe(200);
     const after = await json(await server.handle("GET", "/api/v1/settings"));
@@ -351,6 +351,9 @@ describe("demo general settings", () => {
     expect(bad.status).toBe(422);
     expect(await json(bad)).toMatchObject({ code: "invalid_setting", field_errors: [{ field: "value", message: "Use a whole number from 1 to 3650" }] });
     expect((await server.handle("PATCH", "/api/v1/settings/nope", { value: 1 })).status).toBe(404);
+    expect((await server.handle("PATCH", "/api/v1/settings/two_step.required", { value: "always" })).status).toBe(422);
+    expect((await server.handle("PATCH", "/api/v1/settings/two_step.required_roles", { value: "admin,Analyst" })).status).toBe(422);
+    expect((await server.handle("PATCH", "/api/v1/settings/two_step.required", { value: "roles" })).status).toBe(200);
     const viewer = createDemoServer({ persona: "viewer" });
     expect((await viewer.handle("GET", "/api/v1/settings")).status).toBe(403);
     expect((await viewer.handle("PATCH", "/api/v1/settings/sso.remove_inactive_days", { value: 5 })).status).toBe(403);
@@ -365,7 +368,7 @@ describe("demo general settings", () => {
       const response = await createDemoServer({ persona: "admin" }).handle("GET", "/api/v1/settings");
       expect(response.status).toBe(200);
       const body = await json(response);
-      expect((body.items as { value: unknown }[]).map((i) => i.value)).toEqual([false, 90]);
+      expect((body.items as { value: unknown }[]).map((i) => i.value)).toEqual([false, "nobody", "", 90]);
       expect(body.recent).toEqual([]);
     } finally { vi.unstubAllGlobals(); }
   });

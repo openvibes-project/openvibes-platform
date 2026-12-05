@@ -1,7 +1,10 @@
-//! Maintenance › Console sign-in (maint2b.py): a new one-time password for
-//! the console's `admin`, shown once. The password lives in a
-//! `Zeroizing<String>` that is taken out of the run's result as soon as
-//! the run ends and dropped when the page is left; it is never journalled.
+//! Maintenance › Console sign-in (maint2b.py; mfa.py, approved.md 64): a
+//! new one-time password for the console's `admin`, shown once; single
+//! sign-on off; password sign-in on again; the admin's two-step sign-in
+//! reset. Over SSH or at the console, the way back when single sign-on
+//! breaks with passwords off. The password lives in a `Zeroizing<String>`
+//! that is taken out of the run's result as soon as the run ends and
+//! dropped when the page is left; it is never journalled.
 
 use platform_host::{Database, Host, StepState};
 use ratatui::{
@@ -44,13 +47,116 @@ fn sso_run<H: Host>(app: &App<H>) -> Option<&Run> {
     app.run.as_ref().filter(|r| r.work.kind == Kind::SsoOff)
 }
 
-/// What the page says about single sign-on, and what the second row does.
-fn sso_line(status: Option<&str>) -> (&'static str, &'static str) {
-    match status {
-        Some("on") => ("on", "people sign in through the identity provider"),
-        Some("off") => ("off", "nothing to turn off"),
-        Some("not set up") => ("not set up", "nothing to turn off"),
-        _ => ("unknown", "cannot be read"),
+/// A run of the two newer rows (#691), shown under the menu.
+fn change_run<H: Host>(app: &App<H>) -> Option<&Run> {
+    app.run
+        .as_ref()
+        .filter(|r| matches!(r.work.kind, Kind::PasswordsOn | Kind::TwoStepReset))
+}
+
+/// What the CLI said, once the change ran.
+fn said(run: &Run) -> &str {
+    run.states[0].as_ref().map_or("", StepState::detail)
+}
+
+/// Password sign-in, `on` or `off`, as the page shows it: on once turned
+/// on, until the page reads it again.
+fn passwords<H: Host>(app: &App<H>) -> Option<&str> {
+    match change_run(app) {
+        Some(r) if r.work.kind == Kind::PasswordsOn && r.ok() => Some("on"),
+        _ => app.maint.passwords.as_deref(),
+    }
+}
+
+fn admin_two_step<H: Host>(app: &App<H>) -> Option<&str> {
+    match change_run(app) {
+        Some(r) if r.work.kind == Kind::TwoStepReset && r.ok() => Some("not set up"),
+        _ => app.maint.admin_two_step.as_deref(),
+    }
+}
+
+fn rows<H: Host>(app: &App<H>) -> [Row; 4] {
+    let t = &app.theme;
+    let value = |main: (&str, ratatui::style::Style), rest: &str| -> Vec<Span<'static>> {
+        let mut spans = vec![Span::styled(main.0.to_owned(), main.1)];
+        if !rest.is_empty() {
+            spans.push(Span::styled(format!(" · {rest}"), t.dim()));
+        }
+        spans
+    };
+    let unknown = || value(("cannot be read", t.dim()), "");
+    let sso = match app.maint.sso.as_deref() {
+        Some("on") => value(("on", t.green()), "through the identity provider"),
+        Some(state @ ("off" | "not set up")) => value((state, t.dim()), ""),
+        _ => unknown(),
+    };
+    let passwords = match passwords(app) {
+        Some("off") => value(("off", t.yellow()), "single sign-on only"),
+        Some("on") => value(("on", t.green()), "usernames and passwords too"),
+        _ => unknown(),
+    };
+    let two_step = match admin_two_step(app) {
+        Some("app") => value(("the admin: app", t.dim()), ""),
+        Some("not set up") => value(("the admin: not set up", t.dim()), ""),
+        _ => unknown(),
+    };
+    let entry = |name: &str, value| Row::Entry {
+        name: vec![Span::raw(name.to_owned())],
+        value,
+    };
+    [
+        Row::entry("Reset the admin password", "a new password, shown once"),
+        entry("Single sign-on", sso),
+        entry("Password sign-in", passwords),
+        entry("Two-step sign-in", two_step),
+    ]
+}
+
+/// The line under the menu: how a change went, or what the row means.
+fn foot<H: Host>(app: &App<H>) -> Option<Line<'static>> {
+    let t = &app.theme;
+    if let Some(r) = change_run(app) {
+        let passwords = r.work.kind == Kind::PasswordsOn;
+        return Some(if r.running() {
+            Line::styled(format!("    {}…", r.work.kind.doing()), t.dim())
+        } else if !r.ok() {
+            let why = said(r);
+            Line::styled(
+                format!("    ✗ {}", why.strip_prefix("failed: ").unwrap_or(why)),
+                t.red(),
+            )
+        } else {
+            let words = match (passwords, said(r)) {
+                (true, "already on") => "Password sign-in was already on.",
+                (true, _) => "✓ Password sign-in is on. Sign in as admin, then fix single sign-on.",
+                (false, "not set up") => "The admin has no two-step sign-in to reset.",
+                (false, _) => "✓ The admin's two-step sign-in is reset.",
+            };
+            Line::styled(format!("    {words}"), t.green())
+        });
+    }
+    let words = match app.nav.row {
+        2 if passwords(app) == Some("off") => {
+            "Single sign-on only: the local admin cannot sign in with its password."
+        }
+        3 => "The admin sets a new one up at the next sign-in when it is required.",
+        _ => return None,
+    };
+    Some(Line::styled(format!("    {words}"), t.dim()))
+}
+
+/// The bar for the menu when nothing runs.
+fn menu_bar<H: Host>(app: &App<H>) -> Bar {
+    match app.nav.row {
+        0 => Bar::keys(&[("Enter", "Reset the admin password")]),
+        1 if app.maint.sso.as_deref() == Some("on") => {
+            Bar::keys(&[("Enter", "Turn single sign-on off")])
+        }
+        2 if passwords(app) == Some("off") => Bar::keys(&[("Enter", "Turn password sign-in on")]),
+        3 if admin_two_step(app) == Some("app") => {
+            Bar::keys(&[("Enter", "Reset the two-step sign-in")])
+        }
+        _ => Bar::keys(&[]),
     }
 }
 
@@ -63,6 +169,7 @@ pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
     let run = signin_run(app);
     let shown = app.maint.signin.as_ref();
     let sso = sso_run(app);
+    let change = change_run(app);
     let bar = match run {
         _ if sso.is_some_and(Run::running) => Bar::Busy {
             text: "Turning single sign-on off…".into(),
@@ -70,16 +177,21 @@ pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
         },
         _ if sso.is_some_and(Run::ok) => Bar::only(&[("Enter", "Done")]),
         _ if sso.is_some() => Bar::act(&[("Enter", "Try again")]),
-        None if app.nav.row == 1 && app.maint.sso.as_deref() == Some("on") => {
-            Bar::keys(&[("Enter", "Turn single sign-on off")])
-        }
+        _ if change.is_some_and(Run::running) => Bar::Busy {
+            text: format!(
+                "{}…",
+                change.map(|r| r.work.kind.doing()).unwrap_or_default()
+            ),
+            tick: app.tick_count,
+        },
+        _ if change.is_some_and(|r| !r.ok()) => Bar::act(&[("Enter", "Try again")]),
         Some(r) if r.running() => Bar::Busy {
             text: "Resetting the admin password…".into(),
             tick: app.tick_count,
         },
         Some(r) if r.ok() && shown.is_some() => Bar::only(&[("Enter", "Done")]),
         Some(r) if !r.ok() => Bar::act(&[("Enter", "Try again")]),
-        _ => Bar::keys(&[("Enter", "Reset the admin password")]),
+        _ => menu_bar(app),
     };
     let area = frame::draw(frame, t, head, Some("Console sign-in"), &app.bar(bar));
     let mut lines = vec![
@@ -138,21 +250,19 @@ pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
             ));
         }
         _ => {
-            let (state, detail) = sso_line(app.maint.sso.as_deref());
-            lines.insert(
-                lines.len() - 1,
-                Line::styled(format!("    Single sign-on: {state}"), t.dim()),
-            );
-            let rows = [
-                Row::entry("Reset the admin password", "a new password, shown once"),
-                Row::entry("Turn single sign-on off", detail),
-            ];
+            // The list's hint lines, empty when it all fits, are the empty
+            // lines above it and above the line under it.
+            lines.pop();
+            let rows = rows(app);
+            let foot = foot(app);
             let mut scroll = app.nav.scroll.get();
+            let used = lines.len() + usize::from(foot.is_some());
             let room = area
                 .height
-                .saturating_sub(u16::try_from(lines.len()).unwrap_or(u16::MAX));
+                .saturating_sub(u16::try_from(used).unwrap_or(u16::MAX));
             lines.extend(list::lines(t, &rows, app.nav.row, &mut scroll, room, 26));
             app.nav.scroll.set(scroll);
+            lines.extend(foot);
         }
     }
     frame.render_widget(Paragraph::new(lines), area);
@@ -174,13 +284,18 @@ impl<H: Host> App<H> {
         self.maint.signin = None;
     }
 
-    /// Reads whether single sign-on is on (no password; a quick database read).
+    /// Reads whether single sign-on and password sign-in are on, and the
+    /// admin's two-step sign-in (no password; quick database reads).
     fn sso_status(&mut self) {
-        self.maint.sso = self
-            .host
-            .database(Database::SsoStatus)
-            .ok()
-            .map(|text| text.trim().to_owned());
+        let read = |app: &Self, what| {
+            app.host
+                .database(what)
+                .ok()
+                .map(|text| text.trim().to_owned())
+        };
+        self.maint.sso = read(self, Database::SsoStatus);
+        self.maint.passwords = read(self, Database::Passwords);
+        self.maint.admin_two_step = read(self, Database::AdminTwoStep);
     }
 
     pub(super) fn signin_key(&mut self, key: Key) {
@@ -195,24 +310,28 @@ impl<H: Host> App<H> {
             }
             return;
         }
-        if signin_run(self).is_none() && self.move_row(&key, 2) {
+        // A change that ran: Enter tries a failed one again; any other key
+        // reads the page again and then does what it does.
+        if let Some((running, ok, work)) =
+            change_run(self).map(|r| (r.running(), r.ok(), r.work.clone()))
+        {
+            if running {
+                return;
+            }
+            if !ok && key == Key::Enter {
+                return self.begin(work, 0);
+            }
+            self.run = None;
+            self.sso_status();
+        }
+        if signin_run(self).is_none() && self.move_row(&key, 4) {
             return;
         }
         if key != Key::Enter {
             return;
         }
-        if signin_run(self).is_none() && self.nav.row == 1 {
-            if self.maint.sso.as_deref() == Some("on") {
-                self.question = Some((
-                    Question::Maint {
-                        text: "Turn single sign-on off?".into(),
-                        detail: "passwords only".into(),
-                        then: Then::SsoOff,
-                    },
-                    true,
-                ));
-            }
-            return;
+        if signin_run(self).is_none() && self.nav.row > 0 {
+            return self.ask_change();
         }
         match signin_run(self) {
             Some(r) if r.running() => {}
@@ -238,8 +357,50 @@ impl<H: Host> App<H> {
         }
     }
 
+    /// Enter on Single sign-on, Password sign-in or Two-step sign-in.
+    fn ask_change(&mut self) {
+        let (text, detail, then, yes_first) = match self.nav.row {
+            1 if self.maint.sso.as_deref() == Some("on") => (
+                "Turn single sign-on off?",
+                "passwords only",
+                Then::SsoOff,
+                true,
+            ),
+            // Starts on Yes: it only lets more in.
+            2 if passwords(self) == Some("off") => (
+                "Turn password sign-in on again?",
+                "the local admin can sign in",
+                Then::PasswordsOn,
+                true,
+            ),
+            3 if admin_two_step(self) == Some("app") => (
+                "Reset the admin's two-step sign-in?",
+                "app and recovery codes go",
+                Then::TwoStepReset,
+                false,
+            ),
+            _ => return,
+        };
+        self.question = Some((
+            Question::Maint {
+                text: text.into(),
+                detail: detail.into(),
+                then,
+            },
+            yes_first,
+        ));
+    }
+
     pub(super) fn sso_off_yes(&mut self) {
         self.begin(sso_work(), 0);
+    }
+
+    pub(super) fn passwords_on_yes(&mut self) {
+        self.begin(Work::new(Kind::PasswordsOn, vec![Call::PasswordsOn]), 0);
+    }
+
+    pub(super) fn two_step_reset_yes(&mut self) {
+        self.begin(Work::new(Kind::TwoStepReset, vec![Call::TwoStepReset]), 0);
     }
 
     pub(super) fn signin_yes(&mut self) {

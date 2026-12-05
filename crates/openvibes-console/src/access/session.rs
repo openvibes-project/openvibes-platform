@@ -151,7 +151,11 @@ pub(crate) async fn authenticated_session(
             username: Some(active.username),
         },
         authentication_method: method,
-        authentication_level: crate::AuthenticationLevel::SingleFactor,
+        authentication_level: if active.multi_factor {
+            crate::AuthenticationLevel::MultiFactor
+        } else {
+            crate::AuthenticationLevel::SingleFactor
+        },
         capabilities,
         csrf_token: csrf,
         idle_expires_at: idle_expiry.to_rfc3339_opts(SecondsFormat::Secs, true),

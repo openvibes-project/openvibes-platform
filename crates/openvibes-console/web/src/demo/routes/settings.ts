@@ -8,6 +8,10 @@ import { browserPersistence, json, page, problem } from "../http";
 const DEFINITIONS = [
   { key: "suppressions.require_approval", section: "Alarm suppressions", label: "Suppressions need approval", kind: "bool", applies: "live", default: false,
     help: "A new suppression waits until someone else who can approve on those hosts accepts it. Matching alarms keep arriving while it waits." },
+  { key: "two_step.required", section: "Two-step sign-in", label: "Required for", kind: "choice", applies: "live", options: ["nobody", "everyone", "roles"], default: "nobody",
+    help: "Nobody, everyone who signs in with a password, or only people with chosen roles. Those who must have it are asked to set it up at their next sign-in and cannot go on without it." },
+  { key: "two_step.required_roles", section: "Two-step sign-in", label: "Roles", kind: "text", applies: "live", default: "",
+    help: "Everyone with one of these roles." },
   { key: "sso.remove_inactive_days", section: "Single sign-on", label: "Remove inactive single sign-on users", kind: "int", applies: "live", min: 1, max: 3650, default: 90,
     help: "Days without a sign-in before a single sign-on user is removed. Takes effect once single sign-on is set up." },
 ] as const;
@@ -19,7 +23,10 @@ export function registerSettingsRoutes(ctx: DemoContext) {
   // Values are kept in the browser, so a reload keeps a change; what it holds is checked, as it could be anything.
   const store = browserPersistence("openvibes.v2.demo.settings");
   const fits = (def: (typeof DEFINITIONS)[number], v: unknown) =>
-    def.kind === "bool" ? typeof v === "boolean" : typeof v === "number" && Number.isInteger(v) && v >= def.min && v <= def.max;
+    def.kind === "bool" ? typeof v === "boolean"
+      : def.kind === "choice" ? typeof v === "string" && (def.options as readonly string[]).includes(v)
+        : def.kind === "text" ? typeof v === "string" && /^([a-z][a-z0-9_]{0,63}(,[a-z][a-z0-9_]{0,63})*)?$/.test(v)
+          : typeof v === "number" && Number.isInteger(v) && v >= def.min && v <= def.max;
   const loaded = store?.load() as { values?: Record<string, Partial<Stored>> } | null | undefined;
   const state: State = { values: {}, recent: [] }; // Recent changes stay in memory: the audit lines they link to do too.
   for (const def of DEFINITIONS) {
@@ -28,7 +35,7 @@ export function registerSettingsRoutes(ctx: DemoContext) {
   }
   const view = (def: (typeof DEFINITIONS)[number]): SettingView => {
     const stored = state.values[def.key];
-    return { ...def, min: "min" in def ? def.min : null, max: "max" in def ? def.max : null, value: stored?.value ?? def.default,
+    return { ...def, options: "options" in def ? [...def.options] : null, min: "min" in def ? def.min : null, max: "max" in def ? def.max : null, value: stored?.value ?? def.default,
       changed_at: stored?.changed_at ?? null, changed_by: stored?.changed_by ?? null };
   };
   route("GET", "/api/v1/settings", "settings.manage", () => json({ items: DEFINITIONS.map(view), recent: state.recent.slice(0, 5) }));
@@ -47,7 +54,8 @@ export function registerSettingsRoutes(ctx: DemoContext) {
       return json(view(def));
     }
     if (!fits(def, v)) {
-      const message = def.kind === "bool" ? "Use true or false" : `Use a whole number from ${def.min} to ${def.max}`;
+      const message = def.kind === "bool" ? "Use true or false" : def.kind === "choice" ? `Use one of: ${def.options.join(", ")}`
+        : def.kind === "text" ? "Use role ids separated by commas" : `Use a whole number from ${def.min} to ${def.max}`;
       return problem(422, "invalid_setting", "The setting value is invalid", { field_errors: [{ field: "value", code: "invalid", message }] });
     }
     const old = state.values[def.key]?.value ?? null;

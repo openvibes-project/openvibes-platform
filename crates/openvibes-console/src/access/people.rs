@@ -68,6 +68,21 @@ pub(crate) async fn visible_person(
     Ok((person, roles))
 }
 
+/// A person's second step, as People shows it (#691).
+fn two_step(
+    stored: &std::collections::HashMap<String, serde_json::Value>,
+    person: &console_people::Person,
+) -> String {
+    let required =
+        crate::access::two_step::required_for(stored, &person.auth_source, &person.role_ids);
+    match (person.two_step_app, required) {
+        (true, _) => "app",
+        (false, true) => "required_not_set_up",
+        (false, false) => "none",
+    }
+    .to_owned()
+}
+
 /// People, filtered to the caller's share.
 #[utoipa::path(get, path = "/api/v1/users", tag = "access control",
     responses((status = 200, description = "People", body = [PersonRow]),
@@ -81,11 +96,13 @@ pub(crate) async fn list_people(State(state): State<AuthHttpState>, headers: Hea
     let roles = all_roles(&client).await?;
     let people = console_people::people(&client).await?;
     let mut pictures = console_people::picture_etags(&client).await?;
+    let stored = platform_store::console_settings::values(&client).await?;
     let rows: Vec<PersonRow> = people
         .into_iter()
         .filter_map(|person| {
             let mine = held(&person.role_ids, &roles);
             roles_fit(&editor, &mine).then(|| PersonRow {
+                two_step: two_step(&stored, &person),
                 roles: views(&mine),
                 picture: pictures.remove(&person.user_id),
                 last_sign_in_at: person.last_sign_in_at.map(rfc3339),
@@ -124,7 +141,9 @@ pub(crate) async fn get_person(
     let recent = console_people::recent_activity(&client, &person.user_id, 10).await?;
     let picture = console_people::picture_etag(&client, &person.user_id).await?;
     let mine = held(&person.role_ids, &roles);
+    let stored = platform_store::console_settings::values(&client).await?;
     Ok(Json(PersonView {
+        two_step: two_step(&stored, &person),
         picture,
         roles: views(&mine),
         access: access_lines(&mine),

@@ -35,6 +35,8 @@ pub struct Person {
     pub created_at: DateTime<Utc>,
     /// Roles held through active bindings, sorted.
     pub role_ids: Vec<String>,
+    /// Whether they confirmed an authenticator app (#691).
+    pub two_step_app: bool,
 }
 
 /// One audited action a person took.
@@ -73,7 +75,9 @@ pub enum BindingRevocation {
 const SELECT_PEOPLE: &str = "SELECT u.user_id::text, u.username, u.display_name, u.email,
     u.enabled, u.auth_source, u.last_sign_in_at, u.created_at,
     COALESCE((SELECT array_agg(b.role_id ORDER BY b.role_id) FROM console_role_bindings b
-              WHERE b.user_id = u.user_id AND b.revoked_at IS NULL), '{}')
+              WHERE b.user_id = u.user_id AND b.revoked_at IS NULL), '{}'),
+    EXISTS (SELECT 1 FROM console_totp t
+            WHERE t.user_id = u.user_id AND t.confirmed_at IS NOT NULL)
   FROM console_users u";
 
 fn person_from(row: &Row) -> Person {
@@ -87,6 +91,7 @@ fn person_from(row: &Row) -> Person {
         last_sign_in_at: row.get(6),
         created_at: row.get(7),
         role_ids: row.get(8),
+        two_step_app: row.get(9),
     }
 }
 

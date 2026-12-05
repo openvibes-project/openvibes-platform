@@ -52,7 +52,7 @@ pub(crate) fn canonical_username(username: &str) -> Option<String> {
 }
 
 /// A one-time password such as `k7m2p-qx9rt-…`, from the system RNG.
-fn one_time_password() -> Option<String> {
+pub(crate) fn one_time_password() -> Option<String> {
     let mut bytes = [0_u8; ONE_TIME_GROUPS * 5];
     SystemRandom::new().fill(&mut bytes).ok()?;
     let symbols: Vec<char> = bytes

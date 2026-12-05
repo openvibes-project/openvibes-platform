@@ -110,6 +110,12 @@ pub enum HelperCommand {
     /// Turns single sign-on off (Console sign-in); prints
     /// `done<TAB>off`, `done<TAB>already off` or `done<TAB>not set up`.
     SsoOff,
+    /// Turns password sign-in on again (Console sign-in); prints
+    /// `done<TAB>on` or `done<TAB>already on`.
+    PasswordsOn,
+    /// Removes the console admin's two-step sign-in (Console sign-in);
+    /// prints `done<TAB>reset` or `done<TAB>not set up`.
+    TwoStepReset,
     /// Renews the server certificates that expire within 30 days (run by
     /// openvibes-certificates.timer as root); one log line, exit 0 unless
     /// the renewal failed.
@@ -215,6 +221,8 @@ enum Verb {
     CertificatesRenew,
     AdminReset,
     SsoOff,
+    PasswordsOn,
+    TwoStepReset,
     ShellOpen,
     OsCheck,
     OsUpdate,
@@ -314,6 +322,8 @@ fn verb(command: &HelperCommand) -> Result<Verb, String> {
         HelperCommand::CertificatesRenew => Verb::CertificatesRenew,
         HelperCommand::AdminReset => Verb::AdminReset,
         HelperCommand::SsoOff => Verb::SsoOff,
+        HelperCommand::PasswordsOn => Verb::PasswordsOn,
+        HelperCommand::TwoStepReset => Verb::TwoStepReset,
         HelperCommand::ShellOpen => Verb::ShellOpen,
         HelperCommand::OsCheck => Verb::OsCheck,
         HelperCommand::UpdateCheck => Verb::UpdateCheck,
@@ -449,6 +459,8 @@ pub fn run(command: &HelperCommand) -> ExitCode {
         Verb::AgentConfigUpgrade => crate::setup::agent_config_upgrade(),
         Verb::AdminReset => crate::setup::admin_reset::run(),
         Verb::SsoOff => crate::setup::sso_off::run(),
+        Verb::PasswordsOn => crate::setup::sso_off::run_as_admin(&["sso", "passwords-on"]),
+        Verb::TwoStepReset => crate::setup::sso_off::run_as_admin(&["two-step", "reset", "admin"]),
         Verb::Ca(verb) => crate::helper_ca::run(verb),
         Verb::OsCheck => os_result(crate::setup::os::run_check(&SystemRunner, Path::new("/"))),
         Verb::UpdateCheck => os_result(crate::setup::appliance_update::run_check(

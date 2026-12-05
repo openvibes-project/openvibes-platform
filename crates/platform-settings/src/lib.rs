@@ -12,6 +12,7 @@ mod assistant;
 mod definition;
 mod general;
 mod sso;
+mod two_step;
 mod vulns;
 
 pub use definition::{Applies, Definition, Kind, MAX_CERTIFICATES, Text};
@@ -20,6 +21,7 @@ pub use definition::{Applies, Definition, Kind, MAX_CERTIFICATES, Text};
 pub fn all() -> impl Iterator<Item = &'static Definition> {
     general::DEFINITIONS
         .iter()
+        .chain(two_step::DEFINITIONS.iter())
         .chain(sso::DEFINITIONS.iter())
         .chain(agent::ingest::DEFINITIONS.iter())
         .chain(agent::distribution::DEFINITIONS.iter())
@@ -72,6 +74,11 @@ pub mod sso_keys {
     pub use crate::sso::{
         EMAIL_ATTRIBUTE, ENABLED, GROUP_ATTRIBUTE, IDP_CERTIFICATES, IDP_ENTITY_ID, IDP_SSO_URL,
         NAME_ATTRIBUTE, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, OIDC_EMAIL_CLAIM, OIDC_GROUPS_CLAIM,
-        OIDC_ISSUER, OIDC_NAME_CLAIM, PROTOCOL, REMOVE_INACTIVE_DAYS,
+        OIDC_ISSUER, OIDC_NAME_CLAIM, PASSWORD_SIGNIN, PROTOCOL, REMOVE_INACTIVE_DAYS,
     };
+}
+
+/// The two-step sign-in keys (#691).
+pub mod two_step_keys {
+    pub use crate::two_step::{REQUIRED, REQUIRED_ROLES};
 }

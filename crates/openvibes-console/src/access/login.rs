@@ -7,7 +7,7 @@ use axum::{
 };
 use chrono::{Duration, Utc};
 use platform_store::console_auth;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 use super::throttle::{ACCOUNT_FAILURE_LIMIT, SOURCE_FAILURE_LIMIT, login_throttle_buckets};
 use crate::http::{
@@ -121,8 +121,8 @@ pub(crate) async fn login(
     payload: Result<axum::Json<crate::LoginRequest>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
     use crate::access::auth::{
-        NormalizedPassword, SessionSecret, browser_origin_allowed, csrf_token_matches,
-        hash_password, named_cookie, session_cookie, session_csrf, session_digest, verify_password,
+        NormalizedPassword, browser_origin_allowed, csrf_token_matches, hash_password,
+        named_cookie, session_csrf, session_digest, verify_password,
     };
 
     if !state.public_origin_valid
@@ -145,11 +145,9 @@ pub(crate) async fn login(
             ));
         }
     };
-    let previous_session_hash = match named_cookie(&headers, "__Host-openvibes-session") {
-        Ok(Some(secret)) => Some(session_digest(secret.expose_secret())),
-        Ok(None) => None,
-        Err(_) => return login_rejected(),
-    };
+    if named_cookie(&headers, "__Host-openvibes-session").is_err() {
+        return login_rejected();
+    }
     let preauth_secret = match named_cookie(&headers, "__Host-openvibes-preauth") {
         Ok(Some(secret)) => secret,
         _ => return login_rejected(),
@@ -185,17 +183,21 @@ pub(crate) async fn login(
         Ok(false) => return login_rejected(),
         Err(_) => return auth_unavailable(),
     }
+    // Password sign-in turned off: only single sign-on signs in (#691).
+    match platform_store::console_settings::values(&client).await {
+        Ok(stored) if crate::sso::passwords_allowed(&stored) => {}
+        Ok(_) => {
+            return problem_response(ProblemDetails::new(
+                StatusCode::FORBIDDEN,
+                "password_signin_off",
+                "Password sign-in is off: sign in with single sign-on",
+            ));
+        }
+        Err(_) => return auth_unavailable(),
+    }
 
     let username = canonical_username(&body.username);
-    let source = proxy_client
-        .as_ref()
-        .and_then(|Extension(proxy)| proxy.source)
-        .map(|address| address.to_string())
-        .unwrap_or_else(|| peer.source_label());
-    let source_for_limit = match proxy_client {
-        Some(Extension(proxy)) => proxy.source.map(|address| address.to_string()),
-        None => Some(peer.source_label()),
-    };
+    let (source, source_for_limit) = super::issue::source(&peer, proxy_client.as_ref());
     let (account_bucket, source_bucket) =
         login_throttle_buckets(username.as_deref(), source_for_limit.as_deref());
     let mut buckets: Vec<&[u8]> = vec![&account_bucket];
@@ -313,73 +315,31 @@ pub(crate) async fn login(
             return auth_unavailable();
         }
     }
+    // With a second step to come, the throttle is cleared only once it is
+    // passed too: a known password must not buy more tries at the code.
+    match super::two_step::after_password(&client, &credential.user_id).await {
+        Ok(None) => {}
+        Ok(Some(kind)) => {
+            return super::two_step::step::begin(&client, &browser_secret, &credential, kind).await;
+        }
+        Err(_) => return auth_unavailable(),
+    }
     if console_auth::clear_login_throttle(&client, &buckets, now)
         .await
         .is_err()
     {
         return auth_unavailable();
     }
-    let session_secret = match SessionSecret::generate() {
-        Ok(secret) => secret,
-        Err(_) => return auth_unavailable(),
-    };
-    let (csrf_token, csrf_hash) = session_csrf(session_secret.cookie_value());
-    let _csrf_token = Zeroizing::new(csrf_token);
-    let session_hash = session_digest(session_secret.cookie_value());
-    let user_agent = bounded_user_agent(&headers);
-    let session_audit = console_auth::AuditContext {
-        request_id: None,
-        source_address: Some(&source),
-        user_agent: user_agent.as_deref(),
-    };
-    match console_auth::create_session(
+    super::issue::issue_session(
         &mut client,
-        &console_auth::NewSession {
-            session_sha256: &session_hash,
-            previous_session_sha256: previous_session_hash.as_ref().map(<[u8; 32]>::as_slice),
-            csrf_sha256: &csrf_hash,
-            user_id: &credential.user_id,
-            auth_generation: credential.auth_generation,
-            now,
-            idle_expires_at: now + Duration::minutes(30),
-            absolute_expires_at: now + Duration::hours(8),
-            authentication_method: "local_password",
-            audit: session_audit,
-        },
+        &headers,
+        &source,
+        &credential.user_id,
+        credential.auth_generation,
+        "local_password",
+        serde_json::json!({"authenticated": true}),
     )
     .await
-    {
-        Ok(true) => {}
-        Ok(false) => return login_rejected(),
-        Err(_) => return auth_unavailable(),
-    }
-    let mut response = (
-        StatusCode::OK,
-        axum::Json(crate::LoginResponse {
-            authenticated: true,
-        }),
-    )
-        .into_response();
-    response
-        .headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    let mut cookie_value = session_cookie(&session_secret);
-    if let Ok(value) = HeaderValue::from_str(&cookie_value) {
-        response.headers_mut().append(header::SET_COOKIE, value);
-    }
-    cookie_value.zeroize();
-    for cookie in ["__Host-openvibes-preauth", "__Host-openvibes-browser"] {
-        response.headers_mut().append(
-            header::SET_COOKIE,
-            HeaderValue::from_static(match cookie {
-                "__Host-openvibes-preauth" => {
-                    "__Host-openvibes-preauth=; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=0"
-                }
-                _ => "__Host-openvibes-browser=; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=0",
-            }),
-        );
-    }
-    response
 }
 
 #[utoipa::path(
@@ -476,7 +436,7 @@ pub(crate) fn dummy_password_phc() -> Option<String> {
     platform_password::dummy_password_phc().map(str::to_owned)
 }
 
-fn login_rejected() -> Response {
+pub(crate) fn login_rejected() -> Response {
     problem_response(ProblemDetails::new(
         StatusCode::UNAUTHORIZED,
         "authentication_failed",
@@ -484,7 +444,7 @@ fn login_rejected() -> Response {
     ))
 }
 
-fn auth_unavailable() -> Response {
+pub(crate) fn auth_unavailable() -> Response {
     problem_response(ProblemDetails::new(
         StatusCode::SERVICE_UNAVAILABLE,
         "authentication_unavailable",

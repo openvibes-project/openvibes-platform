@@ -1,12 +1,12 @@
 //! `openvibes-admin sso`: whether single sign-on is on, and the one way to
 //! turn it off without the console (when the identity provider is down or
-//! misconfigured and nobody can sign in with it). The local `admin` always
-//! signs in with its password; this only flips the stored setting, audited
-//! like any settings change.
+//! misconfigured and nobody can sign in with it), and turning password
+//! sign-in on again when it was turned off (#691). Each only flips stored
+//! settings, audited like any settings change.
 
 use chrono::Utc;
 use clap::Subcommand;
-use platform_settings::sso_keys;
+use platform_settings::sso_keys::{self, PASSWORD_SIGNIN};
 use platform_store::{Client, console_settings};
 use serde_json::{Value, json};
 
@@ -14,8 +14,14 @@ use serde_json::{Value, json};
 pub enum SsoCommand {
     /// Prints `on`, `off` or `not set up`.
     Status,
-    /// Turns single sign-on off; prints `off`, `already off` or `not set up`.
+    /// Turns single sign-on off, and password sign-in on again; prints
+    /// `off`, `already off` or `not set up`.
     Off,
+    /// Prints `on` or `off`: whether usernames and passwords sign in.
+    Passwords,
+    /// Turns password sign-in on again; prints `on` or `already on`.
+    #[command(name = "passwords-on")]
+    PasswordsOn,
 }
 
 impl SsoCommand {
@@ -23,6 +29,8 @@ impl SsoCommand {
         match self {
             Self::Status => "sso status",
             Self::Off => "sso.off",
+            Self::Passwords => "sso passwords",
+            Self::PasswordsOn => "sso.passwords_on",
         }
     }
 }
@@ -68,15 +76,56 @@ pub async fn run(
         SsoCommand::Status => state(client).await.map(|state| format!("{state}\n")),
         SsoCommand::Off => match state(client).await {
             Ok("on") => {
-                console_settings::set(client, sso_keys::ENABLED, &json!(false), actor, Utc::now())
-                    .await
-                    .map(|_| "off\n".to_owned())
-                    .map_err(|error| error.to_string())
+                let now = Utc::now();
+                let off =
+                    console_settings::set(client, sso_keys::ENABLED, &json!(false), actor, now)
+                        .await
+                        .map_err(|error| error.to_string());
+                match off {
+                    Ok(_) => passwords_on(client, actor)
+                        .await
+                        .map(|_| "off\n".to_owned()),
+                    Err(error) => Err(error),
+                }
             }
             Ok("off") => Ok("already off\n".to_owned()),
             Ok(other) => Ok(format!("{other}\n")),
             Err(error) => Err(error),
         },
+        SsoCommand::Passwords => passwords_off(client)
+            .await
+            .map(|off| if off { "off\n" } else { "on\n" }.to_owned()),
+        SsoCommand::PasswordsOn => passwords_on(client, actor)
+            .await
+            .map(|changed| if changed { "on\n" } else { "already on\n" }.to_owned()),
+    };
+    let target = match command {
+        SsoCommand::Passwords | SsoCommand::PasswordsOn => Some(PASSWORD_SIGNIN.to_owned()),
+        _ => target,
     };
     (result, target)
+}
+
+/// Whether password sign-in is off now: turned off while single sign-on is
+/// on (the console's rule).
+async fn passwords_off(client: &Client) -> Result<bool, String> {
+    let stored = console_settings::values(client)
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(stored.get(sso_keys::ENABLED) == Some(&json!(true))
+        && stored.get(PASSWORD_SIGNIN) == Some(&json!(false)))
+}
+
+/// Turns password sign-in on; false when it already was.
+async fn passwords_on(client: &mut Client, actor: &str) -> Result<bool, String> {
+    let stored = console_settings::values(&*client)
+        .await
+        .map_err(|error| error.to_string())?;
+    if stored.get(PASSWORD_SIGNIN) != Some(&json!(false)) {
+        return Ok(false);
+    }
+    console_settings::set(client, PASSWORD_SIGNIN, &json!(true), actor, Utc::now())
+        .await
+        .map(|_| true)
+        .map_err(|error| error.to_string())
 }

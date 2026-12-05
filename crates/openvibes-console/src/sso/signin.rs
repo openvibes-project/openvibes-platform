@@ -84,6 +84,9 @@ async fn stored(state: &AuthHttpState) -> Option<std::collections::HashMap<Strin
 pub(crate) struct SsoStatus {
     /// Single sign-on is on and complete.
     pub enabled: bool,
+    /// Usernames and passwords sign in too (#691); without, the page shows
+    /// only the single sign-on button.
+    pub passwords: bool,
 }
 
 /// Whether single sign-on can be used now (for the login page).
@@ -91,12 +94,14 @@ pub(crate) struct SsoStatus {
     responses((status = 200, description = "Whether single sign-on is offered", body = SsoStatus)))]
 pub(crate) async fn status(State(state): State<AuthHttpState>) -> Response {
     // SAML's or OpenID Connect's, whichever is chosen and set up (#690).
+    let stored = stored(&state).await;
     let enabled = state.public_origin_valid
-        && stored(&state).await.is_some_and(|stored| {
-            provider::config(&stored, Utc::now()).is_some()
-                || super::oidc::flow::config(&stored).is_some()
+        && stored.as_ref().is_some_and(|stored| {
+            provider::config(stored, Utc::now()).is_some()
+                || super::oidc::flow::config(stored).is_some()
         });
-    let mut response = axum::Json(SsoStatus { enabled }).into_response();
+    let passwords = stored.as_ref().is_none_or(super::passwords_allowed);
+    let mut response = axum::Json(SsoStatus { enabled, passwords }).into_response();
     response
         .headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));

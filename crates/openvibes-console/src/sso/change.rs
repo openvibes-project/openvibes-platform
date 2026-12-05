@@ -11,6 +11,7 @@ const NOT_READY: &str = "Set the entity ID, the sign-in address and a certificat
 const NO_VALID_CERTIFICATE: &str = "Every stored certificate has expired; add a current one first";
 const IS_ON: &str = "Turn single sign-on off before removing this";
 const CHANGE_WHILE_ON: &str = "Turn single sign-on off before changing this";
+const PASSWORDS_NEED_SSO: &str = "Turn single sign-on on first: without it nobody could sign in";
 
 /// Whether `key` may take `value` (null puts it back to its default). Only
 /// single sign-on keys have extra rules: certificates must parse, and the
@@ -44,6 +45,14 @@ pub(super) fn check_change_at(
         return Err(message);
     }
     let on = stored.get(sso_keys::ENABLED) == Some(&Value::Bool(true));
+    // Password sign-in turns off only while single sign-on is on (#691).
+    if key == sso_keys::PASSWORD_SIGNIN {
+        return if value == &Value::Bool(false) && !on {
+            Err(PASSWORDS_NEED_SSO.into())
+        } else {
+            Ok(())
+        };
+    }
     let oidc = stored.get(sso_keys::PROTOCOL).and_then(Value::as_str) == Some("oidc");
     // The protocol, and OpenID Connect's provider and client, change only
     // while single sign-on is off: turning it on again checks them (#690).

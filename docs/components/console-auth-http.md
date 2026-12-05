@@ -183,6 +183,64 @@ routes are gone (404). Tests: `tests/host_groups_http.rs`,
   signed out, and `auth.password.changed` is audited. The same route is the
   account menu's Change password.
 
+### Two-step sign-in (#691)
+
+Code: `src/access/two_step/` (`totp.rs`, `qr.rs`, `recovery.rs`, `step.rs`,
+`account.rs`), `src/access/issue.rs` (the session, after the password or
+the second step). Store: `platform_store::console_two_step` (schema 81).
+
+- **The app:** RFC 6238 as the apps do it (HMAC-SHA-1 through ring, 6
+  digits, 30 s, one step either side). A code is taken once: the newest
+  step accepted is stored and only later ones pass. The 20-byte secret is
+  in `console_totp`, readable only by the console's role like the password
+  hashes; it is shown once as base32 in groups of four and as a QR code the
+  server draws (`qrcodegen`) and sends as one SVG path, because the page's
+  policy allows no `data:` images.
+- **Recovery codes:** ten, four groups of five from the one-time password
+  alphabet (about 99 bits), shown once, stored as SHA-256 hashes; typed
+  back, case, spaces and dashes do not matter; each works once.
+- **Sign-in:** `POST /auth/v1/login` with a right password and a confirmed
+  app, or with two-step sign-in required, answers `authenticated: false`
+  and `second_step: {kind: code | set_up, name, csrf_token}` with no
+  session: a `__Host-openvibes-step` cookie (ten minutes, used once, bound
+  to the browser cookie and the account's `auth_generation`).
+  `POST /auth/v1/second-step {code}` takes an app code or a recovery code
+  and issues the session (audit method `local_password+app` or
+  `local_password+recovery_code`; the session's `authentication_level` is
+  `multi_factor`). Required and not set up: `POST /auth/v1/second-step/app`
+  (the key and QR code), then `.../app/confirm {code}`, which signs in and
+  answers the recovery codes. A wrong code counts against the account's
+  sign-in limit (5 in 15 minutes) and says the tries left (401
+  `wrong_code`); then 401 `second_step_locked`. The throttle is cleared
+  only once the second step passes, so a known password buys no extra
+  tries. 401 `second_step_expired` sends the page back to the start.
+- **Who must:** `two_step.required` (`nobody` as shipped, `everyone`, or
+  `roles` with `two_step.required_roles`, role ids separated by commas);
+  only people who sign in with a password. Single sign-on leaves the
+  second step to the identity provider.
+- **Your own:** `GET /api/v1/session/two-step` (`password_user`,
+  `required`, `app`, `recovery_codes_left`); `POST .../app` and
+  `.../app/confirm` (answers the recovery codes); `DELETE .../app` (409
+  `two_step_required` while you must use it; keeps your sessions);
+  `POST .../recovery-codes` (Make new codes).
+- **Someone else's:** `DELETE /api/v1/users/{id}/two-step` (`access.users`
+  inside the share, CSRF): the app and codes go, their sessions end, 403
+  `own_two_step` for your own, 404 `two_step_not_set_up`. People shows
+  `two_step` per person: `app`, `none` or `required_not_set_up`.
+- **Audit:** `auth.two_step.app_added`, `auth.two_step.failed` (reason
+  `invalid_code`), `auth.two_step.recovery_code_used`,
+  `auth.two_step.recovery_codes_made`, `auth.two_step.removed` (your own),
+  `auth.two_step.reset` (someone else's, or the admin tool).
+- **Password sign-in off:** `sso.password_signin` (on as shipped) turns off
+  only while single sign-on is on; then `POST /auth/v1/login` answers 403
+  `password_signin_off` for everyone, the local admin included, and
+  `GET /auth/v1/sso` says `passwords: false` so the page shows only the
+  single sign-on button. Turning single sign-on off (the console, Reset to
+  default, or `openvibes-admin sso off`) turns it on again; so does
+  `openvibes-admin sso passwords-on` (Maintenance › Console sign-in).
+
+Tests: `tests/two_step_http.rs`, the unit tests in `src/access/two_step/`.
+
 ### Roles (spec §4.1–4.4)
 
 `access/roles.rs` (types in `roles_types.rs`):

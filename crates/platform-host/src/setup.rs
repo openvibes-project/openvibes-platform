@@ -332,6 +332,12 @@ pub enum Privileged<'a> {
     /// `sso-off`: turns single sign-on off; prints `done<TAB>off`,
     /// `done<TAB>already off` or `done<TAB>not set up`.
     SsoOff,
+    /// `passwords-on`: turns password sign-in on again (#691); prints
+    /// `done<TAB>on` or `done<TAB>already on`.
+    PasswordsOn,
+    /// `two-step-reset`: removes the console admin's two-step sign-in
+    /// (#691); prints `done<TAB>reset` or `done<TAB>not set up`.
+    TwoStepReset,
     /// `shell-open`: does nothing itself; sudo checks the password and the
     /// call is journalled before Maintenance › Shell opens a shell.
     ShellOpen,
@@ -422,6 +428,8 @@ impl Privileged<'_> {
             Privileged::UnitDisable(unit) => vec!["unit-disable".into(), unit.name().into()],
             Privileged::AdminReset => vec!["admin-reset".into()],
             Privileged::SsoOff => vec!["sso-off".into()],
+            Privileged::PasswordsOn => vec!["passwords-on".into()],
+            Privileged::TwoStepReset => vec!["two-step-reset".into()],
             Privileged::ShellOpen => vec!["shell-open".into()],
             Privileged::CaRequest(copy) => {
                 let mut all = vec!["ca-request".to_owned()];
@@ -531,6 +539,8 @@ impl Privileged<'_> {
             // Two words: no step detail, so the password stays out (journal.rs).
             Privileged::AdminReset => "admin-reset admin".into(),
             Privileged::SsoOff => "sso-off".into(),
+            Privileged::PasswordsOn => "passwords-on".into(),
+            Privileged::TwoStepReset => "two-step-reset admin".into(),
             Privileged::ShellOpen => format!("shell-open {}", crate::shell::operator()),
             // Two words: the request folder is the audit target, never
             // the copy path or the PEM.

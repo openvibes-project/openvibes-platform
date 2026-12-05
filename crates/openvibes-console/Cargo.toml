@@ -28,6 +28,7 @@ openvibes-picture = { path = "../openvibes-picture", default-features = false }
 platform-assistant = { path = "../platform-assistant" }
 platform-settings = { path = "../platform-settings" }
 platform-store = { path = "../platform-store" }
+qrcodegen = "=1.8.0"
 ring.workspace = true
 samael = { version = "=0.0.22", default-features = false, features = ["xmlsec"] }
 rustls.workspace = true
