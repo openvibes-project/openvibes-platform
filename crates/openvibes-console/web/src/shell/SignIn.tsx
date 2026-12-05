@@ -14,7 +14,7 @@ export function SsoOption({ enabled, failed }: { enabled: boolean; failed: boole
   return (
     <>
       {failed && <p className="confirm__error" role="alert">Single sign-on did not work. Try again, or ask an administrator.</p>}
-      {enabled && <a className="button button--primary" href="/auth/saml/start">Sign in with single sign-on</a>}
+      {enabled && <a className="button button--primary" href="/auth/sso/start">Sign in with single sign-on</a>}
       {enabled && <p className="signin__or">or sign in with a password</p>}
     </>
   );

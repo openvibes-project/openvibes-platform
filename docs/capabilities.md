@@ -126,8 +126,8 @@ The platform in detail, service by service, as of release 0.3.0. The
 
 - **Roles and people:** local accounts; custom roles built from 48
   permissions, each with a reach (all hosts, some host groups, or none).
-  Service accounts get expiring tokens. Single sign-on through SAML;
-  OIDC and MFA come later.
+  Service accounts get expiring tokens. Single sign-on through SAML or
+  OpenID Connect (one at a time); MFA comes later.
 - **Host groups and labels:** automatic groups per operating system and
   release, rule-based and manual groups, and free labels on hosts.
 - **Settings:** one page for people, roles, host groups and the general

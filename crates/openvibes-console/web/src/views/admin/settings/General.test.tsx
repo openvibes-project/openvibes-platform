@@ -30,6 +30,32 @@ const html = (roles: Role[] = []) => renderToStaticMarkup(
   <SessionContext.Provider value={{ session: undefined, demo: false, can: () => true, canEverywhere: () => true }}><GeneralBody settings={settings} roles={roles} /></SessionContext.Provider>,
 );
 
+describe("General, single sign-on by OpenID Connect (#690)", () => {
+  const sso = (protocol: string): SettingsView => ({
+    items: [
+      { key: "sso.protocol", section: "Single sign-on", label: "Protocol", help: "SAML or OpenID Connect.", kind: "choice", applies: "live", options: ["saml", "oidc"], default: "saml", value: protocol },
+      { key: "sso.idp_entity_id", section: "Single sign-on", label: "Identity provider entity ID", help: "Its name.", kind: "text", applies: "live", default: "", value: "" },
+      { key: "sso.oidc_issuer", section: "Single sign-on", label: "Issuer", help: "The provider's address.", kind: "text", applies: "live", default: "", value: "https://id.example.com/realms/lime" },
+      { key: "sso.oidc_client_secret", section: "Single sign-on", label: "Client secret", help: "Stored like the other secrets.", kind: "secret", applies: "live", default: null, value: null, is_set: true },
+    ],
+    recent: [],
+  });
+  const page = (protocol: string) => renderToStaticMarkup(
+    <SessionContext.Provider value={{ session: undefined, demo: false, can: () => true, canEverywhere: () => true }}><GeneralBody settings={sso(protocol)} /></SessionContext.Provider>,
+  );
+  it("shows only the chosen protocol's rows, with readable names", () => {
+    const oidc = page("oidc");
+    expect(oidc).toContain("OpenID Connect");
+    expect(oidc).toContain("Issuer");
+    expect(oidc).toContain("Check the provider");
+    expect(oidc).not.toContain("Identity provider entity ID");
+    const saml = page("saml");
+    expect(saml).toContain("Identity provider entity ID");
+    expect(saml).not.toContain("Issuer");
+    expect(saml).not.toContain("Check the provider");
+  });
+});
+
 describe("General", () => {
   it("lists the sections with their counts", () => {
     const out = html();

@@ -82,6 +82,7 @@ use utoipa::OpenApi;
         crate::settings::handlers::update_setting,
         crate::sso::service_provider::service_provider,
         crate::sso::service_provider::metadata,
+        crate::sso::oidc::check::check,
         crate::lists::saved_views::list_views,
         crate::lists::saved_views::create_view,
         crate::lists::saved_views::delete_view,

@@ -44,7 +44,10 @@ fn text(stored: &HashMap<String, Value>, key: &str) -> String {
 /// The settings when single sign-on is on and complete: the entity ID, the
 /// sign-in address and at least one certificate valid now.
 pub(super) fn config(stored: &HashMap<String, Value>, now: DateTime<Utc>) -> Option<Config> {
-    if stored.get(sso_keys::ENABLED).and_then(Value::as_bool) != Some(true) {
+    // Off, or OpenID Connect chosen instead (#690): no SAML provider.
+    if stored.get(sso_keys::ENABLED).and_then(Value::as_bool) != Some(true)
+        || stored.get(sso_keys::PROTOCOL).and_then(Value::as_str) == Some("oidc")
+    {
         return None;
     }
     let idp_entity_id = text(stored, sso_keys::IDP_ENTITY_ID);

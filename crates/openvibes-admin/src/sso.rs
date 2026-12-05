@@ -28,7 +28,8 @@ impl SsoCommand {
 }
 
 /// `on`, `off` (set up but switched off) or `not set up` (no entity ID,
-/// sign-in address or certificate yet).
+/// sign-in address or certificate yet; with OpenID Connect, no issuer or
+/// client ID).
 async fn state(client: &Client) -> Result<&'static str, String> {
     let stored = console_settings::values(client)
         .await
@@ -39,12 +40,18 @@ async fn state(client: &Client) -> Result<&'static str, String> {
             .and_then(Value::as_str)
             .is_some_and(|text| !text.trim().is_empty())
     };
+    // OpenID Connect (#690) is set up with its issuer and client ID.
+    let oidc = stored.get(sso_keys::PROTOCOL).and_then(Value::as_str) == Some("oidc");
+    let set_up = if oidc {
+        text(sso_keys::OIDC_ISSUER) && text(sso_keys::OIDC_CLIENT_ID)
+    } else {
+        text(sso_keys::IDP_ENTITY_ID)
+            && text(sso_keys::IDP_SSO_URL)
+            && text(sso_keys::IDP_CERTIFICATES)
+    };
     Ok(if stored.get(sso_keys::ENABLED) == Some(&json!(true)) {
         "on"
-    } else if text(sso_keys::IDP_ENTITY_ID)
-        && text(sso_keys::IDP_SSO_URL)
-        && text(sso_keys::IDP_CERTIFICATES)
-    {
+    } else if set_up {
         "off"
     } else {
         "not set up"
