@@ -24,6 +24,13 @@ describe("Add a host", () => {
     expect(html).not.toContain("ENROLLMENT_TOKEN=T");
   });
 
+  it("names the agent this platform carries, when it installs from the platform (#391)", () => {
+    const withVersion = renderToStaticMarkup(<AddHostBody command={{ command: linux, windows, agent_version: "0.3.1" }} />);
+    expect(withVersion).toContain("<strong>Agent 0.3.1</strong>");
+    expect(withVersion).toContain("comes with this platform release");
+    expect(renderToStaticMarkup(<AddHostBody command={{ command: linux, windows, agent_version: null }} />)).not.toContain("comes with this platform release");
+  });
+
   it("says why Windows is not offered when the platform's rules port is not the default", () => {
     const html = renderToStaticMarkup(<AddHostBody command={{ command: linux, windows: null }} />);
     expect(html).toContain("Not offered: this platform&#x27;s rule distribution port is not 18424");

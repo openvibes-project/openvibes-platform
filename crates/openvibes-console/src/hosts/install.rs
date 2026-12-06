@@ -93,6 +93,7 @@ async fn with_install_spec<T>(
         Some(_) => served_rule_trust(&client, "baseline-alarms").await,
         None => None,
     };
+    let bundled = crate::hosts::bundled::release(&config.agent_packages_dir);
     let built = build(&crate::hosts::agent_package::PackageSpec {
         platform: &config.platform,
         ingest_port: config.ingest_port,
@@ -101,6 +102,7 @@ async fn with_install_spec<T>(
         rules,
         alarm_rules,
         token: &token,
+        installer_sha256: bundled.as_ref().map(|b| b.installer_sha256.as_str()),
     })
     .map_err(|error| package_unavailable(&format!("{error:?}")))?;
     platform_store::audit::record(&client, &actor, action, Some("agent_package"), "success")
@@ -161,8 +163,18 @@ pub(crate) async fn authenticated_agent_command(
         ))
     })
     .await?;
+    let agent_version = state
+        .agent_install
+        .as_deref()
+        .and_then(|config| crate::hosts::bundled::release(&config.agent_packages_dir))
+        .map(|bundled| bundled.version);
     Ok(no_store(
-        Json(crate::AgentCommandView { command, windows }).into_response(),
+        Json(crate::AgentCommandView {
+            command,
+            windows,
+            agent_version,
+        })
+        .into_response(),
     ))
 }
 

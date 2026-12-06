@@ -60,7 +60,7 @@ sed -e 's/"version":1/"version":2/' -e "s/>= 1/< 0/" "$W/rules.json" > "$W/rules
 python3 "$ROOT/scripts/tiny-gguf.py" "$W/tiny.gguf"
 
 printf 'FROM registry.fedoraproject.org/fedora:44
-RUN dnf -q -y install systemd postgresql-server procps-ng util-linux util-linux-script curl openssl polkit sudo socat python3 && dnf clean all
+RUN dnf -q -y install systemd postgresql-server procps-ng util-linux util-linux-script curl openssl polkit sudo socat python3 gnupg2 && dnf clean all
 ' |
     "$PODMAN" build -q -t "$IMAGE" -f - "$W" >/dev/null
 "$PODMAN" rm -f "$C" >/dev/null 2>&1 || true
@@ -630,4 +630,31 @@ in_c "for i in 1 2 3 4 5 6 7 8; do curl -s -m 20 -o /dev/null $LLM/health; done
       systemctl is-active -q openvibes-llm.socket && exec 3<>/dev/tcp/127.0.0.1/18430" ||
     fail "openvibes-llm.socket gave up its port after failed starts"
 ok "openvibes-llm.socket keeps 18430 while the server cannot start"
+# An agent from the platform alone (#391, decision #706): the console's
+# install line fetches the installer this platform release carries from the
+# distribution service with a token, checks its pinned SHA-256, and the
+# installer takes the agent package from there too.
+in_c 'systemctl disable --now openvibes-agent && dnf -q -y remove openvibes-agent &&
+      rm -rf /etc/openvibes-agent /var/lib/openvibes-agent' >/dev/null 2>&1 || fail "remove the agent"
+before=$(in_c "$SQL \"SELECT count(*) FROM agents WHERE status = 'active'\"")
+TOKEN=$(in_c 'runuser -u openvibes-admin -- openvibes-admin token create --expires 1h' |
+    sed -n 's/^token \([A-Za-z0-9_-]\{43\}\)$/\1/p')
+[[ -n "$TOKEN" ]] || fail "no token for the platform install"
+SUMS=$(in_c 'ls /usr/share/openvibes/agent-packages/*/SHA256SUMS')
+SUM=$(in_c "sed -n 's/^\([0-9a-f]\{64\}\)  openvibes-agent-install\$/\1/p' $SUMS")
+[[ ${#SUM} == 64 ]] || fail "the platform release carries no installer"
+FP=$(in_c 'openssl x509 -in /etc/openvibes/pki/root.crt -outform DER | sha256sum | cut -d" " -f1')
+in_c 'curl -fsS --cacert /etc/openvibes/pki/root.crt -o /dev/null -w "%{http_code}" https://localhost:18424/v1/agent-packages/openvibes-agent-install' >/dev/null 2>&1 &&
+    fail "the installer was served without a token"
+in_c "f=\$(mktemp) && printf 'user = \"enroll:%s\"\\n' $TOKEN |
+      curl -fsS -K - --cacert /etc/openvibes/pki/root.crt https://localhost:18424/v1/agent-packages/openvibes-agent-install -o \$f &&
+      echo \"$SUM  \$f\" | sha256sum -c --quiet - && sh \$f --platform localhost --token $TOKEN --ca-sha256 $FP > /run/platform-install.log 2>&1" ||
+    { in_c 'cat /run/platform-install.log' || true; fail "install the agent from the platform"; }
+in_c 'grep -q "enrolled as" /run/platform-install.log' || fail "the platform install did not report enrolling"
+bundled=$(in_c "basename \$(dirname $SUMS)")
+[[ "$(in_c 'rpm -q --qf "%{VERSION}" openvibes-agent')" == "$bundled" ]] ||
+    fail "the installed agent is not the one this platform release carries ($bundled)"
+wait_for "agent installed from the platform is active" 30 \
+    "[[ \$($SQL \"SELECT count(*) FROM agents WHERE status = 'active'\") -gt $before ]]"
+ok "agent $bundled installed from the platform alone and enrolled"
 echo "systemd-e2e: all checks passed"

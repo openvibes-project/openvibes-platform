@@ -241,6 +241,7 @@ async fn admins_get_the_install_command_and_package_viewers_do_not() {
             ingest_port: 18423,
             distribution_port: 18424,
             root_cert_file: root,
+            agent_packages_dir: dir.join("agent-packages"),
         },
     );
     let (admin, _) = login(&router, "alice").await;
@@ -278,6 +279,41 @@ async fn admins_get_the_install_command_and_package_viewers_do_not() {
             && windows.contains(&format!("ENROLLMENT_TOKEN={SECRET} ")),
         "{windows}"
     );
+    // No installer bundled: the website's line, and no agent version.
+    assert_eq!(body["agent_version"], Value::Null);
+    // With the installer this platform release carries (#391), the line
+    // fetches it from the platform and checks it; nothing from the internet.
+    let release = dir.join("agent-packages/0.3.1");
+    std::fs::create_dir_all(&release).unwrap();
+    let sum = "d".repeat(64);
+    std::fs::write(
+        release.join("SHA256SUMS"),
+        format!("{sum}  openvibes-agent-install\n"),
+    )
+    .unwrap();
+    let (_, bundled, _) = get(&router, "/api/v1/agent-command", &admin).await;
+    let bundled: Value = serde_json::from_str(&bundled).unwrap();
+    assert_eq!(bundled["agent_version"], "0.3.1");
+    let line = bundled["command"].as_str().unwrap();
+    assert!(
+        line.starts_with("d=$(mktemp -d) && printf '%b' '-----BEGIN CERTIFICATE-----\\n")
+            && line.contains("curl -fsS -K - --cacert \"$d/ca.pem\" ")
+            && !line.contains("-fsSk")
+            && line.contains(
+                "https://platform.example:18424/v1/agent-packages/openvibes-agent-install"
+            )
+            && line.contains(&format!(
+                "echo \"{sum}  $d/install\" | sha256sum -c --quiet -"
+            ))
+            && !line.contains("github.io"),
+        "{line}"
+    );
+    let (_, script, _) = get(&router, "/api/v1/agent-package", &admin).await;
+    assert!(
+        script.contains(&sum) && !script.contains("github.io"),
+        "{script}"
+    );
+    std::fs::remove_dir_all(dir.join("agent-packages")).unwrap();
     // The CA it is checked against, as the file the MSI looks for.
     let (status, ca, _) = get(&router, "/api/v1/agent-ca", &admin).await;
     assert_eq!(status, StatusCode::OK);
@@ -306,7 +342,7 @@ async fn admins_get_the_install_command_and_package_viewers_do_not() {
         .unwrap()
         .get(0);
     assert_eq!(
-        audited, 1,
+        audited, 2,
         "showing the command is audited, like the package"
     );
     drop(client);

@@ -13489,6 +13489,13 @@
           "command"
         ],
         "properties": {
+          "agent_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The agent version this platform release carries, when its installer\nis bundled and the commands install from the platform (#391); null\nwhen they still use the website."
+          },
           "command": {
             "type": "string",
             "description": "Run as root on a new host; it carries the standing enrollment token."

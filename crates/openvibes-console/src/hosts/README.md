@@ -10,6 +10,7 @@ Hosts in the console: the agent list, summary, detail and certificates, revoking
 | `enrollment.rs` | Enrollment tokens: list, read, create, revoke. |
 | `install.rs` | The agent install package and command endpoints. |
 | `agent_package.rs` | Renders the agent install package and command. |
+| `bundled.rs` | The agent release this platform release carries: its version and the installer's SHA-256, for the install command (#391). |
 | `software.rs` | Installed software, per host and fleet-wide. |
 | `software_types.rs` | Response types of the software endpoints. |
 | `ports.rs` | Open ports and running services, per host and fleet-wide. |

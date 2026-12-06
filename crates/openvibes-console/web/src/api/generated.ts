@@ -2926,6 +2926,12 @@ export interface components {
         };
         /** @description The one-line agent install command for the Enrollment page. */
         AgentCommandView: {
+            /**
+             * @description The agent version this platform release carries, when its installer
+             *     is bundled and the commands install from the platform (#391); null
+             *     when they still use the website.
+             */
+            agent_version?: string | null;
             /** @description Run as root on a new host; it carries the standing enrollment token. */
             command: string;
             /**

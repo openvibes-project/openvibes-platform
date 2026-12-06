@@ -2,5 +2,5 @@
 # scripts/fetch-agent-packages.sh fetches it and checks it against these
 # lines and the OpenVIBES packages key. Bump both lines together, after the
 # agent release is out: sha256sums is the SHA-256 of its SHA256SUMS file.
-version=0.3.0
-sha256sums=7d2e7545480448a3cdbbf06df1d234947c844bf8da1fc74b77885f07e69c52eb
+version=0.3.1
+sha256sums=fe3a282ffbe86ae607fc76cf0b968f96f000f161f6617fb6db757fa5ab6b9356
