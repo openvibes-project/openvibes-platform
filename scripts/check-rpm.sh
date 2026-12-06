@@ -18,6 +18,17 @@ if [[ ${OV_CHECK_BUILT:-0} == 1 ]]; then
         # Its license folder is the package's own, so removing it leaves nothing.
         rpm -qpl "$f" | grep -qx '/usr/share/licenses/[^/]*' || fail "$f does not own its license folder"
     done
+    # The agent packages the release carries (decision #706): the pinned
+    # release's SHA256SUMS, byte for byte, and every file it lists.
+    agent=$(sed -n 's/^version=//p' packaging/agent-release)
+    sums=$(sed -n 's/^sha256sums=//p' packaging/agent-release)
+    dist=$(ls "$rpms"/openvibes-distribution-[0-9]*.rpm)
+    held=$(rpm -qlp "$dist" | grep "^/usr/share/openvibes/agent-packages/$agent/" | sed 's|.*/||' | sort)
+    listed=$( (cut -d' ' -f3- "target/agent-packages/$agent/SHA256SUMS"; echo SHA256SUMS) | sort)
+    [[ "$held" == "$listed" ]] || fail "openvibes-distribution does not carry agent $agent's files"
+    rpm -qp --qf '[%{FILEDIGESTS} %{FILENAMES}\n]' "$dist" |
+        grep -qx "$sums /usr/share/openvibes/agent-packages/$agent/SHA256SUMS" ||
+        fail "openvibes-distribution carries another SHA256SUMS than the pinned one"
     ! ls "$rpms"/openvibes-llm-model-part*.rpm >/dev/null 2>&1 || fail "a model part package was built"
     meta=$(ls "$rpms"/openvibes-llm-model-[0-9]*.rpm)
     # The pinned path and every earlier one (#264: an upgrade never deletes

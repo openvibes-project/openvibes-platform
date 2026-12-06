@@ -2763,6 +2763,7 @@ name = "openvibes-distribution"
 version = "0.3.1"
 dependencies = [
  "axum",
+ "base64 0.23.1",
  "chrono",
  "openvibes-core",
  "openvibes-transport",
@@ -2775,6 +2776,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
  "tokio",
  "tokio-rustls",
  "tracing",

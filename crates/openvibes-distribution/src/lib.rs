@@ -2,11 +2,14 @@
 #![deny(missing_docs)]
 
 //! The distribution service: serves operator-published, offline-signed rule
-//! bundles to authenticated agents (`POST /v1/rule-bundle`).
+//! bundles to authenticated agents (`POST /v1/rule-bundle`), and the agent
+//! packages the platform release carries (`GET /v1/agent-packages/{name}`,
+//! P23).
 
+mod agent_packages;
 mod config;
 
-use std::{fmt, future::Future};
+use std::{fmt, future::Future, sync::Arc};
 
 use axum::{
     Router,
@@ -14,7 +17,7 @@ use axum::{
     extract::{FromRef, State},
     http::{StatusCode, header},
     response::{IntoResponse, Response},
-    routing::post,
+    routing::{get, post},
 };
 use openvibes_core::RuleBundleRequest;
 use platform_agent_server::{ApiError, AuthenticatedAgent, ServerError};
@@ -63,11 +66,18 @@ impl From<ServerError> for DistributionError {
 #[derive(Clone)]
 struct AppState {
     pool: Pool,
+    packages: agent_packages::Served,
 }
 
 impl FromRef<AppState> for Pool {
     fn from_ref(state: &AppState) -> Pool {
         state.pool.clone()
+    }
+}
+
+impl FromRef<AppState> for agent_packages::Served {
+    fn from_ref(state: &AppState) -> Self {
+        state.packages.clone()
     }
 }
 
@@ -127,6 +137,8 @@ pub async fn run(
     shutdown: impl Future<Output = ()>,
 ) -> Result<(), DistributionError> {
     config.validate()?;
+    let packages =
+        agent_packages::Served(agent_packages::load(&config.agent_packages_dir).map(Arc::new));
     platform_agent_server::run(
         &config.settings(),
         listener,
@@ -134,7 +146,8 @@ pub async fn run(
         |pool| {
             Router::new()
                 .route("/v1/rule-bundle", post(rule_bundle))
-                .with_state(AppState { pool })
+                .route("/v1/agent-packages/{name}", get(agent_packages::file))
+                .with_state(AppState { pool, packages })
         },
         shutdown,
     )

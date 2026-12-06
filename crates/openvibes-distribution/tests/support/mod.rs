@@ -110,6 +110,7 @@ impl World {
             request_timeout_seconds: 10,
             max_connections: 256,
             database_pool_size: 16,
+            agent_packages_dir: dir.join("agent-packages"),
         };
         tune(&mut config);
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -285,6 +286,29 @@ impl World {
         );
         tls.write_all(head.as_bytes()).await.ok()?;
         tls.write_all(body).await.ok()?;
+        let mut response = Vec::new();
+        let _ = tls.read_to_end(&mut response).await;
+        let split = response.windows(4).position(|w| w == b"\r\n\r\n")?;
+        let head = String::from_utf8_lossy(&response[..split]).into_owned();
+        let status = head.split_whitespace().nth(1)?.parse().ok()?;
+        Some((status, head, response[split + 4..].to_vec()))
+    }
+
+    /// One `GET path`, with an optional client certificate and extra
+    /// header lines; the status, the response head, and the body.
+    pub async fn get(
+        &self,
+        path: &str,
+        agent: Option<&Agent>,
+        headers: &str,
+    ) -> Option<(u16, String, Vec<u8>)> {
+        let pem = agent.map(Agent::pem);
+        let mut tls = self
+            .connect(pem.as_ref().map(|(chain, key)| (chain.as_str(), *key)))
+            .await?;
+        let head =
+            format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\n{headers}Connection: close\r\n\r\n");
+        tls.write_all(head.as_bytes()).await.ok()?;
         let mut response = Vec::new();
         let _ = tls.read_to_end(&mut response).await;
         let split = response.windows(4).position(|w| w == b"\r\n\r\n")?;

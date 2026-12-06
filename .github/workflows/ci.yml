@@ -353,6 +353,9 @@ jobs:
       - name: Package signing script
         run: bash scripts/test-sign-rpms.sh
 
+      - name: Agent package fetch script
+        run: bash scripts/test-fetch-agent-packages.sh
+
       - name: Build lower-version RPMs for the update test
         env:
           OV_RELEASE: 1.1.ci${{ github.run_number }}

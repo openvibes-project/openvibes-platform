@@ -125,6 +125,7 @@ async fn local_files_are_checked_before_the_database() {
         request_timeout_seconds: 10,
         max_connections: 256,
         database_pool_size: 16,
+        agent_packages_dir: "/nonexistent/agent-packages".into(),
     };
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let health = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

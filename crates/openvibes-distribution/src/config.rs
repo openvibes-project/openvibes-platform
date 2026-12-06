@@ -16,6 +16,9 @@ fn default_connections() -> usize {
 fn default_pool() -> usize {
     16
 }
+fn default_agent_packages_dir() -> PathBuf {
+    PathBuf::from("/usr/share/openvibes/agent-packages")
+}
 
 /// `/etc/openvibes/distribution.toml` (SP2 spec section 4).
 #[derive(Clone, Debug, Deserialize)]
@@ -46,6 +49,10 @@ pub struct DistributionConfig {
     /// Database connections, 1 to 1024.
     #[serde(default = "default_pool")]
     pub database_pool_size: usize,
+    /// Where the platform release put the agent packages
+    /// (`<dir>/<version>/SHA256SUMS`, P23).
+    #[serde(default = "default_agent_packages_dir")]
+    pub agent_packages_dir: PathBuf,
 }
 
 impl DistributionConfig {

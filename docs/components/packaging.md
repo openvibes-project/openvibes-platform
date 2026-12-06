@@ -30,6 +30,29 @@ database and TLS certificate.
 scripts/build-rpm.sh     # → target/rpm/RPMS/<arch>/openvibes-{ingest,distribution,vulns,admin,llm}-*.rpm
 ```
 
+## Agent packages in the release (#388)
+
+Each platform release carries the agent packages it was tested with
+(decision #706). `packaging/agent-release` pins the agent version and the
+SHA-256 of that release's `SHA256SUMS`. `scripts/fetch-agent-packages.sh`
+(run by `build-rpm.sh`) fetches the release from GitHub, or from a folder
+with `OV_AGENT_PACKAGES_FROM`, into `target/agent-packages/<version>/` and
+refuses it unless:
+
+- `SHA256SUMS` has the pinned hash and every file matches it;
+- every RPM is signed, and every other package's `.sig` verifies, with the
+  OpenVIBES packages key (`packaging/rpm/openvibes-packages.gpg`).
+
+A refused release stops the build. `openvibes-distribution` installs the
+files, so the container, the appliance ISO, the offline kit and appliance
+updates carry them with no further step. To ship a newer agent, cut the
+agent release first, then bump both lines of the pin. Tests:
+`scripts/test-fetch-agent-packages.sh` (a made-up release signed with a
+throwaway key: taken; a wrong pin, a changed file, a `.sig` by another key,
+a missing `.sig` and, where `rpmsign` exists, an unsigned RPM are refused),
+and `OV_CHECK_BUILT=1 scripts/check-rpm.sh` (the built package holds the
+pinned `SHA256SUMS` and every file it lists).
+
 ## Contents
 
 | Path | Mode, owner | Package |
@@ -44,6 +67,7 @@ scripts/build-rpm.sh     # → target/rpm/RPMS/<arch>/openvibes-{ingest,distribu
 | `/usr/lib/systemd/system/openvibes-distribution.service` | 0644 root | distribution |
 | `/usr/lib/sysusers.d/openvibes-distribution.conf` | user `openvibes-distribution` | distribution |
 | `/etc/openvibes/distribution.toml` | 0640 root:openvibes-distribution, `%config(noreplace)` | distribution |
+| `/usr/share/openvibes/agent-packages/<version>/` | 0644 root: the agent release this platform release carries (every package, its `.sig`, `SHA256SUMS`; decision #706), served by distribution (P23) | distribution |
 | `/usr/bin/openvibes-vulns` | 0755 root | vulns |
 | `/usr/lib/systemd/system/openvibes-vulns.service` | 0644 root | vulns |
 | `/usr/lib/sysusers.d/openvibes-vulns.conf` | user `openvibes-vulns` | vulns |
