@@ -316,7 +316,7 @@ pub fn pki() -> Pki {
 impl Pki {
     /// A client certificate chain and key issued by the intermediate.
     pub fn client(&self) -> (String, String) {
-        let key = rcgen::KeyPair::generate().unwrap();
+        let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         let mut params = rcgen::CertificateParams::default();
         params.distinguished_name = rcgen::DistinguishedName::new();
         let csr = params.serialize_request(&key).unwrap().pem().unwrap();

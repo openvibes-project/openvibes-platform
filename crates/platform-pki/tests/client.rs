@@ -35,7 +35,7 @@ fn sha256(bytes: &[u8]) -> [u8; 32] {
 
 #[test]
 fn only_empty_subject_p256_csrs_with_valid_signatures_pass() {
-    let key = KeyPair::generate().unwrap();
+    let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
     let good = check_csr(&csr(&key, None)).unwrap();
     assert_eq!(good.spki_sha256, sha256(&key.subject_public_key_info()));
 
@@ -73,7 +73,7 @@ fn only_empty_subject_p256_csrs_with_valid_signatures_pass() {
 #[test]
 fn client_certificates_follow_the_profile() {
     let issuer = intermediate();
-    let key = KeyPair::generate().unwrap();
+    let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
     let checked = check_csr(&csr(&key, None)).unwrap();
     let now = Utc::now();
     let issued = issuer.issue_client(&checked, AGENT, now, 30).unwrap();
@@ -117,7 +117,11 @@ fn client_certificates_follow_the_profile() {
 #[test]
 fn issued_serials_always_match_the_certificate() {
     let issuer = intermediate();
-    let checked = check_csr(&csr(&KeyPair::generate().unwrap(), None)).unwrap();
+    let checked = check_csr(&csr(
+        &KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(),
+        None,
+    ))
+    .unwrap();
     for _ in 0..2000 {
         let issued = issuer
             .issue_client(&checked, AGENT, Utc::now(), 30)
@@ -191,7 +195,11 @@ fn the_certified_key_comes_from_the_csr_key_not_its_signature_algorithm() {
 #[test]
 fn validity_is_bounded_and_never_outlives_the_issuer() {
     let issuer = intermediate();
-    let checked = check_csr(&csr(&KeyPair::generate().unwrap(), None)).unwrap();
+    let checked = check_csr(&csr(
+        &KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(),
+        None,
+    ))
+    .unwrap();
     let now = Utc::now();
     for days in [0, 366, u32::MAX] {
         assert_eq!(
@@ -227,7 +235,11 @@ fn issuer_from_a_bundle_uses_the_first_certificate() {
     let a2 = sign_intermediate(&root, &csr2, now).unwrap();
     let bundle = format!("{a2}{a1}");
     let issuer = Issuer::load(&bundle, &key2).unwrap();
-    let checked = check_csr(&csr(&KeyPair::generate().unwrap(), None)).unwrap();
+    let checked = check_csr(&csr(
+        &KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap(),
+        None,
+    ))
+    .unwrap();
     let issued = issuer.issue_client(&checked, AGENT, now, 30).unwrap();
     assert_eq!(issued.chain_pem.len(), 2);
     assert_eq!(issued.chain_pem[1], first_certificate(&bundle).unwrap());

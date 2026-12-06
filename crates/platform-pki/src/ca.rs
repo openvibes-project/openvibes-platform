@@ -77,7 +77,9 @@ fn ca_params(
 
 /// A new offline root CA: P-256, 10 years, path length 1.
 pub fn generate_root(now: DateTime<Utc>) -> Result<KeyAndCert, PkiError> {
-    let key = KeyPair::generate().map_err(|_| PkiError::Generation)?;
+    // P-256 by name: rcgen 0.14.11 made P-384 its default.
+    let key =
+        KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).map_err(|_| PkiError::Generation)?;
     let key_pem = key.serialize_pem();
     let params = ca_params("OpenVIBES Root CA", 1, now, ROOT_DAYS)?;
     let issuer = CertifiedIssuer::self_signed(params, key).map_err(|_| PkiError::Generation)?;
@@ -90,7 +92,8 @@ pub fn generate_root(now: DateTime<Utc>) -> Result<KeyAndCert, PkiError> {
 /// A new intermediate key and a CSR for it, generated where the key will
 /// live (the ingest host). Returns `(csr_pem, key_pem)`.
 pub fn intermediate_request() -> Result<(String, String), PkiError> {
-    let key = KeyPair::generate().map_err(|_| PkiError::Generation)?;
+    let key =
+        KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).map_err(|_| PkiError::Generation)?;
     let mut params = CertificateParams::default();
     params.distinguished_name = named("OpenVIBES Intermediate CA");
     let csr = params
@@ -213,7 +216,8 @@ impl Issuer {
         names: &[String],
         now: DateTime<Utc>,
     ) -> Result<KeyAndCert, PkiError> {
-        let key = KeyPair::generate().map_err(|_| PkiError::Generation)?;
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)
+            .map_err(|_| PkiError::Generation)?;
         let mut params =
             CertificateParams::new(names.to_vec()).map_err(|_| PkiError::Generation)?;
         params.distinguished_name = names

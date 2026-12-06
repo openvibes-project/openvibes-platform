@@ -10,4 +10,4 @@ workspace = true
 
 [dependencies]
 base64.workspace = true
-zeroize = "=1.9.1"
+zeroize = "=1.9.2"

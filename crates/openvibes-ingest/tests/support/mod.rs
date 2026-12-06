@@ -174,7 +174,7 @@ impl World {
     /// A client certificate for `agent_id` issued by this world's
     /// intermediate but **not** recorded in the database.
     pub fn unrecorded_client(&self, agent_id: &str) -> (String, String) {
-        let key = rcgen::KeyPair::generate().unwrap();
+        let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         let mut params = rcgen::CertificateParams::default();
         params.distinguished_name = rcgen::DistinguishedName::new();
         let csr = params.serialize_request(&key).unwrap().pem().unwrap();

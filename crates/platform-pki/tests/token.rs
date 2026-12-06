@@ -55,7 +55,7 @@ fn issue_client_refuses_a_malformed_agent_id() {
     let mut params = CertificateParams::default();
     params.distinguished_name = DistinguishedName::new();
     let csr = params
-        .serialize_request(&KeyPair::generate().unwrap())
+        .serialize_request(&KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap())
         .unwrap()
         .pem()
         .unwrap();
