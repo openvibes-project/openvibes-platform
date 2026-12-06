@@ -624,8 +624,31 @@ platform and agent releases; set it to `false` on hosts that must make no outbou
 (see [`console-about.md`](console-about.md)).
 
 `[agent_install]` (`platform`, `ingest_port` 18423, `distribution_port` 18424,
-`root_cert_file` `/etc/openvibes/pki/root.crt`) says where agents reach the
-platform; Setup writes it. With it, `GET /api/v1/agent-package` (global
+`root_cert_file` `/etc/openvibes/pki/root.crt`, `agent_packages_dir`
+`/usr/share/openvibes/agent-packages`) says where agents reach the
+platform; Setup writes it.
+
+**Installing from the platform (#391).** When the agent release this
+platform release carries (decision #706) includes the installer
+`openvibes-agent-install` (agent 0.3.1 and later; `src/hosts/bundled.rs`
+reads the highest version folder's `SHA256SUMS`), the package and the
+command take nothing from the internet. The command carries the
+platform's root certificate (`printf '%b' '<PEM>' > "$d/ca.pem"`), so curl
+checks the distribution service against it before the token goes out; the
+token is a curl config line on stdin from the shell's own `printf`, never in
+a process's arguments. curl fetches
+`https://<platform>:<distribution port>/v1/agent-packages/openvibes-agent-install`,
+`sha256sum` checks it against the pinned SHA-256, and only then `sudo sh`
+runs it with `--platform … --token … --ca-sha256 … [--rules …]
+[--alarm-rules …] [--distribution-port …]`; the installer checks the
+platform's CA by fingerprint again and takes the agent package from the
+distribution service (protocol P23). The package script does the same,
+with the certificate in a heredoc.
+`{command}` then also carries `agent_version`, and Enrollment shows
+"Agent X.Y.Z · comes with this platform release" (approved.md 35). Without
+a bundled installer both use the website's `install.sh` as below and
+`agent_version` is null. `openvibes-admin agent command` still prints the
+website line (follow-up). With it, `GET /api/v1/agent-package` (global
 `tokens.installer`, session or token, audited as `agent_package.downloaded`)
 returns `openvibes-agent-install.sh`: one script that installs and enrolls an
 agent the same way on every host, so no `agent.toml` is made per agent. It

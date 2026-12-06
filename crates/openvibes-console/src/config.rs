@@ -81,6 +81,14 @@ pub struct AgentInstallConfig {
     /// The root certificate agents will trust.
     #[serde(default = "default_root_cert")]
     pub root_cert_file: PathBuf,
+    /// The agent packages this platform release carries (decision #706),
+    /// where the `openvibes-distribution` RPM installs them.
+    #[serde(default = "default_agent_packages_dir")]
+    pub agent_packages_dir: PathBuf,
+}
+
+fn default_agent_packages_dir() -> PathBuf {
+    PathBuf::from("/usr/share/openvibes/agent-packages")
 }
 
 fn default_ingest_port() -> u16 {

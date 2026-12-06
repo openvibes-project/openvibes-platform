@@ -82,6 +82,10 @@ export function AddHostBody({ command, error }: { command: AgentCommand | undefi
     <section className="view-pad stack" aria-labelledby="add-host">
       <h2 id="add-host" className="section-title">Add a host</h2>
       <p className="subtle">Run either as root on the new host. Both carry the standing token: anyone with it can enroll a host.</p>
+      {/* The agent this platform release carries (#391; approved.md 35). */}
+      {command?.agent_version && (
+        <p><strong>Agent {command.agent_version}</strong> <span className="subtle">· comes with this platform release; updating the platform brings newer agents</span></p>
+      )}
       {error && <ErrorBox error={error} />}
       <div className="row row--wrap">
         {isDemo()

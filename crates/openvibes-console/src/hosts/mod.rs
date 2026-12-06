@@ -12,6 +12,7 @@ use crate::http::AuthHttpState;
 
 pub(crate) mod agent_package;
 pub(crate) mod agents;
+pub(crate) mod bundled;
 pub(crate) mod certificates;
 pub(crate) mod enrollment;
 mod group_checks;
