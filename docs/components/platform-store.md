@@ -1687,6 +1687,13 @@ step; `Person.two_step_app` says who has a confirmed app and
 `Person.security_keys` how many keys; `console_auth::record_second_step_failure` counts a wrong
 code in the account's throttle bucket and returns the failures so far.
 
+Since #388 (schema 83) the `openvibes-distribution` role may read the
+columns of `enrollment_tokens` and `token_uses` that decide whether a token
+is open: `ingest::token_open` says whether enrollment would accept a token
+now (not revoked; the standing token, or unexpired with uses left) without
+using it, for a new host downloading the agent package (protocol P23).
+Tests: `tests/agent_package_tokens.rs`, run in the distribution role.
+
 Since #691 (schema 82) `console_security_keys` holds security keys and
 passkeys: `console_security_keys` (per person, named, the WebAuthn
 library's credential record as JSON, its credential id unique across

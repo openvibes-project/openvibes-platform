@@ -223,13 +223,20 @@ async fn the_distribution_role_has_only_the_rights_it_uses() {
         "SELECT count(*) FROM rule_sets",
         "SELECT count(*) FROM rule_bundles",
         "SELECT version FROM schema_version",
+        // Whether a token is open, for an agent package download (P23).
+        "SELECT token_sha256, expires_at, max_uses, revoked_at, standing FROM enrollment_tokens",
+        "SELECT token_id FROM token_uses",
     ] {
         dist.batch_execute(allowed).await.expect(allowed);
     }
     for denied in [
         "SELECT count(*) FROM rule_trust_keys",
         "SELECT count(*) FROM findings",
-        "SELECT count(*) FROM enrollment_tokens",
+        "SELECT label FROM enrollment_tokens",
+        "SELECT created_by FROM enrollment_tokens",
+        "SELECT agent_id, spki_sha256 FROM token_uses",
+        "UPDATE enrollment_tokens SET revoked_at = now()",
+        "DELETE FROM token_uses",
         "INSERT INTO rule_sets (rule_set_id) VALUES ('x')",
         "UPDATE agents SET status = 'revoked'",
         "DELETE FROM rule_bundles",

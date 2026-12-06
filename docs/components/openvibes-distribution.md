@@ -1,7 +1,8 @@
 # openvibes-distribution
 
 Serves operator-published, offline-signed rule bundles to authenticated
-agents. It cannot sign rules, and agents verify every bundle against their
+agents, and the agent packages the platform release carries (P23, decision
+#706). It cannot sign rules, and agents verify every bundle against their
 own trusted keys, so the worst a compromised service can do is withhold
 updates or serve bundles the agent refuses. Spec:
 [`../specs/2026-09-24-distribution-subproject-design.md`](../specs/2026-09-24-distribution-subproject-design.md).
@@ -37,6 +38,30 @@ served (`rule_assignment::assigned`); the envelope bytes are read only for
 a 200. There is no cache, and the service writes nothing, so replicas can sit behind an L4
 load balancer.
 
+### Agent packages (P23, #388)
+
+`GET /v1/agent-packages/{name}`: `SHA256SUMS` (the agent release's own, the
+index) or a file it lists, byte for byte, `Cache-Control: no-store`.
+
+| Condition | Response |
+|---|---|
+| An enrolled host's client certificate, or `Authorization: Basic` user `enroll` with an enrollment token enrollment would accept now (not revoked; the standing token, or unexpired with uses left) | allowed; a download uses none of the token's uses |
+| `SHA256SUMS` | 200, `text/plain; charset=utf-8` |
+| A name it lists | 200, `application/octet-stream` |
+| Any other name, or no packages loaded | 404 |
+| Neither a certificate nor an open token | 401, before the name is looked at |
+| Revoked agent | 403 `identity_revoked` |
+
+The packages come from `agent_packages_dir` (default
+`/usr/share/openvibes/agent-packages`, where the `openvibes-distribution`
+RPM installs `<version>/`). At start the service takes the highest version
+folder holding a `SHA256SUMS`, checks every listed file against its sum
+(names: letters, digits, `.`, `_`, `+`, `-`), and keeps the list. When there
+are none, or anything does not check out, it logs why and answers 404 for
+every name; rule bundles are served either way. Hosts check each package's
+OpenVIBES signature themselves, so the service only serves what the release
+put on disk. Code: `src/agent_packages.rs`.
+
 ## Configuration
 
 ```toml
@@ -50,6 +75,7 @@ max_in_flight = 4096            # default
 request_timeout_seconds = 10    # default, 1 to 300
 max_connections = 1024          # default, 1 to 65536
 database_pool_size = 16         # default, 1 to 1024
+agent_packages_dir = "/usr/share/openvibes/agent-packages"   # default
 ```
 
 Unknown keys, relative paths, a non-loopback `health_listen`, or
@@ -57,8 +83,11 @@ out-of-range values stop startup with "invalid distribution configuration".
 The database role `openvibes-distribution` may only read `agents`,
 `certificates`, `rule_sets`, `rule_bundles`, `schema_version`, `console_settings` (its own
 settings, read at start), the
-rule-set assignment tables, and the tag and selector columns that decide
-group membership ([rule-set-assignment.md](rule-set-assignment.md)).
+rule-set assignment tables, the tag and selector columns that decide
+group membership ([rule-set-assignment.md](rule-set-assignment.md)), and,
+since schema 83, the columns of `enrollment_tokens` and `token_uses` that
+decide whether a token is open (`ingest::token_open`), never the tokens
+themselves.
 
 ### Settings from the console
 
@@ -98,6 +127,12 @@ service starts with the file alone and logs why. The database grant is read acce
 - `limits.rs`: oversized body, database outage and readiness, in-flight
   limit, strict configuration;
 - `logging.rs`: log fields, no secrets;
+- `agent_packages.rs`: an enrolled host and a token holder get the files
+  (a download uses no use), names outside `SHA256SUMS` are 404, no or a
+  wrong token is 401 before the name is looked at, a revoked host is 403,
+  and no packages means 404; unit tests in `src/agent_packages.rs` cover
+  picking the newest release, refusing a changed file or a name with a
+  path, and the Basic header;
 - `protocol_fixtures.rs`: every `rule-bundle-request` fixture, and every
   valid `signed-rule-envelope` fixture served byte for byte through the
   agent's own transport.

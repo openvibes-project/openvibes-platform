@@ -142,6 +142,27 @@ pub async fn token_by_hash(
     }))
 }
 
+/// Whether the enrollment token with this hash would enroll a host now: not
+/// revoked, and either the standing token or unexpired with uses left. It
+/// uses nothing: a new host downloads the agent package with it (P23). Runs
+/// within the `openvibes-distribution` role's grants too.
+pub async fn token_open(
+    client: &Client,
+    sha256: [u8; 32],
+    now: DateTime<Utc>,
+) -> Result<bool, StoreError> {
+    let row = client
+        .query_opt(
+            "SELECT t.revoked_at IS NULL AND (t.standing OR (t.expires_at > $2
+                 AND (SELECT count(u.token_id) FROM token_uses u
+                      WHERE u.token_id = t.token_id) < t.max_uses))
+             FROM enrollment_tokens t WHERE t.token_sha256 = $1",
+            &[&sha256.as_slice(), &now],
+        )
+        .await?;
+    Ok(row.is_some_and(|row| row.get(0)))
+}
+
 /// Enrolls with a token in one transaction, serialized per token so a
 /// single-use token yields exactly one identity. A retry with the same token
 /// and key returns the stored identity. Otherwise, if uses remain, `issue`

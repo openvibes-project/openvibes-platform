@@ -111,6 +111,15 @@ Debian, Ubuntu and Arch from the real packages.
 
 ## 5. Part B: the agent-package store
 
+> **Replaced (decision #706, 2026-12-06).** There is no store. Each platform
+> release carries the agent packages it was tested with, and the
+> distribution service serves them as signed files, not package
+> repositories (protocol P23, #388): no fetching or uploading releases, no
+> approving versions, no platform repository key. What follows is the
+> original design, kept for history. Part C's repository configuration and
+> `repo_key` go with it; Part D updates to the version the platform
+> carries.
+
 **Getting releases.**
 - *Online (mode 5):* the console's "Check for updates" (and an optional
   daily check, off by default) fetches the latest agent release from

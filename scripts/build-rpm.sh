@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Builds target/rpm/RPMS/<arch>/openvibes-{ingest,distribution,vulns,admin,llm,llm-model}-*.rpm.
+# openvibes-distribution carries the agent packages pinned in
+# packaging/agent-release (scripts/fetch-agent-packages.sh, decision #706).
 # openvibes-llm-model carries no model bytes (the model is fetched at run time).
 # OV_LLM=0 skips openvibes-llm (and its llama.cpp build); OV_LLM_VULKAN=1
 # adds openvibes-llm-vulkan (needs glslc and the Vulkan headers).
@@ -21,9 +23,13 @@ if [[ ${OV_LLM:-1} == 1 ]]; then
         llm+=(--with vulkan)
     fi
 fi
+# The agent packages the release carries (decision #706).
+scripts/fetch-agent-packages.sh >/dev/null
+agent_version=$(sed -n 's/^version=//p' packaging/agent-release)
 version=${OV_VERSION:-$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)}
 topdir=${OV_RPM_TOPDIR:-$PWD/target/rpm}
 rpmbuild -bb packaging/rpm/openvibes-platform.spec "${llm[@]}" \
     --define "_topdir $topdir" --define "_sourcedir $PWD" \
-    --define "ov_version $version" --define "ov_release ${OV_RELEASE:-1}"
+    --define "ov_version $version" --define "ov_release ${OV_RELEASE:-1}" \
+    --define "ov_agent_version $agent_version"
 ls "$topdir"/RPMS/*/openvibes-*.rpm

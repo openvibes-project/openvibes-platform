@@ -205,6 +205,10 @@ install -D -m 0644 $S/packaging/rpm/openvibes-distribution.sysusers %{buildroot}
 install -D -m 0640 $S/packaging/rpm/distribution.toml %{buildroot}%{_sysconfdir}/openvibes/distribution.toml
 install -D -m 0644 $S/LICENSE %{buildroot}%{_licensedir}/openvibes-distribution/LICENSE
 install -D -m 0644 $S/NOTICE %{buildroot}%{_licensedir}/openvibes-distribution/NOTICE
+# The agent packages this release carries (decision #706), fetched and
+# checked by scripts/fetch-agent-packages.sh.
+mkdir -p %{buildroot}%{_datadir}/openvibes/agent-packages/%{ov_agent_version}
+install -m 0644 $S/target/agent-packages/%{ov_agent_version}/* %{buildroot}%{_datadir}/openvibes/agent-packages/%{ov_agent_version}/
 install -D -m 0755 $S/target/release/openvibes-signer %{buildroot}%{_bindir}/openvibes-signer
 install -D -m 0644 $S/packaging/rpm/openvibes-signer.service %{buildroot}%{_unitdir}/openvibes-signer.service
 install -D -m 0644 $S/packaging/rpm/openvibes-signer.sysusers %{buildroot}%{_sysusersdir}/openvibes-signer.conf
@@ -514,6 +518,8 @@ fi
 %dir %{_sysconfdir}/openvibes/tls
 %dir %{_sysconfdir}/openvibes/pki
 %config(noreplace) %attr(0640, root, openvibes-distribution) %{_sysconfdir}/openvibes/distribution.toml
+%dir %{_datadir}/openvibes
+%{_datadir}/openvibes/agent-packages
 
 %files -n openvibes-signer
 %dir %{_licensedir}/openvibes-signer

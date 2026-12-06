@@ -3,7 +3,7 @@ use deadpool_postgres::Client;
 use crate::StoreError;
 
 /// Schema version this build expects. Services refuse any other version.
-pub const SCHEMA_VERSION: i32 = 82;
+pub const SCHEMA_VERSION: i32 = 83;
 
 /// Every migration, in order, embedded at build time.
 const MIGRATIONS: &[(i32, &str)] = &[
@@ -289,6 +289,10 @@ const MIGRATIONS: &[(i32, &str)] = &[
     (
         82,
         include_str!("../../../migrations/0082_console_security_keys.sql"),
+    ),
+    (
+        83,
+        include_str!("../../../migrations/0083_agent_package_downloads.sql"),
     ),
 ];
 

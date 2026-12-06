@@ -353,6 +353,9 @@ jobs:
       - name: Package signing script
         run: bash scripts/test-sign-rpms.sh
 
+      - name: Agent package fetch script
+        run: bash scripts/test-fetch-agent-packages.sh
+
       - name: Build lower-version RPMs for the update test
         env:
           OV_RELEASE: 1.1.ci${{ github.run_number }}
@@ -453,7 +456,7 @@ jobs:
         run: |
           dnf -q -y install dnf-plugins-core epel-release
           dnf -q -y config-manager --set-enabled crb
-          dnf -q -y install git gcc gcc-c++ cmake make rpm-build systemd-rpm-macros ImageMagick curl xz \
+          dnf -q -y install git gcc gcc-c++ cmake make rpm-build systemd-rpm-macros ImageMagick curl xz gnupg2 \
             xmlsec1-devel xmlsec1-openssl-devel libxml2-devel libtool-ltdl-devel clang pkgconf-pkg-config pam-devel
 
       - name: Checkout repository
