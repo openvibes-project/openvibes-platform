@@ -15,12 +15,26 @@ pub(super) struct Drawing {
 pub(super) fn draw(text: &str) -> Option<Drawing> {
     let qr = QrCode::encode_text(text, QrCodeEcc::Medium).ok()?;
     let border = 4;
+    // One rectangle per run of dark modules in a row: no seams between
+    // neighbours, and a shorter path.
     let mut path = String::new();
     for y in 0..qr.size() {
-        for x in 0..qr.size() {
-            if qr.get_module(x, y) {
-                path.push_str(&format!("M{},{}h1v1h-1z", x + border, y + border));
+        let mut x = 0;
+        while x < qr.size() {
+            if !qr.get_module(x, y) {
+                x += 1;
+                continue;
             }
+            let start = x;
+            while x < qr.size() && qr.get_module(x, y) {
+                x += 1;
+            }
+            let run = x - start;
+            path.push_str(&format!(
+                "M{},{}h{run}v1h-{run}z",
+                start + border,
+                y + border
+            ));
         }
     }
     Some(Drawing {
@@ -37,8 +51,20 @@ mod tests {
         // Version 3 (29 modules) plus four on each side.
         assert!(drawing.size >= 29 + 8, "{}", drawing.size);
         assert!(
-            drawing.path.starts_with("M4,4h1v1h-1z"),
-            "the finder's corner"
+            drawing.path.starts_with("M4,4h7v1h-7z"),
+            "the finder's top edge, as one run"
         );
+    }
+
+    #[test]
+    fn a_typical_link_stays_small() {
+        // A 32-character secret and a long username: at most version 6
+        // (41 modules), drawn at 4 px each by the page (#703).
+        let link = format!(
+            "otpauth://totp/OpenVIBES:{}?secret={}&issuer=OpenVIBES",
+            "firstname.lastname",
+            "A".repeat(32)
+        );
+        assert!(super::draw(&link).unwrap().size <= 41 + 8);
     }
 }

@@ -19,10 +19,11 @@ type TwoStepView = {
   keys: KeyView[]; apps_allowed: boolean; keys_allowed: boolean; keys_need_a_name: boolean; recovery_codes_left: number;
 };
 
-/** The QR code the server drew, as an inline SVG (no data: images under the page's policy). */
+/** The QR code the server drew, as an inline SVG (no data: images under the
+ * page's policy), at a whole 4 px per module so every square is crisp (#703). */
 export function QrCode({ size, path }: Readonly<{ size: number; path: string }>) {
   return (
-    <svg className="qr" viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" role="img" aria-label="QR code for the authenticator app">
+    <svg className="qr" width={size * 4} height={size * 4} viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" role="img" aria-label="QR code for the authenticator app">
       <rect width={size} height={size} fill="#fff" />
       <path d={path} fill="#000" />
     </svg>

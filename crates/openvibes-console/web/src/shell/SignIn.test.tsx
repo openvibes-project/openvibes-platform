@@ -28,6 +28,7 @@ describe("two-step pieces", () => {
   it("draws the QR code inline and lists the recovery codes once", () => {
     const qr = renderToStaticMarkup(<QrCode size={37} path="M4,4h1v1h-1z" />);
     expect(qr).toContain('viewBox="0 0 37 37"');
+    expect(qr).toContain('width="148"');
     expect(qr).toContain('d="M4,4h1v1h-1z"');
     const codes = renderToStaticMarkup(<RecoveryCodes codes={["aaaaa-bbbbb", "ccccc-ddddd"]} onDone={() => undefined} />);
     expect(codes).toContain("aaaaa-bbbbb");

@@ -65,7 +65,9 @@ pub(super) fn otpauth_uri(secret: &[u8], username: &str) -> Zeroizing<String> {
         })
         .collect();
     Zeroizing::new(format!(
-        "otpauth://totp/OpenVIBES:{label}?secret={}&issuer=OpenVIBES&algorithm=SHA1&digits=6&period=30",
+        // SHA-1, 6 digits and 30 s are every app's defaults: left out, the
+        // QR code is a size smaller and scans more easily (#703).
+        "otpauth://totp/OpenVIBES:{label}?secret={}&issuer=OpenVIBES",
         *base32(secret)
     ))
 }
@@ -174,6 +176,9 @@ mod tests {
         assert_eq!(*grouped("ABCDEFGHIJ"), "ABCD EFGH IJ");
         let uri = otpauth_uri(b"12345678901234567890", "ann@lab");
         assert!(uri.starts_with("otpauth://totp/OpenVIBES:ann%40lab?secret=GEZDGNBV"));
-        assert!(uri.ends_with("&issuer=OpenVIBES&algorithm=SHA1&digits=6&period=30"));
+        assert!(
+            uri.ends_with("&issuer=OpenVIBES"),
+            "defaults left out (#703)"
+        );
     }
 }
