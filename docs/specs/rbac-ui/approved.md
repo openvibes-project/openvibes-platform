@@ -406,3 +406,6 @@ host page (17) and the shared layout.
       - It names who has not set it up.
     - **Settings › Single sign-on › Password sign-in:** a switch, on as shipped; it turns off only while single sign-on is on. Turning single sign-on off turns passwords on again. Off, the local admin cannot use its password either.
     - **Settings › People:** "Signs in with" shows Password, Password + app or Password + key, in amber when required and not set up. An administrator resets someone else's second step after a question, audited; it ends their sessions. Nobody resets their own.
+35. **The agent packages this platform carries, on Enrollment** (user, 2026-12-06, "LGTM"; #388; screen `docs/specs/agent-packages-ui/agentpkg-01.png`, drawn over the demo build's Settings › Enrollment).
+    - **Windows:** "Agent MSI" downloads the MSI this platform release carries, so it works with no internet; the text says both the MSI and the CA come from this platform. Without a bundled MSI it links to the latest agent release as before.
+    - **The agent version line** ("Agent 0.3.0 · comes with this platform release; updating the platform brings newer agents") under the intro waits for #391, when the Linux installs use the bundled packages too (agreed in the same reply).

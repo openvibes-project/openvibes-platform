@@ -77,6 +77,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent-msi": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Downloads the Windows agent MSI this platform release carries (#388), so
+         *     adding a Windows host needs no internet. Same permission and checks as
+         *     the CA beside it.
+         */
+        get: operations["authenticated_agent_msi"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent-package": {
         parameters: {
             query?: never;
@@ -2926,6 +2947,11 @@ export interface components {
         };
         /** @description The one-line agent install command for the Enrollment page. */
         AgentCommandView: {
+            /**
+             * @description The Windows MSI this platform release carries, by file name, from
+             *     `/api/v1/agent-msi`; null when none is bundled (#388).
+             */
+            agent_msi?: string | null;
             /** @description Run as root on a new host; it carries the standing enrollment token. */
             command: string;
             /**
@@ -9577,6 +9603,35 @@ export interface operations {
                 };
             };
             /** @description The package is not configured or there is no standing token */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    authenticated_agent_msi: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The bundled agent MSI as an attachment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-msi": unknown;
+                };
+            };
+            /** @description agent_msi_not_bundled, or the package is not configured or there is no standing token */
             404: {
                 headers: {
                     [name: string]: unknown;

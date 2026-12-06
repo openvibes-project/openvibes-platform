@@ -24,6 +24,14 @@ describe("Add a host", () => {
     expect(html).not.toContain("ENROLLMENT_TOKEN=T");
   });
 
+  it("hands out the MSI this platform carries (#388)", () => {
+    const html = renderToStaticMarkup(<AddHostBody command={{ command: linux, windows, agent_msi: "openvibes-agent-0.3.0-x64.msi" }} />);
+    expect(html).toMatch(/<a [^>]*href="\/api\/v1\/agent-msi"[^>]*download/);
+    expect(html).toContain("openvibes-agent-0.3.0-x64.msi from this platform");
+    expect(html).toContain("Both come from this platform");
+    expect(html).not.toContain(AGENT_RELEASES);
+  });
+
   it("says why Windows is not offered when the platform's rules port is not the default", () => {
     const html = renderToStaticMarkup(<AddHostBody command={{ command: linux, windows: null }} />);
     expect(html).toContain("Not offered: this platform&#x27;s rule distribution port is not 18424");

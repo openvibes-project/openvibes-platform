@@ -12,6 +12,7 @@ use crate::http::AuthHttpState;
 
 pub(crate) mod agent_package;
 pub(crate) mod agents;
+pub(crate) mod bundled;
 pub(crate) mod certificates;
 pub(crate) mod enrollment;
 mod group_checks;
@@ -51,6 +52,7 @@ pub(crate) fn routes() -> Router<AuthHttpState> {
             get(install::authenticated_agent_command),
         )
         .route("/v1/agent-ca", get(install::authenticated_agent_ca))
+        .route("/v1/agent-msi", get(install::authenticated_agent_msi))
         .route(
             "/v1/agents/summary",
             get(agents::authenticated_agent_summary),

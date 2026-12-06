@@ -167,6 +167,33 @@
         }
       }
     },
+    "/api/v1/agent-msi": {
+      "get": {
+        "tags": [
+          "enrollment"
+        ],
+        "summary": "Downloads the Windows agent MSI this platform release carries (#388), so\nadding a Windows host needs no internet. Same permission and checks as\nthe CA beside it.",
+        "operationId": "authenticated_agent_msi",
+        "responses": {
+          "200": {
+            "description": "The bundled agent MSI as an attachment",
+            "content": {
+              "application/x-msi": {}
+            }
+          },
+          "404": {
+            "description": "agent_msi_not_bundled, or the package is not configured or there is no standing token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/agent-package": {
       "get": {
         "tags": [
@@ -13489,6 +13516,13 @@
           "command"
         ],
         "properties": {
+          "agent_msi": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The Windows MSI this platform release carries, by file name, from\n`/api/v1/agent-msi`; null when none is bundled (#388)."
+          },
           "command": {
             "type": "string",
             "description": "Run as root on a new host; it carries the standing enrollment token."

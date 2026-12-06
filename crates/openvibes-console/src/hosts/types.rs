@@ -63,6 +63,9 @@ pub struct AgentCommandView {
     /// the platform's rule distribution port is not 18424 (the MSI has no
     /// setting for it yet).
     pub windows: Option<String>,
+    /// The Windows MSI this platform release carries, by file name, from
+    /// `/api/v1/agent-msi`; null when none is bundled (#388).
+    pub agent_msi: Option<String>,
 }
 
 /// Threat alarms on one host: on and from which source, or off, why, and the

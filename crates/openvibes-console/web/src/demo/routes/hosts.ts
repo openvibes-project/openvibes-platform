@@ -83,6 +83,7 @@ export function registerHostRoutes(ctx: DemoContext) {
   route("GET", "/api/v1/agent-command", "tokens.installer", () => json({
     command: "curl -fsSL https://openvibes-project.github.io/install.sh | sudo sh -s -- --agent --platform platform.example.com --token DEMO-standing-token-not-real --ca-sha256 4F:2A:9C:11:D3:7E:58:B0:6A:C4:22:91:EE:03:7B:5D:A8:16:F0:3C:94:BB:2E:61:0D:7A:C9:55:18:E4:A3:F2",
     windows: "msiexec /i (Get-Item .\\openvibes-agent-*-x64.msi).FullName /qn PLATFORM_URL=https://platform.example.com PLATFORM_CA_SHA256=4F:2A:9C:11:D3:7E:58:B0:6A:C4:22:91:EE:03:7B:5D:A8:16:F0:3C:94:BB:2E:61:0D:7A:C9:55:18:E4:A3:F2 ENROLLMENT_TOKEN=DEMO-standing-token-not-real | Out-Null",
+    agent_msi: "openvibes-agent-0.3.0-x64.msi",
   }));
   const idempotent = new Map<string, { token_id: string; expires_at: string }>();
   route("POST", "/api/v1/enrollment-tokens", "tokens.manage", (_, __, body, headers) => {

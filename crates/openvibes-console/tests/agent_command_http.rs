@@ -18,6 +18,7 @@ use openvibes_console::{
 };
 use platform_store::console_auth::{NewLocalUser, create_local_user};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use tower::ServiceExt;
 
 mod common;
@@ -241,6 +242,7 @@ async fn admins_get_the_install_command_and_package_viewers_do_not() {
             ingest_port: 18423,
             distribution_port: 18424,
             root_cert_file: root,
+            agent_packages_dir: dir.join("agent-packages"),
         },
     );
     let (admin, _) = login(&router, "alice").await;
@@ -278,6 +280,26 @@ async fn admins_get_the_install_command_and_package_viewers_do_not() {
             && windows.contains(&format!("ENROLLMENT_TOKEN={SECRET} ")),
         "{windows}"
     );
+    // No agent MSI bundled yet: none offered, and none to download.
+    assert_eq!(body["agent_msi"], Value::Null);
+    let (status, body_, _) = get(&router, "/api/v1/agent-msi", &admin).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(body_.contains("agent_msi_not_bundled"), "{body_}");
+    // The release's packages (#388): the MSI from this platform.
+    let release = dir.join("agent-packages/0.3.0");
+    std::fs::create_dir_all(&release).unwrap();
+    let msi_name = "openvibes-agent-0.3.0-x64.msi";
+    std::fs::write(release.join(msi_name), "msi bytes").unwrap();
+    std::fs::write(
+        release.join("SHA256SUMS"),
+        format!("{}  {msi_name}\n", hex(&Sha256::digest(b"msi bytes"))),
+    )
+    .unwrap();
+    let (_, body_, _) = get(&router, "/api/v1/agent-command", &admin).await;
+    let body_: Value = serde_json::from_str(&body_).unwrap();
+    assert_eq!(body_["agent_msi"], msi_name);
+    let (status, msi, _) = get(&router, "/api/v1/agent-msi", &admin).await;
+    assert_eq!((status, msi.as_str()), (StatusCode::OK, "msi bytes"));
     // The CA it is checked against, as the file the MSI looks for.
     let (status, ca, _) = get(&router, "/api/v1/agent-ca", &admin).await;
     assert_eq!(status, StatusCode::OK);
@@ -293,6 +315,7 @@ async fn admins_get_the_install_command_and_package_viewers_do_not() {
         "/api/v1/agent-command",
         "/api/v1/agent-package",
         "/api/v1/agent-ca",
+        "/api/v1/agent-msi",
     ] {
         let (status, _, _) = get(&router, uri, &viewer).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{uri}");
@@ -306,10 +329,14 @@ async fn admins_get_the_install_command_and_package_viewers_do_not() {
         .unwrap()
         .get(0);
     assert_eq!(
-        audited, 1,
+        audited, 2,
         "showing the command is audited, like the package"
     );
     drop(client);
     std::fs::remove_dir_all(&dir).ok();
     db.drop().await;
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }

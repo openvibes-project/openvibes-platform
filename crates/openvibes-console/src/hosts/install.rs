@@ -161,9 +161,56 @@ pub(crate) async fn authenticated_agent_command(
         ))
     })
     .await?;
+    let agent_msi = state
+        .agent_install
+        .as_deref()
+        .and_then(|config| crate::hosts::bundled::msi(&config.agent_packages_dir))
+        .map(|(name, _)| name);
     Ok(no_store(
-        Json(crate::AgentCommandView { command, windows }).into_response(),
+        Json(crate::AgentCommandView {
+            command,
+            windows,
+            agent_msi,
+        })
+        .into_response(),
     ))
+}
+
+/// Downloads the Windows agent MSI this platform release carries (#388), so
+/// adding a Windows host needs no internet. Same permission and checks as
+/// the CA beside it.
+#[utoipa::path(get,path="/api/v1/agent-msi",tag="enrollment",responses((status=200,description="The bundled agent MSI as an attachment",content_type="application/x-msi"),(status=404,description="agent_msi_not_bundled, or the package is not configured or there is no standing token",body=ProblemDetails)))]
+pub(crate) async fn authenticated_agent_msi(
+    State(state): State<AuthHttpState>,
+    headers: HeaderMap,
+) -> Handled {
+    with_install_spec(&state, &headers, "agent_msi.downloaded", |_| Ok(())).await?;
+    let found = state
+        .agent_install
+        .as_deref()
+        .and_then(|config| crate::hosts::bundled::msi(&config.agent_packages_dir));
+    let Some((name, path)) = found else {
+        return Ok(problem_response(ProblemDetails::not_found(
+            "agent_msi_not_bundled",
+            "This platform release carries no agent MSI",
+        )));
+    };
+    let bytes = tokio::fs::read(&path).await.map_err(|_| {
+        Failure::from(problem_response(ProblemDetails::not_found(
+            "agent_msi_not_bundled",
+            "This platform release carries no agent MSI",
+        )))
+    })?;
+    let mut response = bytes.into_response();
+    let response_headers = response.headers_mut();
+    response_headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/x-msi"),
+    );
+    if let Ok(value) = HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")) {
+        response_headers.insert(header::CONTENT_DISPOSITION, value);
+    }
+    Ok(no_store(response))
 }
 
 /// Downloads the platform's CA (`openvibes-platform-ca.crt`) for the Windows

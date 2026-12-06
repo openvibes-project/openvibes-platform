@@ -97,9 +97,14 @@ export function AddHostBody({ command, error }: { command: AgentCommand | undefi
         ? <p className="subtle">Not offered: this platform's rule distribution port is not 18424, and the Windows agent has no setting for it yet.</p>
         : (
           <>
-            <p className="subtle">Save the agent's MSI and this platform's CA in one folder, then paste the install line into PowerShell as administrator in that folder. The MSI checks the CA against the fingerprint in the line.</p>
+            <p className="subtle">{command?.agent_msi
+              ? "Download the agent's MSI and this platform's CA into one folder, then paste the install line into PowerShell as administrator in that folder. Both come from this platform; the MSI checks the CA against the fingerprint in the line."
+              : "Save the agent's MSI and this platform's CA in one folder, then paste the install line into PowerShell as administrator in that folder. The MSI checks the CA against the fingerprint in the line."}</p>
             <div className="row row--wrap">
-              <a className="button" href={AGENT_RELEASES} target="_blank" rel="noreferrer" title="openvibes-agent-…-x64.msi from the latest agent release"><Icon name="download" size={15} /> Agent MSI</a>
+              {/* The MSI this platform release carries (#388); without one, the latest agent release. */}
+              {command?.agent_msi && !isDemo()
+                ? <a className="button" href="/api/v1/agent-msi" download title={`${command.agent_msi} from this platform`}><Icon name="download" size={15} /> Agent MSI</a>
+                : <a className="button" href={AGENT_RELEASES} target="_blank" rel="noreferrer" title="openvibes-agent-…-x64.msi from the latest agent release"><Icon name="download" size={15} /> Agent MSI</a>}
               {isDemo()
                 ? <button type="button" className="button" onClick={downloadDemoCa} title="openvibes-platform-ca.crt"><Icon name="download" size={15} /> Download CA</button>
                 : <a className="button" href="/api/v1/agent-ca" download title="openvibes-platform-ca.crt"><Icon name="download" size={15} /> Download CA</a>}

@@ -624,7 +624,8 @@ platform and agent releases; set it to `false` on hosts that must make no outbou
 (see [`console-about.md`](console-about.md)).
 
 `[agent_install]` (`platform`, `ingest_port` 18423, `distribution_port` 18424,
-`root_cert_file` `/etc/openvibes/pki/root.crt`) says where agents reach the
+`root_cert_file` `/etc/openvibes/pki/root.crt`, `agent_packages_dir`
+`/usr/share/openvibes/agent-packages`) says where agents reach the
 platform; Setup writes it. With it, `GET /api/v1/agent-package` (global
 `tokens.installer`, session or token, audited as `agent_package.downloaded`)
 returns `openvibes-agent-install.sh`: one script that installs and enrolls an
@@ -657,7 +658,14 @@ matches the fingerprint (agent #136). `windows` is null when the rule
 distribution port is not 18424, which the MSI has no setting for yet.
 `GET /api/v1/agent-ca` (same permission and checks, audited as
 `agent_ca.downloaded`, `no-store`) downloads that CA as
-`openvibes-platform-ca.crt`. The "Add a host" section's Windows row has
+`openvibes-platform-ca.crt`. `GET /api/v1/agent-msi` (same permission and
+checks, audited as `agent_msi.downloaded`, `no-store`; #388) downloads the
+Windows MSI this platform release carries, from `agent_packages_dir`
+(the highest version folder, only when the MSI matches its line in
+`SHA256SUMS`; code `src/hosts/bundled.rs`), and `{command}` names it in
+`agent_msi` (null, and the download 404 `agent_msi_not_bundled`, when there
+is none). The Windows row's "Agent MSI" then downloads it from the platform;
+without one it links to the latest agent release. The "Add a host" section's Windows row has
 "Agent MSI" (the latest agent release), "Download CA" and "Copy Windows
 install" (copied, not shown), or says why Windows is not offered.
 
