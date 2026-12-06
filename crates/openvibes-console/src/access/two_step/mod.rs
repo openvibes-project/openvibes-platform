@@ -43,8 +43,8 @@ impl Methods {
 pub(crate) enum Needed {
     /// The second step, with the methods they have and may use.
     Code(Methods),
-    /// They must use it (or have only methods no longer allowed): set one
-    /// of the allowed methods up now.
+    /// They must use it and have nothing set up: set one of the allowed
+    /// methods up now.
     SetUp(Methods),
 }
 
@@ -85,25 +85,28 @@ pub(crate) async fn set_up(client: &Client, user_id: &str) -> Result<Methods, St
     })
 }
 
-/// Whether `user_id`'s sign-in needs a second step, and which. Someone
-/// whose only methods are no longer allowed sets an allowed one up rather
-/// than losing the second step.
+/// Whether `user_id`'s sign-in needs a second step, and which. The allow
+/// settings govern new set-ups only: a method already set up keeps
+/// working, so nobody enrols a new one with the password alone. Someone
+/// whose methods cannot work here (keys while the console is reached by
+/// an address) gets the step with only recovery codes.
 pub(crate) async fn after_password(
     client: &Client,
     user_id: &str,
     keys_work: bool,
 ) -> Result<Option<Needed>, StoreError> {
-    let allowed = allowed(&console_settings::values(client).await?, keys_work);
     let have = set_up(client, user_id).await?;
-    let usable = Methods {
-        app: have.app && allowed.app,
-        key: have.key && allowed.key,
-    };
-    if usable.any() {
-        return Ok(Some(Needed::Code(usable)));
+    if have.any() {
+        return Ok(Some(Needed::Code(Methods {
+            app: have.app,
+            key: have.key && keys_work,
+        })));
     }
-    let must = have.any() || required(client, user_id).await?;
-    Ok(must.then_some(Needed::SetUp(allowed)))
+    if !required(client, user_id).await? {
+        return Ok(None);
+    }
+    let allowed = allowed(&console_settings::values(client).await?, keys_work);
+    Ok(Some(Needed::SetUp(allowed)))
 }
 
 /// Refuses a change to the allowed methods that would leave none (#691).
@@ -229,17 +232,15 @@ async fn confirm_app(
     }))
 }
 
-/// Whether `typed` passes `user_id`'s second step now: an app code when
-/// apps are allowed (taken, so it never works twice) or an unused recovery
-/// code (used up). The method for the audit log, or `None`.
+/// Whether `typed` passes `user_id`'s second step now: an app code (taken,
+/// so it never works twice) or an unused recovery code (used up). The
+/// method for the audit log, or `None`.
 async fn check(
     client: &mut Client,
     user_id: &str,
     typed: &str,
-    app_allowed: bool,
 ) -> Result<Option<&'static str>, StoreError> {
-    if app_allowed
-        && let Some(app) = console_two_step::totp(&*client, user_id).await?
+    if let Some(app) = console_two_step::totp(&*client, user_id).await?
         && app.confirmed
         && let Some(step) =
             totp::matching_step(&app.secret, typed, Utc::now().timestamp(), app.last_step)

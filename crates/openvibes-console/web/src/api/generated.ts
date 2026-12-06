@@ -18953,7 +18953,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description set_up_not_needed: no key, or keys are not allowed */
+            /** @description set_up_not_needed: no key, or keys cannot work here */
             409: {
                 headers: {
                     [name: string]: unknown;

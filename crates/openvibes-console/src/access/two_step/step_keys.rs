@@ -45,7 +45,7 @@ async fn ready(state: &AuthHttpState, headers: &HeaderMap) -> Result<(Held, Weba
 /// `navigator.credentials.get()`.
 #[utoipa::path(post, path = "/auth/v1/second-step/key/start", operation_id = "second_step_key_start", tag = "authentication",
     responses((status = 200, description = "WebAuthn request options (`publicKey`)", body = Object),
-        (status = 409, description = "set_up_not_needed: no key, or keys are not allowed", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 409, description = "set_up_not_needed: no key, or keys cannot work here", body = ProblemDetails, content_type = "application/problem+json"),
         (status = 401, description = "second_step_locked or second_step_expired", body = ProblemDetails, content_type = "application/problem+json")))]
 pub(crate) async fn start(State(state): State<AuthHttpState>, headers: HeaderMap) -> Response {
     let (held, webauthn) = match ready(&state, &headers).await {
@@ -84,17 +84,17 @@ pub(crate) async fn verify(
         return invalid();
     };
     let (source, for_limit) = source(&peer, proxy_client.as_ref());
-    let allowed = match platform_store::console_settings::values(&held.client).await {
-        Ok(stored) => super::allowed(&stored, true).key,
+    let passed = match keys::finish_sign_in(
+        &held.client,
+        &webauthn,
+        &held.user_id,
+        &answer.credential,
+    )
+    .await
+    {
+        Ok(passed) => passed,
         Err(_) => return auth_unavailable(),
     };
-    let passed = allowed
-        && match keys::finish_sign_in(&held.client, &webauthn, &held.user_id, &answer.credential)
-            .await
-        {
-            Ok(passed) => passed,
-            Err(_) => return auth_unavailable(),
-        };
     if !passed {
         return wrong(&mut held, &headers, &source, Tried::Key).await;
     }

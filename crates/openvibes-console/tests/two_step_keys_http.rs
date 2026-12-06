@@ -60,6 +60,24 @@ async fn a_security_key_makes_the_second_step() {
     assert_eq!(view["app"], false);
     assert_eq!(view["recovery_codes_left"], 10);
 
+    // A password alone sets nothing new up for someone who has a key.
+    let half = password(&fx.router, "bob").await;
+    for uri in [
+        "/auth/v1/second-step/app",
+        "/auth/v1/second-step/key/set-up/start",
+    ] {
+        let refused = step_post(&fx.router, &half, uri, Value::Null).await;
+        assert_eq!(refused.status(), StatusCode::CONFLICT, "{uri}");
+    }
+    let refused = step_post(
+        &fx.router,
+        &half,
+        "/auth/v1/second-step/app/confirm",
+        json!({"code": "123456"}),
+    )
+    .await;
+    assert_eq!(refused.status(), StatusCode::CONFLICT);
+
     // The password, then the key.
     let half = password(&fx.router, "bob").await;
     assert_eq!(half.status, StatusCode::OK);

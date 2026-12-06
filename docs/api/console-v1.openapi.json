@@ -13054,7 +13054,7 @@
             }
           },
           "409": {
-            "description": "set_up_not_needed: no key, or keys are not allowed",
+            "description": "set_up_not_needed: no key, or keys cannot work here",
             "content": {
               "application/problem+json": {
                 "schema": {

@@ -221,17 +221,21 @@ export function SignIn({ onDemo, onSignedIn }: { onDemo?: (() => void) | undefin
   }
   if (step) {
     const key = step.key && keysSupported();
-    const typing = recovery || step.app;
-    const ask = recovery ? "Now type one of your recovery codes." : step.app ? "Now type the code from your authenticator app." : "Now use your security key or passkey.";
+    // Nothing that works here (keys while the console is reached by an
+    // address, or in this browser): only a recovery code.
+    const onlyCodes = !step.app && !key;
+    const rec = recovery || onlyCodes;
+    const typing = rec || step.app;
+    const ask = rec ? "Now type one of your recovery codes." : step.app ? "Now type the code from your authenticator app." : "Now use your security key or passkey.";
     return (
       <Card title="Two-step sign-in" onSubmit={() => void (typing ? sendCode() : signInWithKey())}>
         <p className="subtle">Password accepted for {step.name}. {ask}</p>
-        {recovery
+        {rec
           ? <label className="field">Recovery code<input className="input mono" autoComplete="off" required autoFocus value={code} onChange={(e) => setCode(e.target.value)} /></label>
           : step.app && <CodeInput value={code} onChange={setCode} />}
         {error && <p className="confirm__error" role="alert">{error}</p>}
-        {typing && <button className="button button--primary" type="submit" disabled={busy || (!recovery && code.length !== 6)}>{busy ? "Checking…" : "Continue"}</button>}
-        {key && !recovery && (
+        {typing && <button className="button button--primary" type="submit" disabled={busy || (!rec && code.length !== 6)}>{busy ? "Checking…" : "Continue"}</button>}
+        {key && !rec && (
           <>
             {typing && <p className="signin__or">or</p>}
             <button className={typing ? "button" : "button button--primary"} type="button" disabled={busy} onClick={() => void signInWithKey()}>
@@ -239,9 +243,11 @@ export function SignIn({ onDemo, onSignedIn }: { onDemo?: (() => void) | undefin
             </button>
           </>
         )}
-        <button className="link-button" type="button" onClick={() => { setRecovery(!recovery); setCode(""); setError(undefined); }}>
-          {!recovery ? "Use a recovery code" : step.app ? "Use the authenticator app" : "Use a security key"}
-        </button>
+        {!onlyCodes && (
+          <button className="link-button" type="button" onClick={() => { setRecovery(!recovery); setCode(""); setError(undefined); }}>
+            {!recovery ? "Use a recovery code" : step.app ? "Use the authenticator app" : "Use a security key"}
+          </button>
+        )}
         <button className="link-button" type="button" onClick={() => restart()}>Sign in as someone else</button>
       </Card>
     );

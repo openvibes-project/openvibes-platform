@@ -238,11 +238,14 @@ step). Store: `platform_store::console_two_step` (schema 81) and
   `roles` with `two_step.required_roles`, role ids separated by commas);
   only people who sign in with a password. Single sign-on leaves the
   second step to the identity provider. `two_step.apps` and
-  `two_step.keys` (both on as shipped) allow each method; at least one
-  stays allowed, and apps stay allowed while keys cannot work here. A
-  method no longer allowed is not offered or accepted; someone whose only
-  methods are no longer allowed sets an allowed one up at the next
-  sign-in rather than losing the second step.
+  `two_step.keys` (both on as shipped) allow each method to be set up; at
+  least one stays allowed, and apps stay allowed while keys cannot work
+  here. A method already set up keeps working when its kind is turned off
+  (remove it, or reset the person), so nobody sets up a new method with
+  the password alone: the set-up path is open only to someone required to
+  have a second step who has none. Someone whose methods cannot work here
+  (keys while the console is reached by an address) gets the second step
+  with recovery codes only.
 - **Your own:** `GET /api/v1/session/two-step` (`password_user`,
   `required`, `app`, `app_added`, `app_last_used`, `keys`, `apps_allowed`,
   `keys_allowed`, `keys_need_a_name`, `recovery_codes_left`);

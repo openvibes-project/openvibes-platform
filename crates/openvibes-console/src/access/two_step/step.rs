@@ -292,11 +292,7 @@ pub(crate) async fn verify(
         Err(response) => return response,
     }
     let (source, for_limit) = source(&peer, proxy_client.as_ref());
-    let app_allowed = match allowed(&held).await {
-        Ok(allowed) => allowed.app,
-        Err(response) => return response,
-    };
-    match super::check(&mut held.client, &held.user_id.clone(), &code, app_allowed).await {
+    match super::check(&mut held.client, &held.user_id.clone(), &code).await {
         Ok(Some(method)) => {
             let body = serde_json::json!({"authenticated": true});
             finish(
@@ -311,15 +307,6 @@ pub(crate) async fn verify(
         Ok(None) => wrong(&mut held, &headers, &source, Tried::Code).await,
         Err(_) => auth_unavailable(),
     }
-}
-
-/// The methods allowed (keys as if WebAuthn works: the key handlers check
-/// that themselves).
-async fn allowed(held: &Held) -> Result<Methods, Response> {
-    platform_store::console_settings::values(&held.client)
-        .await
-        .map(|stored| super::allowed(&stored, true))
-        .map_err(|_| auth_unavailable())
 }
 
 /// Whether this step is a set-up in which `pick` is offered.
@@ -352,7 +339,8 @@ pub(crate) async fn set_up(State(state): State<AuthHttpState>, headers: HeaderMa
         Ok(held) => held,
         Err(response) => return response,
     };
-    if let Err(response) = set_up_offers(&held, false, |m| m.app).await {
+    let keys_work = super::keys::webauthn(&state).is_some();
+    if let Err(response) = set_up_offers(&held, keys_work, |m| m.app).await {
         return response;
     }
     match super::start_app(&held.client, &held.user_id, &held.username).await {
@@ -388,6 +376,10 @@ pub(crate) async fn confirm(
         Ok(false) => {}
         Ok(true) => return locked(),
         Err(response) => return response,
+    }
+    let keys_work = super::keys::webauthn(&state).is_some();
+    if let Err(response) = set_up_offers(&held, keys_work, |m| m.app).await {
+        return response;
     }
     let (source, for_limit) = source(&peer, proxy_client.as_ref());
     let user_id = held.user_id.clone();
