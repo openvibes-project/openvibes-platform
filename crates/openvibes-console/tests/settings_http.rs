@@ -21,8 +21,8 @@ async fn settings_are_typed_guarded_and_audited() {
     let items = body["items"].as_array().unwrap();
     assert_eq!(
         items.len(),
-        57,
-        "47, OpenID Connect's 7 (#690), two-step and password sign-in's 3 (#691)"
+        59,
+        "47, OpenID Connect's 7 (#690), two-step and password sign-in's 5 (#691)"
     );
     let find = |key: &str| items.iter().find(|i| i["key"] == key).unwrap();
     assert_eq!(find("suppressions.require_approval")["value"], json!(false));

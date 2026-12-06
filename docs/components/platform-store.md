@@ -1677,9 +1677,23 @@ twice), `console_recovery_codes` (SHA-256 hashes, `used_at`) and
 `console_second_step` (the half-signed-in step after a right password:
 token and browser hashes, ten minutes, used once, void when the account's
 `auth_generation` changes; expired rows are deleted when a new one starts).
-Only the console's role may read them. `remove` deletes a person's app and
-codes; by anyone else it also bumps `auth_generation` and revokes their
-sessions (`auth.two_step.reset`). `console_sessions.multi_factor` records
-a session that began with a second step; `Person.two_step_app` says who has
-a confirmed app; `console_auth::record_second_step_failure` counts a wrong
+Only the console's role may read them. Recovery codes are kept with the
+first method (`has_method`: a confirmed app or a key) and dropped with the
+last. `remove_app` deletes your own app; `reset` (someone else, or the
+admin tool) deletes the app, keys, codes and ceremony, bumps
+`auth_generation` and revokes their sessions (`auth.two_step.reset`).
+`console_sessions.multi_factor` records a session that began with a second
+step; `Person.two_step_app` says who has a confirmed app and
+`Person.security_keys` how many keys; `console_auth::record_second_step_failure` counts a wrong
 code in the account's throttle bucket and returns the failures so far.
+
+Since #691 (schema 82) `console_security_keys` holds security keys and
+passkeys: `console_security_keys` (per person, named, the WebAuthn
+library's credential record as JSON, its credential id unique across
+everyone, `created_at`, `last_used_at`) and `console_key_ceremonies` (the
+challenge of a key being added or used, one per person, two minutes,
+taken by the answer). `add_key` keeps the recovery codes when it is the
+first method (`Added::WithCodes`) and refuses a key registered already
+(`Added::Duplicate`); `key_used` stores the last use and the updated
+signature counter; `remove_key` drops the codes with the last method.
+Audited `auth.two_step.key_added` and `auth.two_step.key_removed`.

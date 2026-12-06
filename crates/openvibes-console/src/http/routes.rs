@@ -65,6 +65,22 @@ pub(super) fn authenticated_auth_router() -> Router<AuthHttpState> {
             "/v1/second-step/app/confirm",
             axum::routing::post(crate::access::two_step::step::confirm),
         )
+        .route(
+            "/v1/second-step/key/start",
+            axum::routing::post(crate::access::two_step::step_keys::start),
+        )
+        .route(
+            "/v1/second-step/key",
+            axum::routing::post(crate::access::two_step::step_keys::verify),
+        )
+        .route(
+            "/v1/second-step/key/set-up/start",
+            axum::routing::post(crate::access::two_step::step_keys::set_up),
+        )
+        .route(
+            "/v1/second-step/key/set-up",
+            axum::routing::post(crate::access::two_step::step_keys::add),
+        )
         .merge(sso::auth_routes())
         .fallback(auth_not_found)
 }

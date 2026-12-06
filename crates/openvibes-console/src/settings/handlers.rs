@@ -159,6 +159,21 @@ pub(crate) async fn update_setting(
             return Ok(invalid(&message));
         }
     }
+    // At least one kind of second step stays allowed (#691).
+    if def.key.starts_with("two_step.") {
+        let stored = store::values(&client).await?;
+        let keys_work = crate::access::two_step::keys::webauthn(&state).is_some();
+        let value = if reset {
+            &serde_json::Value::Bool(true)
+        } else {
+            &request.value
+        };
+        if let Err(message) =
+            crate::access::two_step::check_change(&stored, def.key, value, keys_work)
+        {
+            return Ok(invalid(&message));
+        }
+    }
     if def.is_secret() {
         let text = request.value.as_str();
         store::set_secret(&mut client, def.key, text, &editor.actor, now).await?;

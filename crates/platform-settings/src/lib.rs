@@ -80,5 +80,5 @@ pub mod sso_keys {
 
 /// The two-step sign-in keys (#691).
 pub mod two_step_keys {
-    pub use crate::two_step::{REQUIRED, REQUIRED_ROLES};
+    pub use crate::two_step::{APPS, KEYS, REQUIRED, REQUIRED_ROLES};
 }

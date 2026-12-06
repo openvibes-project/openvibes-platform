@@ -131,7 +131,8 @@ pub struct Maint {
     pub sso: Option<String>,
     /// Console sign-in: whether password sign-in is `on` or `off` (#691).
     pub passwords: Option<String>,
-    /// Console sign-in: the admin's two-step sign-in, `app` or `not set up`.
+    /// Console sign-in: the admin's two-step sign-in, such as `app`, `app and
+    /// 1 key`, `2 keys` or `not set up`.
     pub admin_two_step: Option<String>,
     /// Operating system: the distribution and last check, read when the page opens.
     pub os: Option<platform_host::os_updates::OsInfo>,

@@ -1978,7 +1978,10 @@ export interface paths {
         put?: never;
         /** Starts setting up an authenticator app. */
         post: operations["two_step_app_start"];
-        /** Removes your app and recovery codes; refused while you must use it. */
+        /**
+         * Removes your app (the recovery codes too when no key is left); refused
+         *     when it is your last method and you must use one.
+         */
         delete: operations["two_step_app_remove"];
         options?: never;
         head?: never;
@@ -1997,6 +2000,63 @@ export interface paths {
         /** Confirms the app with its code; answers the recovery codes, shown once. */
         post: operations["two_step_app_confirm"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/session/two-step/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Adds the key the browser made; the recovery codes when it is your first
+         *     method (else empty).
+         */
+        post: operations["two_step_key_add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/session/two-step/keys/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Starts adding a key: the options for `navigator.credentials.create()`. */
+        post: operations["two_step_key_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/session/two-step/keys/{key_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Removes one of your keys (the recovery codes too when no method is
+         *     left); refused when it is your last method and you must use one.
+         */
+        delete: operations["two_step_key_remove"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2354,8 +2414,8 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Resets someone else's two-step sign-in (People): their app and recovery
-         *     codes go and their sessions end. Nobody resets their own.
+         * Resets someone else's two-step sign-in (People): their app, keys and
+         *     recovery codes go and their sessions end. Nobody resets their own.
          */
         delete: operations["two_step_reset"];
         options?: never;
@@ -2604,9 +2664,85 @@ export interface paths {
         put?: never;
         /**
          * Required and not set up: confirms the new app with its code, then signs
-         *     in; the answer carries the recovery codes, shown once.
+         *     in; the answer carries the recovery codes, shown once (none when an
+         *     earlier method made them).
          */
         post: operations["second_step_app_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/v1/second-step/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The second step with a key: the browser's answer. */
+        post: operations["second_step_key_verify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/v1/second-step/key/set-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Required and not set up: adds the key the browser made, then signs in;
+         *     the answer carries the recovery codes, shown once (none when an earlier
+         *     method made them).
+         */
+        post: operations["second_step_key_add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/v1/second-step/key/set-up/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Required and not set up: starts adding a key. */
+        post: operations["second_step_key_set_up"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/v1/second-step/key/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Starts the second step with a key: the options for
+         *     `navigator.credentials.get()`.
+         */
+        post: operations["second_step_key_start"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5857,6 +5993,20 @@ export interface components {
              */
             items: components["schemas"]["ItemCaseView"][];
         };
+        /** @description The browser's answer to a sign-in challenge. */
+        KeyAnswer: {
+            /** @description `navigator.credentials.get()`'s answer, as JSON. */
+            credential: Record<string, never>;
+        };
+        /** @description One of your keys, as the dialog lists it. */
+        KeyView: {
+            /** @description RFC 3339. */
+            created_at: string;
+            key_id: string;
+            /** @description RFC 3339; null until it signs you in. */
+            last_used_at?: string | null;
+            name: string;
+        };
         /**
          * @description The host's latest test alarm and test finding (spec
          *     `2026-10-09-test-triggers-design.md`); absent when never seen.
@@ -5930,6 +6080,16 @@ export interface components {
              * @description The count that day.
              */
             value: number;
+        };
+        /** @description A key to add: its name, and the browser's answer to the challenge. */
+        NewKeyRequest: {
+            /**
+             * @description `navigator.credentials.create()`'s answer, as JSON
+             *     (`PublicKeyCredential.toJSON()`).
+             */
+            credential: Record<string, never>;
+            /** @description What its owner calls it, 1 to 64 characters. */
+            name: string;
         };
         /** @description What the check found. */
         OidcCheck: {
@@ -6005,10 +6165,16 @@ export interface components {
             /** @description The roles they hold, with their reach. */
             roles: components["schemas"]["RoleView"][];
             /**
-             * @description Their second step (#691): `app`, `none`, or `required_not_set_up`
-             *     (required and not set up; it is set up at the next sign-in).
+             * @description Their second step (#691): `app` (perhaps keys too), `keys`, `none`,
+             *     or `required_not_set_up` (required and not set up; it is set up at
+             *     the next sign-in).
              */
             two_step: string;
+            /**
+             * Format: int64
+             * @description How many security keys they added.
+             */
+            two_step_keys: number;
             user_id: string;
             username: string;
         };
@@ -6030,8 +6196,16 @@ export interface components {
             /** @description Their newest actions (at most 10). */
             recent: components["schemas"]["ActivityLine"][];
             roles: components["schemas"]["RoleView"][];
-            /** @description Their second step: `app`, `none` or `required_not_set_up` (#691). */
+            /**
+             * @description Their second step: `app`, `keys`, `none` or `required_not_set_up`
+             *     (#691).
+             */
             two_step: string;
+            /**
+             * Format: int64
+             * @description How many security keys they added.
+             */
+            two_step_keys: number;
             user_id: string;
             username: string;
         };
@@ -6598,7 +6772,10 @@ export interface components {
         };
         /** @description New recovery codes, shown once. */
         RecoveryCodes: {
-            /** @description Ten single-use codes. */
+            /**
+             * @description Ten single-use codes; empty when a method set up earlier made them
+             *     already and they stay.
+             */
             recovery_codes: string[];
         };
         /** @description Rejecting a waiting request. */
@@ -6942,11 +7119,21 @@ export interface components {
         };
         /** @description What the sign-in page asks for after a right password (#691). */
         SecondStepNeeded: {
+            /**
+             * @description With `code`: they may type an app's code. With `set_up`: they may
+             *     set an app up.
+             */
+            app: boolean;
             /** @description The token the second step's requests carry in `X-CSRF-Token`. */
             csrf_token: string;
             /**
-             * @description `code` (the app's code or a recovery code) or `set_up` (required
-             *     and not set up yet: set it up now).
+             * @description With `code`: they may use a security key. With `set_up`: they may
+             *     add one.
+             */
+            key: boolean;
+            /**
+             * @description `code` (an app's code, a key, or a recovery code) or `set_up`
+             *     (required and not set up yet: set it up now).
              */
             kind: string;
             /** @description Whose password was accepted, for "Password accepted for NAME". */
@@ -8422,6 +8609,18 @@ export interface components {
         TwoStepView: {
             /** @description An authenticator app is set up. */
             app: boolean;
+            /** @description When the app was set up (RFC 3339). */
+            app_added?: string | null;
+            /** @description When the app's code last passed (RFC 3339). */
+            app_last_used?: string | null;
+            /** @description Authenticator apps are allowed (Settings › General). */
+            apps_allowed: boolean;
+            /** @description Your security keys and passkeys, oldest first. */
+            keys: components["schemas"]["KeyView"][];
+            /** @description Security keys are allowed and work here. */
+            keys_allowed: boolean;
+            /** @description Keys cannot work here: the console is reached by an IP address. */
+            keys_need_a_name: boolean;
             /**
              * @description You sign in with a password (single sign-on users have no second
              *     step here: the identity provider asks for it).
@@ -16534,7 +16733,7 @@ export interface operations {
                     "application/json": components["schemas"]["AppSetup"];
                 };
             };
-            /** @description app_exists or managed_by_sso */
+            /** @description app_exists, apps_not_allowed or managed_by_sso */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -16585,7 +16784,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Set up, with the recovery codes */
+            /** @description Set up, with the recovery codes (empty when a key made them already) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -16596,6 +16795,115 @@ export interface operations {
             };
             /** @description wrong_code */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    two_step_key_add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewKeyRequest"];
+            };
+        };
+        responses: {
+            /** @description Added, with the recovery codes when it is the first method */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodes"];
+                };
+            };
+            /** @description key_exists, keys_need_a_name or keys_not_allowed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description key_not_added (the answer did not verify or came too late) or invalid_name */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    two_step_key_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description WebAuthn creation options (`publicKey`) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description keys_need_a_name, keys_not_allowed or managed_by_sso */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    two_step_key_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description key_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description two_step_required */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -16623,7 +16931,7 @@ export interface operations {
                     "application/json": components["schemas"]["RecoveryCodes"];
                 };
             };
-            /** @description no_app: set up an app first */
+            /** @description no_method: set up an app or a key first */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -18470,7 +18778,7 @@ export interface operations {
                     "application/json": components["schemas"]["AppSetup"];
                 };
             };
-            /** @description set_up_not_needed: they have an app, or it is not required */
+            /** @description set_up_not_needed: set up already, not required, or apps are not allowed */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -18505,6 +18813,148 @@ export interface operations {
             };
             /** @description wrong_code, second_step_locked or second_step_expired */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    second_step_key_verify: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeyAnswer"];
+            };
+        };
+        responses: {
+            /** @description Signed in; sets the session cookie */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResponse"];
+                };
+            };
+            /** @description key_not_accepted (tries left in the title), second_step_locked or second_step_expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    second_step_key_add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewKeyRequest"];
+            };
+        };
+        responses: {
+            /** @description Signed in, with the recovery codes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodes"];
+                };
+            };
+            /** @description key_not_accepted, second_step_locked or second_step_expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description key_exists or set_up_not_needed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    second_step_key_set_up: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description WebAuthn creation options (`publicKey`) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description set_up_not_needed: set up already, not required, or keys are not allowed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    second_step_key_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description WebAuthn request options (`publicKey`) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description second_step_locked or second_step_expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description set_up_not_needed: no key, or keys cannot work here */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

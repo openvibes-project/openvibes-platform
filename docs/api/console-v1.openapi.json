@@ -10011,7 +10011,7 @@
             }
           },
           "409": {
-            "description": "app_exists or managed_by_sso",
+            "description": "app_exists, apps_not_allowed or managed_by_sso",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10026,7 +10026,7 @@
         "tags": [
           "authentication"
         ],
-        "summary": "Removes your app and recovery codes; refused while you must use it.",
+        "summary": "Removes your app (the recovery codes too when no key is left); refused\nwhen it is your last method and you must use one.",
         "operationId": "two_step_app_remove",
         "responses": {
           "204": {
@@ -10064,7 +10064,7 @@
         },
         "responses": {
           "200": {
-            "description": "Set up, with the recovery codes",
+            "description": "Set up, with the recovery codes (empty when a key made them already)",
             "content": {
               "application/json": {
                 "schema": {
@@ -10075,6 +10075,132 @@
           },
           "422": {
             "description": "wrong_code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/session/two-step/keys": {
+      "post": {
+        "tags": [
+          "authentication"
+        ],
+        "summary": "Adds the key the browser made; the recovery codes when it is your first\nmethod (else empty).",
+        "operationId": "two_step_key_add",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Added, with the recovery codes when it is the first method",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodes"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "key_exists, keys_need_a_name or keys_not_allowed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "key_not_added (the answer did not verify or came too late) or invalid_name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/session/two-step/keys/start": {
+      "post": {
+        "tags": [
+          "authentication"
+        ],
+        "summary": "Starts adding a key: the options for `navigator.credentials.create()`.",
+        "operationId": "two_step_key_start",
+        "responses": {
+          "200": {
+            "description": "WebAuthn creation options (`publicKey`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "keys_need_a_name, keys_not_allowed or managed_by_sso",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/session/two-step/keys/{key_id}": {
+      "delete": {
+        "tags": [
+          "authentication"
+        ],
+        "summary": "Removes one of your keys (the recovery codes too when no method is\nleft); refused when it is your last method and you must use one.",
+        "operationId": "two_step_key_remove",
+        "parameters": [
+          {
+            "name": "key_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "404": {
+            "description": "key_not_found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "two_step_required",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10105,7 +10231,7 @@
             }
           },
           "409": {
-            "description": "no_app: set up an app first",
+            "description": "no_method: set up an app or a key first",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -11711,7 +11837,7 @@
         "tags": [
           "access"
         ],
-        "summary": "Resets someone else's two-step sign-in (People): their app and recovery\ncodes go and their sessions end. Nobody resets their own.",
+        "summary": "Resets someone else's two-step sign-in (People): their app, keys and\nrecovery codes go and their sessions end. Nobody resets their own.",
         "operationId": "two_step_reset",
         "parameters": [
           {
@@ -12723,7 +12849,7 @@
             }
           },
           "409": {
-            "description": "set_up_not_needed: they have an app, or it is not required",
+            "description": "set_up_not_needed: set up already, not required, or apps are not allowed",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -12740,7 +12866,7 @@
         "tags": [
           "authentication"
         ],
-        "summary": "Required and not set up: confirms the new app with its code, then signs\nin; the answer carries the recovery codes, shown once.",
+        "summary": "Required and not set up: confirms the new app with its code, then signs\nin; the answer carries the recovery codes, shown once (none when an\nearlier method made them).",
         "operationId": "second_step_app_confirm",
         "requestBody": {
           "content": {
@@ -12765,6 +12891,170 @@
           },
           "401": {
             "description": "wrong_code, second_step_locked or second_step_expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/v1/second-step/key": {
+      "post": {
+        "tags": [
+          "authentication"
+        ],
+        "summary": "The second step with a key: the browser's answer.",
+        "operationId": "second_step_key_verify",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeyAnswer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in; sets the session cookie",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "key_not_accepted (tries left in the title), second_step_locked or second_step_expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/v1/second-step/key/set-up": {
+      "post": {
+        "tags": [
+          "authentication"
+        ],
+        "summary": "Required and not set up: adds the key the browser made, then signs in;\nthe answer carries the recovery codes, shown once (none when an earlier\nmethod made them).",
+        "operationId": "second_step_key_add",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in, with the recovery codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodes"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "key_not_accepted, second_step_locked or second_step_expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "key_exists or set_up_not_needed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/v1/second-step/key/set-up/start": {
+      "post": {
+        "tags": [
+          "authentication"
+        ],
+        "summary": "Required and not set up: starts adding a key.",
+        "operationId": "second_step_key_set_up",
+        "responses": {
+          "200": {
+            "description": "WebAuthn creation options (`publicKey`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "set_up_not_needed: set up already, not required, or keys are not allowed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/v1/second-step/key/start": {
+      "post": {
+        "tags": [
+          "authentication"
+        ],
+        "summary": "Starts the second step with a key: the options for\n`navigator.credentials.get()`.",
+        "operationId": "second_step_key_start",
+        "responses": {
+          "200": {
+            "description": "WebAuthn request options (`publicKey`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "second_step_locked or second_step_expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "set_up_not_needed: no key, or keys cannot work here",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -20391,6 +20681,48 @@
           }
         }
       },
+      "KeyAnswer": {
+        "type": "object",
+        "description": "The browser's answer to a sign-in challenge.",
+        "required": [
+          "credential"
+        ],
+        "properties": {
+          "credential": {
+            "type": "object",
+            "description": "`navigator.credentials.get()`'s answer, as JSON."
+          }
+        },
+        "additionalProperties": false
+      },
+      "KeyView": {
+        "type": "object",
+        "description": "One of your keys, as the dialog lists it.",
+        "required": [
+          "key_id",
+          "name",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "description": "RFC 3339."
+          },
+          "key_id": {
+            "type": "string"
+          },
+          "last_used_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "RFC 3339; null until it signs you in."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "LastTest": {
         "type": "object",
         "description": "The host's latest test alarm and test finding (spec\n`2026-10-09-test-triggers-design.md`); absent when never seen.",
@@ -20573,6 +20905,26 @@
             "minimum": 0
           }
         }
+      },
+      "NewKeyRequest": {
+        "type": "object",
+        "description": "A key to add: its name, and the browser's answer to the challenge.",
+        "required": [
+          "name",
+          "credential"
+        ],
+        "properties": {
+          "credential": {
+            "type": "object",
+            "description": "`navigator.credentials.create()`'s answer, as JSON\n(`PublicKeyCredential.toJSON()`)."
+          },
+          "name": {
+            "type": "string",
+            "description": "What its owner calls it, 1 to 64 characters.",
+            "maxLength": 64
+          }
+        },
+        "additionalProperties": false
       },
       "OidcCheck": {
         "type": "object",
@@ -20767,6 +21119,7 @@
           "enabled",
           "auth_source",
           "two_step",
+          "two_step_keys",
           "roles"
         ],
         "properties": {
@@ -20809,7 +21162,12 @@
           },
           "two_step": {
             "type": "string",
-            "description": "Their second step (#691): `app`, `none`, or `required_not_set_up`\n(required and not set up; it is set up at the next sign-in)."
+            "description": "Their second step (#691): `app` (perhaps keys too), `keys`, `none`,\nor `required_not_set_up` (required and not set up; it is set up at\nthe next sign-in)."
+          },
+          "two_step_keys": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many security keys they added."
           },
           "user_id": {
             "type": "string"
@@ -20829,6 +21187,7 @@
           "enabled",
           "auth_source",
           "two_step",
+          "two_step_keys",
           "created_at",
           "roles",
           "access",
@@ -20888,7 +21247,12 @@
           },
           "two_step": {
             "type": "string",
-            "description": "Their second step: `app`, `none` or `required_not_set_up` (#691)."
+            "description": "Their second step: `app`, `keys`, `none` or `required_not_set_up`\n(#691)."
+          },
+          "two_step_keys": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many security keys they added."
           },
           "user_id": {
             "type": "string"
@@ -22200,7 +22564,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Ten single-use codes."
+            "description": "Ten single-use codes; empty when a method set up earlier made them\nalready and they stay."
           }
         }
       },
@@ -22997,17 +23361,27 @@
         "description": "What the sign-in page asks for after a right password (#691).",
         "required": [
           "kind",
+          "app",
+          "key",
           "name",
           "csrf_token"
         ],
         "properties": {
+          "app": {
+            "type": "boolean",
+            "description": "With `code`: they may type an app's code. With `set_up`: they may\nset an app up."
+          },
           "csrf_token": {
             "type": "string",
             "description": "The token the second step's requests carry in `X-CSRF-Token`."
           },
+          "key": {
+            "type": "boolean",
+            "description": "With `code`: they may use a security key. With `set_up`: they may\nadd one."
+          },
           "kind": {
             "type": "string",
-            "description": "`code` (the app's code or a recovery code) or `set_up` (required\nand not set up yet: set it up now)."
+            "description": "`code` (an app's code, a key, or a recovery code) or `set_up`\n(required and not set up yet: set it up now)."
           },
           "name": {
             "type": "string",
@@ -26227,12 +26601,49 @@
           "password_user",
           "required",
           "app",
+          "keys",
+          "apps_allowed",
+          "keys_allowed",
+          "keys_need_a_name",
           "recovery_codes_left"
         ],
         "properties": {
           "app": {
             "type": "boolean",
             "description": "An authenticator app is set up."
+          },
+          "app_added": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the app was set up (RFC 3339)."
+          },
+          "app_last_used": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the app's code last passed (RFC 3339)."
+          },
+          "apps_allowed": {
+            "type": "boolean",
+            "description": "Authenticator apps are allowed (Settings › General)."
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KeyView"
+            },
+            "description": "Your security keys and passkeys, oldest first."
+          },
+          "keys_allowed": {
+            "type": "boolean",
+            "description": "Security keys are allowed and work here."
+          },
+          "keys_need_a_name": {
+            "type": "boolean",
+            "description": "Keys cannot work here: the console is reached by an IP address."
           },
           "password_user": {
             "type": "boolean",

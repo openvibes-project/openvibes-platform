@@ -7,6 +7,7 @@ pub mod cases;
 pub mod http;
 pub mod lists;
 pub mod people;
+pub mod second_step;
 pub mod suppressions;
 
 use chrono::Utc;

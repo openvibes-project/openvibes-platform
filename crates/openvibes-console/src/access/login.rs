@@ -317,10 +317,12 @@ pub(crate) async fn login(
     }
     // With a second step to come, the throttle is cleared only once it is
     // passed too: a known password must not buy more tries at the code.
-    match super::two_step::after_password(&client, &credential.user_id).await {
+    let keys_work = super::two_step::keys::webauthn(&state).is_some();
+    match super::two_step::after_password(&client, &credential.user_id, keys_work).await {
         Ok(None) => {}
-        Ok(Some(kind)) => {
-            return super::two_step::step::begin(&client, &browser_secret, &credential, kind).await;
+        Ok(Some(needed)) => {
+            return super::two_step::step::begin(&client, &browser_secret, &credential, needed)
+                .await;
         }
         Err(_) => return auth_unavailable(),
     }

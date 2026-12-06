@@ -186,8 +186,10 @@ routes are gone (404). Tests: `tests/host_groups_http.rs`,
 ### Two-step sign-in (#691)
 
 Code: `src/access/two_step/` (`totp.rs`, `qr.rs`, `recovery.rs`, `step.rs`,
-`account.rs`), `src/access/issue.rs` (the session, after the password or
-the second step). Store: `platform_store::console_two_step` (schema 81).
+`account.rs`; keys in `keys.rs`, `step_keys.rs`, `account_keys.rs`),
+`src/access/issue.rs` (the session, after the password or the second
+step). Store: `platform_store::console_two_step` (schema 81) and
+`platform_store::console_security_keys` (schema 82).
 
 - **The app:** RFC 6238 as the apps do it (HMAC-SHA-1 through ring, 6
   digits, 30 s, one step either side). A code is taken once: the newest
@@ -196,20 +198,38 @@ the second step). Store: `platform_store::console_two_step` (schema 81).
   hashes; it is shown once as base32 in groups of four and as a QR code the
   server draws (`qrcodegen`) and sends as one SVG path, because the page's
   policy allows no `data:` images.
+- **Security keys and passkeys:** WebAuthn through `webauthn-rs` (its
+  "security key" mode: user verification preferred, nothing stored on the
+  key, no attestation required), several per person, each named (1 to 64
+  characters) with when it was added and last used. The relying party is
+  the public origin's host: WebAuthn does not work for an IP address, so
+  keys are then unavailable (`keys_need_a_name`) and apps still work. Only
+  the public credential is kept (`console_security_keys`, with its
+  signature counter); a ceremony's challenge waits two minutes in
+  `console_key_ceremonies`, one per person, and is taken by the answer, so
+  an answer never works twice.
 - **Recovery codes:** ten, four groups of five from the one-time password
   alphabet (about 99 bits), shown once, stored as SHA-256 hashes; typed
-  back, case, spaces and dashes do not matter; each works once.
-- **Sign-in:** `POST /auth/v1/login` with a right password and a confirmed
-  app, or with two-step sign-in required, answers `authenticated: false`
-  and `second_step: {kind: code | set_up, name, csrf_token}` with no
-  session: a `__Host-openvibes-step` cookie (ten minutes, used once, bound
+  back, case, spaces and dashes do not matter; each works once. They come
+  with the first method set up (app or key) and go with the last one
+  removed; adding a second method keeps them.
+- **Sign-in:** `POST /auth/v1/login` with a right password and an app or
+  key, or with two-step sign-in required, answers `authenticated: false`
+  and `second_step: {kind: code | set_up, app, key, name, csrf_token}`
+  (with `code`, the methods they may use; with `set_up`, the ones they may
+  set up) with no session: a `__Host-openvibes-step` cookie (ten minutes, used once, bound
   to the browser cookie and the account's `auth_generation`).
   `POST /auth/v1/second-step {code}` takes an app code or a recovery code
   and issues the session (audit method `local_password+app` or
   `local_password+recovery_code`; the session's `authentication_level` is
-  `multi_factor`). Required and not set up: `POST /auth/v1/second-step/app`
-  (the key and QR code), then `.../app/confirm {code}`, which signs in and
-  answers the recovery codes. A wrong code counts against the account's
+  `multi_factor`). With a key: `POST /auth/v1/second-step/key/start` (the
+  options for `navigator.credentials.get()`), then `.../key {credential}`
+  (method `local_password+key`). Required and not set up:
+  `POST /auth/v1/second-step/app` (the key and QR code), then
+  `.../app/confirm {code}`; or `.../key/set-up/start`, then
+  `.../key/set-up {name, credential}`. Both sign in and answer the
+  recovery codes (empty when an earlier method made them). A wrong code or
+  a key that does not verify (401 `key_not_accepted`) counts against the account's
   sign-in limit (5 in 15 minutes) and says the tries left (401
   `wrong_code`); then 401 `second_step_locked`. The throttle is cleared
   only once the second step passes, so a known password buys no extra
@@ -217,19 +237,33 @@ the second step). Store: `platform_store::console_two_step` (schema 81).
 - **Who must:** `two_step.required` (`nobody` as shipped, `everyone`, or
   `roles` with `two_step.required_roles`, role ids separated by commas);
   only people who sign in with a password. Single sign-on leaves the
-  second step to the identity provider.
+  second step to the identity provider. `two_step.apps` and
+  `two_step.keys` (both on as shipped) allow each method to be set up; at
+  least one stays allowed, and apps stay allowed while keys cannot work
+  here. A method already set up keeps working when its kind is turned off
+  (remove it, or reset the person), so nobody sets up a new method with
+  the password alone: the set-up path is open only to someone required to
+  have a second step who has none. Someone whose methods cannot work here
+  (keys while the console is reached by an address) gets the second step
+  with recovery codes only.
 - **Your own:** `GET /api/v1/session/two-step` (`password_user`,
-  `required`, `app`, `recovery_codes_left`); `POST .../app` and
-  `.../app/confirm` (answers the recovery codes); `DELETE .../app` (409
-  `two_step_required` while you must use it; keeps your sessions);
+  `required`, `app`, `app_added`, `app_last_used`, `keys`, `apps_allowed`,
+  `keys_allowed`, `keys_need_a_name`, `recovery_codes_left`);
+  `POST .../app` and `.../app/confirm`; `POST .../keys/start` and
+  `POST .../keys {name, credential}` (both answer the recovery codes when
+  it is the first method; 409 `key_exists`, 422 `key_not_added`);
+  `DELETE .../app` and `DELETE .../keys/{key_id}` (409 `two_step_required`
+  for your last method while you must use one; keeps your sessions);
   `POST .../recovery-codes` (Make new codes).
 - **Someone else's:** `DELETE /api/v1/users/{id}/two-step` (`access.users`
-  inside the share, CSRF): the app and codes go, their sessions end, 403
-  `own_two_step` for your own, 404 `two_step_not_set_up`. People shows
-  `two_step` per person: `app`, `none` or `required_not_set_up`.
-- **Audit:** `auth.two_step.app_added`, `auth.two_step.failed` (reason
-  `invalid_code`), `auth.two_step.recovery_code_used`,
-  `auth.two_step.recovery_codes_made`, `auth.two_step.removed` (your own),
+  inside the share, CSRF): the app, keys and codes go, their sessions end,
+  403 `own_two_step` for your own, 404 `two_step_not_set_up`. People shows
+  `two_step` per person (`app`, `keys`, `none` or `required_not_set_up`)
+  and `two_step_keys`.
+- **Audit:** `auth.two_step.app_added`, `auth.two_step.key_added`,
+  `auth.two_step.failed` (reason `invalid_code`, for a key too),
+  `auth.two_step.recovery_code_used`, `auth.two_step.recovery_codes_made`,
+  `auth.two_step.app_removed` and `auth.two_step.key_removed` (your own),
   `auth.two_step.reset` (someone else's, or the admin tool).
 - **Password sign-in off:** `sso.password_signin` (on as shipped) turns off
   only while single sign-on is on; then `POST /auth/v1/login` answers 403

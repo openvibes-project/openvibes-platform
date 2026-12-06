@@ -340,7 +340,7 @@ describe("demo general settings", () => {
   it("lists, saves with an audit line, and refuses like the server", async () => {
     const server = createDemoServer({ persona: "admin" });
     const first = await json(await server.handle("GET", "/api/v1/settings"));
-    expect((first.items as { key: string; value: unknown }[]).map((i) => [i.key, i.value])).toEqual([["suppressions.require_approval", false], ["two_step.required", "nobody"], ["two_step.required_roles", ""], ["sso.remove_inactive_days", 90]]);
+    expect((first.items as { key: string; value: unknown }[]).map((i) => [i.key, i.value])).toEqual([["suppressions.require_approval", false], ["two_step.required", "nobody"], ["two_step.required_roles", ""], ["two_step.apps", true], ["two_step.keys", true], ["sso.remove_inactive_days", 90]]);
     const saved = await server.handle("PATCH", "/api/v1/settings/suppressions.require_approval", { value: true });
     expect(saved.status).toBe(200);
     const after = await json(await server.handle("GET", "/api/v1/settings"));
@@ -368,7 +368,7 @@ describe("demo general settings", () => {
       const response = await createDemoServer({ persona: "admin" }).handle("GET", "/api/v1/settings");
       expect(response.status).toBe(200);
       const body = await json(response);
-      expect((body.items as { value: unknown }[]).map((i) => i.value)).toEqual([false, "nobody", "", 90]);
+      expect((body.items as { value: unknown }[]).map((i) => i.value)).toEqual([false, "nobody", "", true, true, 90]);
       expect(body.recent).toEqual([]);
     } finally { vi.unstubAllGlobals(); }
   });

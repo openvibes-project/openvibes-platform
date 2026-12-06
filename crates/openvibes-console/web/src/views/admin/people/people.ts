@@ -12,8 +12,15 @@ export const LAST_ADMIN = "This is the last Administrator. Give someone else the
 
 /** "Password", or "Single sign-on" for `sso`. */
 /** "Signs in with" (#691): the second step too; `required_not_set_up` reads "Password · not set up". */
-export const signsIn = (source: string, twoStep?: string) =>
-  source === "sso" ? "Single sign-on" : twoStep === "app" ? "Password + app" : twoStep === "required_not_set_up" ? "Password · not set up" : "Password";
+const keysWord = (n: number) => (n === 1 ? "key" : `${n} keys`);
+
+/** How someone signs in, as People shows it: "Password + app, 2 keys", "Password + key". */
+export function signsIn(source: string, twoStep?: string, keys = 0): string {
+  if (source === "sso") return "Single sign-on";
+  if (twoStep === "app") return keys > 0 ? `Password + app, ${keys === 1 ? "1 key" : `${keys} keys`}` : "Password + app";
+  if (twoStep === "keys") return `Password + ${keysWord(keys)}`;
+  return twoStep === "required_not_set_up" ? "Password · not set up" : "Password";
+}
 
 export const userPath = (id: string) => `/api/v1/users/${encodeURIComponent(id)}`;
 
@@ -89,7 +96,7 @@ export function personActions(person: PersonView, self: boolean, manage: boolean
   if (self || !manage) return [];
   return [
     ...(person.auth_source === "sso" ? [] : [{ value: "reset" as const, label: "Reset password…" }]),
-    ...(person.two_step === "app" ? [{ value: "two_step" as const, label: "Reset two-step sign-in…" }] : []),
+    ...(person.two_step === "app" || person.two_step === "keys" ? [{ value: "two_step" as const, label: "Reset two-step sign-in…" }] : []),
     person.enabled ? { value: "disable" as const, label: "Disable user…" } : { value: "enable" as const, label: "Enable user" },
   ];
 }

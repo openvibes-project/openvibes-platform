@@ -187,9 +187,15 @@ pub struct LoginResponse {
 /// What the sign-in page asks for after a right password (#691).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, ToSchema)]
 pub struct SecondStepNeeded {
-    /// `code` (the app's code or a recovery code) or `set_up` (required
-    /// and not set up yet: set it up now).
+    /// `code` (an app's code, a key, or a recovery code) or `set_up`
+    /// (required and not set up yet: set it up now).
     pub kind: String,
+    /// With `code`: they may type an app's code. With `set_up`: they may
+    /// set an app up.
+    pub app: bool,
+    /// With `code`: they may use a security key. With `set_up`: they may
+    /// add one.
+    pub key: bool,
     /// Whose password was accepted, for "Password accepted for NAME".
     pub name: String,
     /// The token the second step's requests carry in `X-CSRF-Token`.

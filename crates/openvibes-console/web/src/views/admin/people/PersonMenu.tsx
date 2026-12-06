@@ -12,8 +12,8 @@ import { type PersonAction, refreshPeople, refusal, userPath } from "./people";
 const ASK = {
   two_step: {
     title: "Reset two-step sign-in",
-    text: "Removes their authenticator app and their recovery codes, and ends their sessions. If their role requires a second step, they set a new one up at the next sign-in. Recorded in the audit log.",
-    note: "For someone who lost their phone. You cannot reset your own: use a recovery code, or ask another administrator.",
+    text: "Removes their authenticator app, their security keys and their recovery codes, and ends their sessions. If their role requires a second step, they set a new one up at the next sign-in. Recorded in the audit log.",
+    note: "For someone who lost their phone or key. You cannot reset your own: use a recovery code, or ask another administrator.",
     confirm: "Reset",
   },
   reset: { title: "Reset password", text: "Their password stops working now. You get a one-time password to give them; they choose their own at the next sign-in.", confirm: "Reset password" },

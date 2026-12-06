@@ -3,102 +3,20 @@
 //! the lockout), the forced set-up when required, an administrator's
 //! reset, and password sign-in turned off.
 
-use std::net::SocketAddr;
-
 use axum::{
     body::Body,
-    extract::ConnectInfo,
-    http::{Request, StatusCode, header},
+    http::{Request, StatusCode},
     response::Response,
 };
 use chrono::Utc;
-use openvibes_console::TrustedPeer;
 use ring::hmac;
-use serde_json::{Value, json};
+use serde_json::json;
 use tower::ServiceExt;
 
 mod common;
-use common::http::{ORIGIN, PASSWORD, Session, body, sign_in};
+use common::http::{Session, body, sign_in};
 use common::people::{Fx, uid};
-
-fn cookie(response: &Response, name: &str) -> Option<String> {
-    response
-        .headers()
-        .get_all(header::SET_COOKIE)
-        .iter()
-        .filter_map(|v| v.to_str().ok())
-        .find(|v| v.starts_with(name) && !v.contains("Max-Age=0"))
-        .map(|v| v.split(';').next().unwrap().to_owned())
-}
-
-fn request(uri: &str, cookies: &str, csrf: &str, json: Option<Value>) -> Request<Body> {
-    let address: SocketAddr = "127.0.0.1:4242".parse().unwrap();
-    Request::builder()
-        .method("POST")
-        .uri(uri)
-        .header(header::ORIGIN, ORIGIN)
-        .header("sec-fetch-site", "same-origin")
-        .header("x-csrf-token", csrf)
-        .header(header::COOKIE, cookies)
-        .header(header::CONTENT_TYPE, "application/json")
-        .extension(ConnectInfo(TrustedPeer::new(address)))
-        .body(Body::from(json.unwrap_or(Value::Null).to_string()))
-        .unwrap()
-}
-
-/// The password half: the login's answer, and the cookies the second step
-/// sends (step and browser) with its CSRF token, when one is asked for.
-struct Half {
-    status: StatusCode,
-    body: Value,
-    session: Option<String>,
-    step: Option<(String, String)>,
-}
-
-async fn password(router: &axum::Router, username: &str) -> Half {
-    let preauth = router
-        .clone()
-        .oneshot(
-            Request::get("/auth/v1/preauth")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    let preauth_cookie = cookie(&preauth, "__Host-openvibes-preauth=").unwrap();
-    let browser = cookie(&preauth, "__Host-openvibes-browser=").unwrap();
-    let csrf = body(preauth).await["csrf_token"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let login = router
-        .clone()
-        .oneshot(request(
-            "/auth/v1/login",
-            &format!("{preauth_cookie}; {browser}"),
-            &csrf,
-            Some(json!({"username": username, "password": PASSWORD})),
-        ))
-        .await
-        .unwrap();
-    let status = login.status();
-    let session = cookie(&login, "__Host-openvibes-session=");
-    let step_cookie = cookie(&login, "__Host-openvibes-step=");
-    let body = body(login).await;
-    let step = step_cookie.map(|step| {
-        let csrf = body["second_step"]["csrf_token"]
-            .as_str()
-            .unwrap()
-            .to_owned();
-        (format!("{step}; {browser}"), csrf)
-    });
-    Half {
-        status,
-        body,
-        session,
-        step,
-    }
-}
+use common::second_step::{Half, cookie, password, request};
 
 async fn second(router: &axum::Router, half: &Half, uri: &str, code: &str) -> Response {
     let (cookies, csrf) = half.step.as_ref().unwrap();
@@ -175,10 +93,16 @@ async fn an_app_and_recovery_codes_make_the_second_step() {
         .call(&fx.admin, "GET", "/api/v1/session/two-step", None)
         .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(
-        view,
-        json!({"password_user": true, "required": false, "app": true, "recovery_codes_left": 10})
-    );
+    for (field, value) in [
+        ("password_user", json!(true)),
+        ("required", json!(false)),
+        ("app", json!(true)),
+        ("recovery_codes_left", json!(10)),
+        ("keys", json!([])),
+    ] {
+        assert_eq!(view[field], value, "{field}");
+    }
+    assert!(view["app_added"].is_string() && view["app_last_used"].is_string());
 
     // The password alone signs nobody in now.
     let half = password(&fx.router, "alice").await;

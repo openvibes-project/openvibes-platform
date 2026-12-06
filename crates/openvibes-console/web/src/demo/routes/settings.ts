@@ -12,6 +12,10 @@ const DEFINITIONS = [
     help: "Nobody, everyone who signs in with a password, or only people with chosen roles. Those who must have it are asked to set it up at their next sign-in and cannot go on without it." },
   { key: "two_step.required_roles", section: "Two-step sign-in", label: "Roles", kind: "text", applies: "live", default: "",
     help: "Everyone with one of these roles." },
+  { key: "two_step.apps", section: "Two-step sign-in", label: "Authenticator apps (TOTP)", kind: "bool", applies: "live", default: true,
+    help: "Allowed as a second step." },
+  { key: "two_step.keys", section: "Two-step sign-in", label: "Security keys and passkeys (WebAuthn)", kind: "bool", applies: "live", default: true,
+    help: "Allowed as a second step." },
   { key: "sso.remove_inactive_days", section: "Single sign-on", label: "Remove inactive single sign-on users", kind: "int", applies: "live", min: 1, max: 3650, default: 90,
     help: "Days without a sign-in before a single sign-on user is removed. Takes effect once single sign-on is set up." },
 ] as const;
