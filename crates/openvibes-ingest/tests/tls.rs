@@ -123,7 +123,7 @@ async fn expired_certificates_get_an_http_answer() {
     use chrono::{Duration, Utc};
     let world = World::start().await;
     let expired = |agent: &str| {
-        let key = rcgen::KeyPair::generate().unwrap();
+        let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         let mut params = rcgen::CertificateParams::default();
         params.distinguished_name = rcgen::DistinguishedName::new();
         let csr = params.serialize_request(&key).unwrap().pem().unwrap();

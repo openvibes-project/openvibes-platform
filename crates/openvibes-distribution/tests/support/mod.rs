@@ -158,7 +158,7 @@ impl World {
         not_before: chrono::DateTime<Utc>,
         days: u32,
     ) -> (platform_pki::IssuedClient, String) {
-        let key = rcgen::KeyPair::generate().unwrap();
+        let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         let mut params = rcgen::CertificateParams::default();
         params.distinguished_name = rcgen::DistinguishedName::new();
         let csr = params.serialize_request(&key).unwrap().pem().unwrap();

@@ -88,10 +88,10 @@ fn ca(name: &str, constraints: Option<NameConstraints>) -> CertificateParams {
 /// A root, a middle CA limited to `example.org`, and ours under it, with
 /// ours' key.
 fn constrained() -> (String, String) {
-    let root_key = KeyPair::generate().unwrap();
+    let root_key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
     let root_params = ca("NC Root", None);
     let root = root_params.self_signed(&root_key).unwrap();
-    let middle_key = KeyPair::generate().unwrap();
+    let middle_key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
     let only = NameConstraints {
         permitted_subtrees: vec![GeneralSubtree::DnsName("example.org".into())],
         excluded_subtrees: vec![],
@@ -100,7 +100,7 @@ fn constrained() -> (String, String) {
     let middle = middle_params
         .signed_by(&middle_key, &Issuer::from_params(&root_params, &root_key))
         .unwrap();
-    let ours_key = KeyPair::generate().unwrap();
+    let ours_key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
     let ours = ca("NC Ours", None)
         .signed_by(&ours_key, &Issuer::from_params(&middle_params, &middle_key))
         .unwrap();

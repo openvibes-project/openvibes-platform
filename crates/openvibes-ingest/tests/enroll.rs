@@ -106,7 +106,7 @@ async fn bad_tokens_are_401_and_bad_csrs_400() {
     assert_eq!(results, [Some(TransportError::Unauthorized); 4]);
 
     let good = world.token(5, Duration::days(1)).await;
-    let key = rcgen::KeyPair::generate().unwrap();
+    let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
     let mut params = rcgen::CertificateParams::default();
     params.distinguished_name = rcgen::DistinguishedName::new();
     params
