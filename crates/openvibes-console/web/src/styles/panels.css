@@ -420,7 +420,7 @@ dialog.bulk-modal::backdrop { background: var(--backdrop); backdrop-filter: blur
 .decision__foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 
 /* Two-step sign-in (#691): the QR code, the code field, the recovery codes. */
-.qr { width: 168px; height: 168px; border-radius: var(--r-2); flex: none; }
+.qr { border-radius: var(--r-2); flex: none; }
 .app-setup { display: flex; gap: 20px; align-items: flex-start; }
 .app-setup__key { font-size: 15px; letter-spacing: 0.06em; margin: 4px 0; }
 .signin__card .app-setup { flex-direction: column; align-items: center; }

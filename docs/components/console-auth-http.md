@@ -197,10 +197,15 @@ step). Store: `platform_store::console_two_step` (schema 81) and
   in `console_totp`, readable only by the console's role like the password
   hashes; it is shown once as base32 in groups of four and as a QR code the
   server draws (`qrcodegen`) and sends as one SVG path, because the page's
-  policy allows no `data:` images.
+  policy allows no `data:` images. The link leaves out the defaults
+  (SHA-1, 6 digits, 30 s) so the code stays small, and the page draws each
+  module at a whole 4 px, which Microsoft Authenticator needs to scan it
+  (#703).
 - **Security keys and passkeys:** WebAuthn through `webauthn-rs` (its
   "security key" mode: user verification preferred, nothing stored on the
-  key, no attestation required), several per person, each named (1 to 64
+  key, no attestation required; its `credProtect` request is dropped from
+  the options sent, because Chromium refuses it next to a preferred user
+  verification, #704), several per person, each named (1 to 64
   characters) with when it was added and last used. The relying party is
   the public origin's host: WebAuthn does not work for an IP address, so
   keys are then unavailable (`keys_need_a_name`) and apps still work. Only

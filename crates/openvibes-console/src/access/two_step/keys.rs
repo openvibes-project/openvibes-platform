@@ -127,7 +127,23 @@ pub(crate) async fn start_add(
     let state = serde_json::to_value(&registration).map_err(failed)?;
     let expires = Utc::now() + Duration::seconds(CEREMONY_SECONDS);
     console_security_keys::put_ceremony(client, user_id, "add", &state, expires).await?;
-    serde_json::to_value(options).map_err(failed)
+    let mut options = serde_json::to_value(options).map_err(failed)?;
+    without_cred_protect(&mut options);
+    Ok(options)
+}
+
+/// Drops the `credProtect` request ("user verification required") from
+/// the creation options: with user verification only preferred, Chromium
+/// refuses the pair outright (#704). webauthn-rs asks for it only
+/// opportunistically, and every sign-in's signature is checked regardless.
+fn without_cred_protect(options: &mut Value) {
+    if let Some(extensions) = options
+        .pointer_mut("/publicKey/extensions")
+        .and_then(Value::as_object_mut)
+    {
+        extensions.remove("credentialProtectionPolicy");
+        extensions.remove("enforceCredentialProtectionPolicy");
+    }
 }
 
 /// Finishes adding a key from the browser's answer.
@@ -250,6 +266,30 @@ mod tests {
         assert!(relying_party("http://localhost:8443").is_some());
         assert!(relying_party("https://192.168.1.10").is_none());
         assert!(relying_party("https://[fd00::1]:8443").is_none());
+    }
+
+    #[test]
+    fn chromium_gets_no_cred_protect_request() {
+        let webauthn = relying_party("https://console.example.test").unwrap();
+        let id = webauthn_rs::prelude::Uuid::nil();
+        let (options, _) = webauthn
+            .start_securitykey_registration(id, "ann", "Ann", None, None, None)
+            .unwrap();
+        let mut options = serde_json::to_value(options).unwrap();
+        let extensions = &options["publicKey"]["extensions"];
+        assert!(
+            extensions.get("credentialProtectionPolicy").is_some(),
+            "the library asks for it"
+        );
+        super::without_cred_protect(&mut options);
+        let extensions = &options["publicKey"]["extensions"];
+        assert!(extensions.get("credentialProtectionPolicy").is_none());
+        assert!(
+            extensions
+                .get("enforceCredentialProtectionPolicy")
+                .is_none()
+        );
+        assert_eq!(extensions["credProps"], true, "the rest stays");
     }
 
     #[test]
