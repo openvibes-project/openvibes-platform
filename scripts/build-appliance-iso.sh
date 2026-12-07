@@ -28,7 +28,7 @@ if [[ -n $model ]]; then
     [[ $(sha256sum "$model" | cut -d ' ' -f1) == "$LLM_MODEL_SHA256" ]] || { echo "$model does not match the pinned SHA-256 $LLM_MODEL_SHA256" >&2; exit 1; }
 fi
 
-dnf -y install xorriso mtools isomd5sum gnupg2 curl tar createrepo_c >/dev/null
+dnf -y install xorriso mtools isomd5sum gnupg2 curl tar createrepo_c pykickstart >/dev/null
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -65,6 +65,11 @@ if [[ -n ${OPENVIBES_ISO_TEST:-} ]]; then
     sed -e '/^reboot /d' -e '/^openvibes-llm-model$/d' "$ROOT/packaging/appliance/openvibes-appliance.ks" > "$ks"
     cat "$ROOT/packaging/appliance/test-install.ks" >> "$ks"
 fi
+# Anaconda stops at a line it does not know (gnupg2 outside %packages
+# did). Check the kickstart as AlmaLinux 10 reads it, the screens' %include
+# standing in as the lines they write.
+sed 's|^%include /tmp/openvibes-choice.ks$|keyboard --vckeymap=us\nignoredisk --only-use=vda\nclearpart --all --initlabel --drives=vda\nautopart|' "$ks" > "$work/check.ks"
+ksvalidator -v RHEL10 "$work/check.ks" || { echo "the kickstart does not pass ksvalidator" >&2; exit 1; }
 # The model (OPENVIBES_ISO_MODEL) as /openvibes-model/FILE; the plain ISO has
 # no such folder, so the kickstart stages nothing.
 model_map=()
