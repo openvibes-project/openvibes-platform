@@ -2659,7 +2659,7 @@ dependencies = [
 
 [[package]]
 name = "openvibes-admin"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -2697,7 +2697,7 @@ dependencies = [
 
 [[package]]
 name = "openvibes-console"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "argon2",
  "axum",
@@ -2751,7 +2751,7 @@ dependencies = [
 
 [[package]]
 name = "openvibes-distribution"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -2776,7 +2776,7 @@ dependencies = [
 
 [[package]]
 name = "openvibes-feed"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -2796,7 +2796,7 @@ dependencies = [
 
 [[package]]
 name = "openvibes-fetch"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "chrono",
  "platform-config",
@@ -2810,7 +2810,7 @@ dependencies = [
 
 [[package]]
 name = "openvibes-ingest"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -2838,14 +2838,14 @@ dependencies = [
 
 [[package]]
 name = "openvibes-llm"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "sha2 0.11.3",
 ]
 
 [[package]]
 name = "openvibes-load"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "clap",
  "openvibes-core",
@@ -2855,7 +2855,7 @@ dependencies = [
 
 [[package]]
 name = "openvibes-netlog"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "axum",
  "chrono",
@@ -2872,7 +2872,7 @@ dependencies = [
 
 [[package]]
 name = "openvibes-picture"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "gif",
  "image",
@@ -2899,7 +2899,7 @@ dependencies = [
 
 [[package]]
 name = "openvibes-signer"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -2935,7 +2935,7 @@ dependencies = [
 
 [[package]]
 name = "openvibes-vulns"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -3344,7 +3344,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "platform-agent-server"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "axum",
  "chrono",
@@ -3366,7 +3366,7 @@ dependencies = [
 
 [[package]]
 name = "platform-assistant"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "chrono",
  "openvibes-core",
@@ -3384,7 +3384,7 @@ dependencies = [
 
 [[package]]
 name = "platform-config"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "serde",
  "toml",
@@ -3392,7 +3392,7 @@ dependencies = [
 
 [[package]]
 name = "platform-host"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "base64 0.23.1",
  "zeroize",
@@ -3400,7 +3400,7 @@ dependencies = [
 
 [[package]]
 name = "platform-password"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "argon2",
  "unicode-normalization",
@@ -3409,7 +3409,7 @@ dependencies = [
 
 [[package]]
 name = "platform-pki"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "aes",
  "base64 0.23.1",
@@ -3431,14 +3431,14 @@ dependencies = [
 
 [[package]]
 name = "platform-settings"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "platform-store"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "chrono",
  "deadpool-postgres",
