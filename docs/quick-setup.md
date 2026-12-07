@@ -1,79 +1,99 @@
 # Quick setup
 
-From nothing to a platform, a second host reporting to it, and its first
-results in the web console. You need two Fedora 44 x86_64 hosts that can
-reach each other, and sudo on both.
+From a blank machine to an OpenVIBES appliance, a second host reporting to
+it, and its first results in the web console.
 
-Walked through for real on 2026-10-08 (release 0.2.5, two blank lab
-machines); what was unclear then is being fixed, and this page follows.
+You need:
 
-## 1. Install the platform
+- a machine or virtual machine for the appliance: x86_64, a disk of at least
+  30 GB that the install erases, and 2 GB of RAM for up to 1,000 hosts
+  ([sizing](sizing.md));
+- a USB stick of at least 4 GB, unless it's a virtual machine;
+- a second host to watch (Fedora, AlmaLinux, Rocky Linux, Debian, Ubuntu or
+  Arch) that can reach the appliance, with sudo on it.
 
-On the platform host, as your own user (not root):
+The appliance needs no internet: everything it installs is on the ISO.
+
+## 1. Download the appliance
+
+Each [release](https://github.com/openvibes-project/openvibes-platform/releases/latest)
+links the appliance under **Appliance downloads**:
+`openvibes-appliance-<version>.iso` (about 2.4 GB), with `SHA256SUMS` next
+to it.
+
+Checking the download is optional. With both files in one folder:
 
 ```sh
-sudo sh -c "$(curl -fsSL https://openvibes-project.github.io/install.sh)"
+sha256sum --check --ignore-missing SHA256SUMS
 ```
 
-(Piped as `curl … | sudo sh`, it installs but cannot open the Install screens, because a
-pipe is not a terminal; it then tells you to run `sudo openvibes-admin`.)
+On Windows, `Get-FileHash openvibes-appliance-<version>.iso` prints the hash
+to compare with the line in `SHA256SUMS`. `SHA256SUMS.asc` signs the list
+with the OpenVIBES package key
+([`openvibes.gpg`](https://openvibes-project.github.io/openvibes.gpg),
+fingerprint `710A D8AF B7AF E6E8 64C0 CDC4 E134 BAF3 7786 DA36`).
 
-Prefer to read it first: `curl -fsSLO https://openvibes-project.github.io/install.sh`,
-read it, then `sudo sh install.sh`.
-
-The script adds the signed OpenVIBES package repository (it checks the key's
-fingerprint), installs `openvibes-admin` and opens its **Install** screens.
+Then write the ISO to the USB stick with an image writer (Fedora Media
+Writer, balenaEtcher, or Rufus in DD image mode), or attach it to the
+virtual machine as its CD/DVD drive.
 
 ## 2. Install
 
-The Welcome screen offers **Quick install** (ingest, console,
-distribution, vulnerabilities, rules and an agent on this host, with
-OpenVIBES's own CA and the default ports) and **Choose what to install**
-(five steps: optional parts, names, certificates, ports, review; use it
-for your own CA). The defaults are right for a first install: enter the
-hostname the other hosts will use to reach this one and choose `Install`.
-The console port is 443 unless another web server already holds
-it; then the install proposes the first free port from 8443 and says so, and
-the console is at `https://HOST:PORT`. The agent ports (18423, 18424) move
-the same way, and the install command and package the console hands out
-(step 3) carry them. To move a
-port later: Maintenance › Ports and addresses (Console, Agent connections,
-Rule distribution, then Apply; moving the agent ports means agents on other
-hosts need their install line run again). Install asks for
-your password once (not when sudo asks none, e.g. run as root) and then
-shows each step as it runs: packages,
-PostgreSQL, database, CA, certificates, console, services, firewall
-(the console and agent ports), agent, readiness and the assistant model. A port another
-process holds stops the install before any service starts, naming the process. If a step fails, fix the cause
-and press `Enter` (Try again) to continue from it.
+Boot the machine from the USB stick. **Install OpenVIBES** starts by itself
+after 3 seconds, and four screens follow:
 
-**The CA's root key.** In the default (quick) CA mode, Install writes the
-root key once to the *Root key file*, by default
-`~/openvibes-root-ca.key`, and keeps no other copy. It is the only way to
-issue a new intermediate certificate later, so copy it to offline
-storage and then delete it from the host. Without it, a new CA means
-re-enrolling every agent.
+- **Keyboard:** pick your layout. It applies at once, so the password below
+  is typed in it.
+- **Disk:** the disk to install on. Disks under 30 GB can't be picked.
+- **Administrator:** your name and a password of at least 12 characters,
+  typed twice. This is the account you sign in with, at the machine and
+  over SSH.
+- **Confirm:** nothing is written until you type `erase` and the disk's
+  name.
+
+The install then runs by itself and restarts. Remove the USB stick when the
+confirm screen says so.
+
+## 3. Setup
+
+Sign in as the administrator, at the machine or over SSH
+(`ssh NAME@APPLIANCE`). Both land in the OpenVIBES admin screens, never a
+shell, and the first time they open on **Setup**.
+
+Setup offers **Quick install** (ingest, console, distribution,
+vulnerabilities, rules and an agent on this host, with OpenVIBES' own CA
+and the default ports) and **Choose what to install** (five steps: optional
+parts, names, certificates, ports, review; use it for your own CA or
+another SSH port). The defaults are right for a first install: enter the
+hostname the other hosts will use to reach the appliance and choose
+`Install`. Setup shows each step as it runs: packages, PostgreSQL,
+database, CA, certificates, console, services, firewall, baseline rules,
+agent and readiness. If a step fails, fix the cause and press `Enter` (Try
+again) to continue from it.
+
+**The CA's root key.** With OpenVIBES' own CA (the default), Setup writes
+the root key once to the *Root key file*, by default
+`~/openvibes-root-ca.key`, and keeps no other copy. It's the only way to
+issue a new intermediate certificate later, so copy it to offline storage,
+for example with `sftp NAME@APPLIANCE`, and then delete it from the
+appliance. Without it, a new CA means re-enrolling every agent.
 
 **Your own CA.** Choose what to install, step 3, makes a request for your
-CA to sign and also saves it as `~/openvibes-intermediate.csr` (or `-2`,
-`-3`… beside another file): it is public, and OpenVIBES removes it once
-the CA is installed, or when the package is removed unused.
+CA to sign and also saves it as `~/openvibes-intermediate.csr`. It's
+public, and OpenVIBES removes it once the CA is installed.
 
-**The assistant (optional).** Tick the assistant under *Optional* in Choose what to install to have the
-console's chat assistant (a 2.7 GB download from Hugging Face; the
-Assistant line's help gives the model's licence). The
-last step downloads the model, checks it against its pinned checksum and
-turns the assistant on; if that fails the assistant stays off and the
-install still finishes. No internet on the platform host: see the [offline install guide](components/offline-kit.md).
+**The assistant (optional, early beta).** Tick the assistant under
+*Optional* in Choose what to install to get the console's chat assistant.
+The last step downloads its model (2.7 GB, from Hugging Face; the Assistant
+line's help gives the model's licence), so this needs internet. If the
+download fails, the assistant stays off and Setup still finishes. To add it
+later: Maintenance › Optional parts, tick Assistant, then Apply.
 
 **Internet lookups (optional, off).** The assistant can look up public
 security references (level 1) and search the web through your own SearXNG
 (level 2). Turn them on in the console under Administer, Assistant; each
 switch shows what leaves your network. See the
 [admin guide](components/openvibes-admin.md#assistant-internet-lookups-risk-levels).
-
-**Adding the assistant later:** open `sudo openvibes-admin`, then Maintenance › Optional parts:
-tick Assistant and choose Apply. It downloads the 2.7 GB model.
 
 The last screen shows, once:
 
@@ -82,23 +102,12 @@ The last screen shows, once:
 - what to do next: sign in, change the password, then add hosts from the
   console (Enrollment).
 
-Details: [`openvibes-admin.md`](components/openvibes-admin.md) (Install
-screens; its `setup` command is the scripted form).
+Details: [`openvibes-admin.md`](components/openvibes-admin.md) (the Install
+screens) and [`appliance-iso.md`](components/appliance-iso.md).
 
-## Step 1 (offline): install from the kit
+## 4. Add a second host
 
-Instead of step 1, for a platform host with no internet. Details:
-[`offline-kit.md`](components/offline-kit.md).
-
-1. Download `openvibes-platform-<v>-offline-fedora44.tar`, and optionally the model from the Hugging Face link, in any browser.
-2. Copy both to the server, into the same folder.
-3. Run `tar xf openvibes-platform-<v>-offline-fedora44.tar && sudo ./openvibes-offline/install`.
-
-The Install screens open at the end; continue with step 2. If you copied the model, Install installs it.
-
-## 3. Add a second host
-
-In the console (step 4 has how to sign in), open **Enrollment**. Under
+In the console (step 5 has how to sign in), open **Enrollment**. Under
 **Add a host**:
 
 - **Copy CLI install** copies a one-line command: paste it into a root
@@ -120,12 +129,12 @@ fingerprint matches, installs `openvibes-agent`, enrolls and prints
 never expires and enrolls any number of hosts: keep them private, and
 revoke the token under Enrollment if one leaks.
 
-## 4. See it in the console
+## 5. See it in the console
 
 Open `https://HOSTNAME` and sign in as `admin`. The browser warns about the
 certificate: it is issued by your platform's own CA. To stop the warning,
-give the console a certificate your browsers already trust: in
-`sudo openvibes-admin`, Maintenance › Certificates › Console certificate
+give the console a certificate your browsers already trust: in the admin
+screens (step 3), Maintenance › Certificates › Console certificate
 (paste or pick it and its key, or a .p12). Agents keep the platform's.
 
 - **Hosts:** both hosts; each host's Details say whether its threat alarms
@@ -140,15 +149,15 @@ give the console a certificate your browsers already trust: in
 
 ## Ports
 
-| Port | Service | Opened by Install's Firewall step |
+| Port | Service | Opened by Setup's Firewall step |
 |---|---|---|
 | 443 (or the first free from 8443) / tcp | console | yes |
 | 18423 / tcp | ingest (agents) | yes |
 | 18424 / tcp | distribution (agent rules) | yes |
 | 514 / udp | netlog (network device events) | **no**: open it yourself if you add a router; Install warns when firewalld has it closed |
 
-On the appliance the Firewall step opens these four ports and the SSH port
-(22 unless you change it on the Ports screen) and closes every other port.
+The Firewall step also opens the SSH port (22 unless you change it on the
+Ports screen) and closes every other port.
 
 ## Optional: alarms from a UniFi gateway
 
@@ -165,7 +174,7 @@ On the appliance the Firewall step opens these four ports and the SSH port
 
 ## Next
 
-- Other hosts: repeat step 3; **Hosts** lists them all.
+- Other hosts: repeat step 4; **Hosts** lists them all.
 - Check, repair, update, change components or uninstall: Maintenance
   (Update, Repair, Optional parts, Uninstall).
 - Services and configuration: the Services and Configuration tabs. Install
