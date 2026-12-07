@@ -45,16 +45,13 @@
 
 ## Install
 
-The platform runs on **Fedora 44**, x86_64 (2 GB of RAM served 500
-simulated hosts in the lab). On the server:
-
-```sh
-sudo sh -c "$(curl -fsSL https://openvibes-project.github.io/install.sh)"
-```
-
-The admin menu then walks you through the install. Step by step, including the first
-agent: [`docs/quick-setup.md`](docs/quick-setup.md). Without internet, use
-the offline kit from the [latest release](https://github.com/openvibes-project/openvibes-platform/releases/latest).
+The platform is an appliance: a bootable ISO that turns a blank x86_64
+machine or virtual machine into an OpenVIBES server, with no internet
+needed (2 GB of RAM served 500 simulated hosts in the lab). Download it from
+the **Appliance downloads** in the
+[latest release](https://github.com/openvibes-project/openvibes-platform/releases/latest),
+boot it, and the screens walk you through the rest. Step by step, including
+the first agent: [`docs/quick-setup.md`](docs/quick-setup.md).
 
 Agents run on Fedora, AlmaLinux, Rocky Linux, Debian, Ubuntu and Arch, and
 on Windows as a preview. You add them from the console's Settings ›
@@ -68,7 +65,6 @@ cd openvibes-platform
 eval "$(scripts/test-db.sh)"     # a throwaway PostgreSQL for the tests
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo test --locked --workspace --all-features
-scripts/build-rpm.sh             # RPMs in target/rpm/RPMS/x86_64/
 ```
 
 Running the console locally with live reload: [`docs/dev-setup.md`](docs/dev-setup.md).
