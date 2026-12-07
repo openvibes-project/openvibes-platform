@@ -665,6 +665,42 @@ rebuilds the dnf repository on its 30-minute schedule (no token). Spec:
 `docs/specs/2026-09-27-releases-design.md`. `scripts/test-sign-rpms.sh`
 tests the signing script with a throwaway key (CI's Fedora job).
 
+### Appliance ISO
+
+The same tag builds the appliance ISO, *OpenVIBES appliance* (decision
+#553). The ISO with the assistant model is on hold (decision #724): the
+builder keeps its `OPENVIBES_ISO_MODEL` option, but releases don't use it.
+The jobs are the steps of CI's `almalinux`, `offline-kit-el10` and
+`appliance-iso` jobs, but signed with the project key instead of a
+throwaway one:
+
+1. `appliance-rpms` builds the RPMs in `almalinux:10` and signs them
+   (`scripts/sign-rpms.sh`).
+2. `appliance-kit` checks every package carries the project key, then builds
+   the AlmaLinux 10 offline kit from them, plus the
+   latest rules release, and signs its `SHA256SUMS`.
+3. `appliance-iso` builds the ISO with `scripts/build-appliance-iso.sh` and
+   uploads it to Cloudflare R2.
+4. `appliance-publish` uploads the ISO's `SHA256SUMS`, signed with the
+   package key (`SHA256SUMS.asc`), checks every file answers publicly, adds
+   an *Appliance downloads* section to the release notes, and then deletes
+   every other release's folder from the bucket.
+
+The ISO (about 2.4 GB) is too big for a GitHub Release asset (2 GiB), so it
+lives in the R2 bucket `openvibes-releases`. It is served at
+`https://downloads.openvibes.net/appliance/vX.Y.Z/`. Keeping only the
+current release's folder keeps the bucket inside R2's free 10 GB. The
+repository secrets are `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID` and
+`R2_SECRET_ACCESS_KEY`. The token behind them can only read and write that
+one bucket.
+
+Run by hand from `main` (Actions → Release → Run workflow), the workflow
+runs only these four jobs. It uploads to `appliance/test/` and touches no
+release and no notes, which is how a release-signed ISO can be tried in the
+lab before the tag. The next release deletes `appliance/test/` with the
+other old folders. Manual runs from any other branch skip the jobs: they
+sign with the project key, which only reviewed code on `main` may use.
+
 ## Licence fields
 
 Each package's `License:` lists the licences of everything it ships, as an

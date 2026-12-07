@@ -1,16 +1,22 @@
 # A tag vX.Y.Z: build the RPMs, sign and check them, publish the GitHub
 # Release, then tell the package repository to rebuild (releases spec §2).
+# It also builds the appliance ISO and puts it on Cloudflare R2
+# (downloads.openvibes.net, #720): too big for a GitHub Release asset.
+# Run by hand from main (workflow_dispatch), only the appliance jobs run, and
+# the ISO goes to appliance/test/ for a lab walk (#722); no release is touched.
 name: Release
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 # No permissions by default; each job asks for what it needs.
 permissions: {}
 
 jobs:
   release:
+    if: github.event_name == 'push'
     permissions:
       contents: write
     runs-on: ubuntu-24.04
@@ -70,6 +76,7 @@ jobs:
   # uploaded only after a network-less container has installed from it.
   offline-kit:
     needs: release
+    if: github.event_name == 'push'
     permissions:
       contents: write
     runs-on: ubuntu-24.04
@@ -120,3 +127,262 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release upload "$GITHUB_REF_NAME" --clobber target/offline/openvibes-platform-*-offline-fedora${{ matrix.fedora }}.tar
+
+  # The appliance (#529, decision #553). The same steps as CI's almalinux,
+  # offline-kit-el10 and appliance-iso jobs, but with the project key in
+  # place of a throwaway one, so an installed appliance trusts the packages.
+  appliance-rpms:
+    name: Appliance RPMs (almalinux:10)
+    # These jobs sign with the project key: run by hand, only from main
+    # (reviewed code), the way only admins create release tags. The jobs
+    # below need this one, so they skip with it.
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    container: almalinux:10
+    steps:
+      - name: Install build packages
+        run: |
+          dnf -q -y install dnf-plugins-core epel-release
+          dnf -q -y config-manager --set-enabled crb
+          dnf -q -y install git gcc gcc-c++ cmake make rpm-build rpm-sign systemd-rpm-macros ImageMagick curl xz gnupg2 \
+            xmlsec1-devel xmlsec1-openssl-devel libxml2-devel libtool-ltdl-devel clang pkgconf-pkg-config pam-devel
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # EL10's Rust is older than rust-toolchain.toml's (see ci.yml).
+      - name: Install pinned Rust
+        run: |
+          base=https://static.rust-lang.org/rustup/dist/$(uname -m)-unknown-linux-gnu
+          curl -sSfO "$base/rustup-init" && curl -sSf "$base/rustup-init.sha256" | sed 's| .*|  rustup-init|' | sha256sum -c -
+          chmod +x rustup-init && ./rustup-init -y -q --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustup" toolchain install
+      - name: Install pinned Node.js for console RPM
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.23.5
+      - name: Build RPMs
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git submodule update --init
+          bash scripts/build-rpm.sh
+          archive=$(bash scripts/build-console-npm-cache.sh target/console-npm-cache)
+          bash scripts/build-console-rpm.sh "$archive" "$(sha256sum "$archive" | cut -d ' ' -f1)"
+          mkdir dist
+          cp target/rpm/RPMS/x86_64/openvibes-*.rpm target/rpm-console/RPMS/x86_64/openvibes-console-*.rpm dist/
+          rm -f dist/*-debuginfo-*.rpm dist/*-debugsource-*.rpm
+      - name: Sign and check
+        env:
+          RPM_SIGNING_KEY: ${{ secrets.RPM_SIGNING_KEY }}
+          RPM_SIGNING_PASSPHRASE: ${{ secrets.RPM_SIGNING_PASSPHRASE }}
+        run: bash scripts/sign-rpms.sh dist packaging/rpm/openvibes-packages.gpg
+      - name: Keep the RPMs for the kit and the ISO
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: appliance-rpms
+          path: dist/
+          retention-days: 3
+          if-no-files-found: error
+
+  # The AlmaLinux 10 offline kit: the ISO's package source.
+  appliance-kit:
+    name: Appliance kit (almalinux:10)
+    needs: appliance-rpms
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the RPMs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: appliance-rpms
+          path: dist
+      - name: Gather the kit's packages and the rule sets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir rpms
+          cp dist/*.rpm rpms/
+          rm -f rpms/openvibes-agent-*
+          gh release download --repo openvibes-project/openvibes-rules --pattern 'openvibes-rules-*.rpm' --dir rpms
+          ls rpms/openvibes-rules-*.rpm > /dev/null || { echo 'no openvibes-rules RPM in the latest rules release' >&2; exit 1; }
+      # The kit's SHA256SUMS is signed below: every package in it, the
+      # downloaded rule sets included, must carry the project key first.
+      - name: Check every package's signature
+        run: |
+          podman run --rm -v "$PWD:/src:ro" -v "$PWD/rpms:/rpms:ro" almalinux:10 \
+            bash /src/scripts/sign-rpms.sh --check-only /rpms /src/packaging/rpm/openvibes-packages.gpg
+      - name: Build the kit
+        run: |
+          mkdir -p target/offline
+          podman run --rm -v "$PWD:/src:ro" -v "$PWD/rpms:/rpms:ro" -v "$PWD/target/offline:/out" almalinux:10 \
+            bash /src/scripts/build-offline-kit.sh /rpms /out el10
+      - name: Sign the checksums
+        env:
+          RPM_SIGNING_KEY: ${{ secrets.RPM_SIGNING_KEY }}
+          RPM_SIGNING_PASSPHRASE: ${{ secrets.RPM_SIGNING_PASSPHRASE }}
+        run: |
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          trap 'gpgconf --kill all; rm -rf "$RUNNER_TEMP/pass" "$GNUPGHOME"' EXIT
+          mkdir -m 0700 "$GNUPGHOME"
+          printf '%s' "$RPM_SIGNING_KEY" | gpg --batch --quiet --import
+          (umask 077 && printf '%s' "$RPM_SIGNING_PASSPHRASE" > "$RUNNER_TEMP/pass")
+          gpg --batch --pinentry-mode loopback --passphrase-file "$RUNNER_TEMP/pass" \
+            --detach-sign --armor -o target/offline/openvibes-offline/SHA256SUMS.asc \
+            target/offline/openvibes-offline/SHA256SUMS
+          bash scripts/build-offline-kit.sh --pack target/offline el10
+      - name: Keep the kit for the ISO
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: appliance-kit
+          path: target/offline/openvibes-platform-*-offline-el10.tar
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+
+  # The ISO goes straight to R2; only its checksum and size travel on to the
+  # publish job. The ISO with the assistant model (#559) is on hold (#724).
+  appliance-iso:
+    name: Appliance ISO
+    needs: [appliance-rpms, appliance-kit]
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      # R2 does not take every checksum newer AWS CLIs send by default.
+      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+      R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+      R2_DIR: s3://openvibes-releases/appliance/${{ github.event_name == 'push' && github.ref_name || 'test' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the kit
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: appliance-kit
+          path: kit
+      - name: Download the RPMs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: appliance-rpms
+          path: el10
+      # Setup's optional packages (#558): openvibes-fetch, and the released
+      # agent for "Agent on this host" (signed with the same key).
+      - name: Gather Setup's optional packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir kit/extra
+          cp el10/openvibes-fetch-[0-9]*.rpm kit/extra/
+          gh release download --repo openvibes-project/openvibes-agent --pattern 'openvibes-agent-*.x86_64.rpm' --dir kit/extra
+          docker run --rm -v "$PWD:/src:ro" -v "$PWD/kit/extra:/extra:ro" almalinux:10 \
+            bash /src/scripts/sign-rpms.sh --check-only /extra /src/packaging/rpm/openvibes-packages.gpg
+      - name: Build the ISO
+        run: |
+          version=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
+          iso=openvibes-appliance-$version.iso
+          mkdir out
+          docker run --rm --privileged -v "$PWD:/src:ro" -v "$PWD/kit:/kit:ro" -v "$PWD/out:/out" almalinux:10 \
+            bash -c "bash /src/scripts/build-appliance-iso.sh /kit/openvibes-platform-*-offline-el10.tar /out/$iso /kit/extra"
+          sudo chown -R "$(id -u):$(id -g)" out
+          (cd out && sha256sum "$iso" > "$iso.sha256" && stat -c %s "$iso" > "$iso.size")
+          ls -l out
+      - name: Upload the ISO to R2
+        run: aws s3 cp out/*.iso "$R2_DIR/" --endpoint-url "$R2_ENDPOINT" --no-progress
+      - name: Keep the checksum and size
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: appliance-iso
+          path: |
+            out/*.sha256
+            out/*.size
+          if-no-files-found: error
+
+  # A signed SHA256SUMS, the download links in the release notes, and only
+  # this release's ISO kept on R2 (inside its free 10 GB, with no clean-up
+  # to remember).
+  appliance-publish:
+    name: Appliance downloads
+    needs: [release, appliance-iso]
+    if: ${{ !cancelled() && needs.appliance-iso.result == 'success' && needs.release.result != 'failure' }}
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+      R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+      DIR: appliance/${{ github.event_name == 'push' && github.ref_name || 'test' }}
+    steps:
+      - name: Download the checksums and sizes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: appliance-iso
+          path: sums
+      - name: Sign SHA256SUMS
+        env:
+          RPM_SIGNING_KEY: ${{ secrets.RPM_SIGNING_KEY }}
+          RPM_SIGNING_PASSPHRASE: ${{ secrets.RPM_SIGNING_PASSPHRASE }}
+        run: |
+          cat sums/*.sha256 > SHA256SUMS
+          test "$(wc -l < SHA256SUMS)" = 1 || { echo "want one ISO in SHA256SUMS:"; cat SHA256SUMS; exit 1; } >&2
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          trap 'gpgconf --kill all; rm -rf "$RUNNER_TEMP/pass" "$GNUPGHOME"' EXIT
+          mkdir -m 0700 "$GNUPGHOME"
+          printf '%s' "$RPM_SIGNING_KEY" | gpg --batch --quiet --import
+          (umask 077 && printf '%s' "$RPM_SIGNING_PASSPHRASE" > "$RUNNER_TEMP/pass")
+          gpg --batch --pinentry-mode loopback --passphrase-file "$RUNNER_TEMP/pass" \
+            --detach-sign --armor -o SHA256SUMS.asc SHA256SUMS
+          aws s3 cp SHA256SUMS "s3://openvibes-releases/$DIR/SHA256SUMS" --endpoint-url "$R2_ENDPOINT" --content-type text/plain
+          aws s3 cp SHA256SUMS.asc "s3://openvibes-releases/$DIR/SHA256SUMS.asc" --endpoint-url "$R2_ENDPOINT" --content-type text/plain
+      - name: Check the downloads are public
+        run: |
+          for f in $(awk '{print $2}' SHA256SUMS) SHA256SUMS SHA256SUMS.asc; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' -I "https://downloads.openvibes.net/$DIR/$f")
+            test "$code" = 200 || { echo "https://downloads.openvibes.net/$DIR/$f answers $code" >&2; exit 1; }
+          done
+      - name: Link the downloads in the release notes
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          url=https://downloads.openvibes.net/$DIR
+          gb() { awk '{ printf "%.1f GB", $1 / 1e9 }' "sums/$1.size"; }
+          iso=$(awk '{print $2}' SHA256SUMS)
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json body --jq .body > notes.md
+          # A re-run must not add the section twice.
+          if ! grep -q '^## Appliance downloads' notes.md; then
+            {
+              printf '\n## Appliance downloads\n\n'
+              printf -- '- [OpenVIBES appliance](%s/%s) (%s)\n' "$url" "$iso" "$(gb "$iso")"
+              printf -- '- [SHA256SUMS](%s/SHA256SUMS), signed with the OpenVIBES package key: [SHA256SUMS.asc](%s/SHA256SUMS.asc)\n' "$url" "$url"
+            } >> notes.md
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
+          fi
+      # Last, so a failed release leaves the previous downloads in place.
+      - name: Keep only this release's ISO on R2
+        if: github.event_name == 'push'
+        run: |
+          for d in $(aws s3 ls s3://openvibes-releases/appliance/ --endpoint-url "$R2_ENDPOINT" | awk '$1 == "PRE" {print $2}'); do
+            [[ appliance/$d == "$DIR/" ]] && continue
+            echo "removing appliance/$d"
+            aws s3 rm --recursive "s3://openvibes-releases/appliance/$d" --endpoint-url "$R2_ENDPOINT" --only-show-errors
+          done
