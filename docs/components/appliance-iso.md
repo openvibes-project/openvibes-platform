@@ -151,7 +151,10 @@ assistant is turned on.
 ## How to test
 
 - `python3 -I packaging/appliance/openvibes-installer.py --self-test`.
-- CI builds the ISO and the test ISO on every change to them.
+- CI builds the ISO and the test ISO on every change to them. Each build
+  first checks its kickstart with AlmaLinux 10's `ksvalidator -v RHEL10`
+  (the screens' `%include` replaced by sample lines) and stops on a line
+  Anaconda would refuse.
 - `lab appliance --run <CI run>` in openvibes-lab installs the test ISO
   unattended on BIOS and UEFI and waits for the boot check. That check also
   installs `openvibes-fetch` and `openvibes-agent` from the appliance's own
