@@ -448,7 +448,8 @@ changed after the backup before exposing the restored instance.
 
 ## Trying the whole system
 
-From an empty Fedora 44 host to agent findings in PostgreSQL, with every
+From an empty AlmaLinux 10 host (the appliance's and the container's base)
+to agent findings in PostgreSQL, with every
 component from its RPM under systemd. `scripts/systemd-e2e.sh` runs exactly
 these steps (in a podman container with systemd as PID 1), so they are
 tested on every change. CI also supplies the console RPM, configures a
@@ -511,6 +512,15 @@ The agent package is documented in the agent repository
 (`docs/components/packaging.md`): its sandbox, upgrade, and uninstall.
 
 ## Upgrading from `openvibes_*` accounts
+
+Every package creates its own accounts in `%pre`
+(`%sysusers_create_compat` from its sysusers file), before its files are
+laid down. AlmaLinux 10's rpm does not create accounts from the sysusers
+`user()`/`group()` provides itself; systemd's sysusers file trigger does,
+after every file is installed, so files owned by a service account (such
+as `admin.toml`, group `openvibes-admin`) would be left `root:root` and
+Setup would stop at the schema step (#729). The integration job's
+`check-rpm.sh` checks those owners after a plain `dnf install`.
 
 Service accounts and their PostgreSQL roles are named with hyphens since
 the admin TUI work (`openvibes-admin`, `openvibes-ingest`,
@@ -653,17 +663,18 @@ Before the tag, a pull request of its own brings every dependency up to
 date ([Before each release](../dependencies.md#before-each-release)).
 
 A tag `vX.Y.Z` equal to the workspace version runs `.github/workflows/release.yml`
-(admins only create tags): the RPMs are built in `fedora:44`, signed with the
+(admins only create tags). The platform ships only as the appliance and a
+container image (decision #602); its RPMs are an internal build step and are
+never published (#631). The `release` job checks the tag against the
+workspace version and creates the GitHub Release with its notes (a release
+already made by hand for the tag is kept); the appliance jobs below add the
+download links. The RPMs that go into the appliance are signed with the
 OpenVIBES package key (organisation secrets `RPM_SIGNING_KEY`,
-`RPM_SIGNING_PASSPHRASE`), and checked against the committed public key
+`RPM_SIGNING_PASSPHRASE`) and checked against the committed public key
 `packaging/rpm/openvibes-packages.gpg` by `scripts/sign-rpms.sh`, which
 refuses the whole set if any package is unsigned or signed by another key.
-The GitHub Release is created as a draft and published only after that
-check, with the RPMs and `SHA256SUMS` (a release already made by hand for
-the tag gets them uploaded instead); `openvibes-project.github.io`
-rebuilds the dnf repository on its 30-minute schedule (no token). Spec:
-`docs/specs/2026-09-27-releases-design.md`. `scripts/test-sign-rpms.sh`
-tests the signing script with a throwaway key (CI's Fedora job).
+`scripts/test-sign-rpms.sh` tests the signing script with a throwaway key
+(CI's `almalinux` job).
 
 ### Appliance ISO
 
@@ -728,7 +739,7 @@ dependencies change and update the spec. Example:
 
 ```sh
 scripts/build-rpm.sh
-podman run --rm -v "$PWD:/src:Z" -w /src registry.fedoraproject.org/fedora:44 bash -c \
+podman run --rm -v "$PWD:/src:Z" -w /src docker.io/library/almalinux:10 bash -c \
   'dnf -q -y install systemd selinux-policy-targeted && dnf -q -y install target/rpm/RPMS/x86_64/openvibes-*.rpm && bash scripts/check-rpm.sh'
 ```
 
@@ -743,13 +754,16 @@ that no packages, files, accounts, database or roles remain.
 owners, the `%config(noreplace)` flags, `systemd-analyze verify` on all
 six units, the generated `llm-api-key`, the `openvibes-llm` sandbox lines
 and its pre-start check's refusals, that its SELinux module compiles
-against Fedora's policy, that the ingest, distribution, and vulns units stop with
+against the policy, that the ingest, distribution, and vulns units stop with
 SIGINT (an actual stop is not exercised here), and that the
 binaries run and refuse a missing configuration.
 
-CI: the `fedora` job (container `fedora:44`) runs `build-rpm.sh`, builds the
-console RPM from its offline npm cache, and builds the agent RPM from the
-pinned agent revision. The `systemd-e2e` job runs
-`scripts/systemd-e2e.sh` on those RPMs under a real systemd; the integration
-test then runs against the installed binaries
+CI: the `almalinux` job (container `almalinux:10`, x86_64 and aarch64) runs
+`build-rpm.sh` and builds the console RPM from its offline npm cache; on
+x86_64 it also builds the lower-version packages for the update tests and
+the test tools, and runs `check-rpm.sh` on what it built. The `agent-rpm`
+job builds the agent RPM from the pinned agent revision as the agent project
+builds it (Fedora 44). The `systemd-e2e` and `setup-lifecycle` jobs run
+their scripts on those RPMs under a real systemd in `almalinux:10`; the
+integration test runs against the installed binaries
 ([integration-agent.md](integration-agent.md)).

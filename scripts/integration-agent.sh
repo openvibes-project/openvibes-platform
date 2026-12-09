@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Cross-repo integration (spec section 8): the real agent, built at the
-# pinned revision, against openvibes-ingest and Fedora's PostgreSQL, all as
+# pinned revision, against openvibes-ingest and PostgreSQL, all as
 # the current (unprivileged) user under target/integration/run.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)

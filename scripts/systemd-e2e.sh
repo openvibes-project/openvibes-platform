@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# End to end under systemd: documented Fedora install scripted in podman
-# fedora:44 with systemd as PID 1. The platform, agent, optional console, and
+# End to end under systemd: the install scripted in podman almalinux:10 (the
+# appliance's and the container's base, #602) with systemd as PID 1. The platform, agent, optional console, and
 # optional local LLM RPMs run as their dedicated users. The agent enrolls,
 # fetches signed rules, and delivers findings and inventory; the LLM serves a
 # tiny test model to `openvibes-admin assistant check` from inside its sandbox.
@@ -14,7 +14,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PODMAN=${PODMAN:-podman}
 C=ov-platform-e2e
-IMAGE=ov-e2e:44
+IMAGE=ov-e2e:el10
 W=$ROOT/target/systemd-e2e
 [[ $# == 2 || $# == 4 ]] || { echo "usage: $0 RPM_DIR SIGN_BIN [CONSOLE_OLD_RPM CONSOLE_RPM]" >&2; exit 2; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -42,7 +42,7 @@ cleanup() {
 trap cleanup EXIT
 
 rm -rf "$W"; mkdir -p "$W"
-cp "$1"/openvibes-{ingest,distribution,vulns,admin,llm,agent,signer,fetch,feed}-*.rpm "$W/"
+cp "$1"/openvibes-{ingest,distribution,vulns,admin,llm,agent,signer,fetch,feed}-[0-9]*.rpm "$W/"
 (($(ls "$W"/openvibes-agent-*.rpm | wc -l) == 1)) || fail "want exactly one agent RPM in $1"
 cp "$2" "$W/sign_bundle"
 KEY=$("$W/sign_bundle" keygen "$W/signing.key" | tail -1)
@@ -59,8 +59,12 @@ sed -e 's/"version":1/"version":2/' -e "s/>= 1/< 0/" "$W/rules.json" > "$W/rules
 "$W/sign_bundle" sign "$W/signing.key" "$W/rules-v2.json" baseline 2 org.rules 30 "$W/bundle-v2.json" >/dev/null
 python3 "$ROOT/scripts/tiny-gguf.py" "$W/tiny.gguf"
 
-printf 'FROM registry.fedoraproject.org/fedora:44
-RUN dnf -q -y install systemd postgresql-server procps-ng util-linux util-linux-script curl openssl polkit sudo socat python3 gnupg2 && dnf clean all
+# PostgreSQL 17 from the PostgreSQL project, as Setup installs it on
+# AlmaLinux (EL10 carries 16). xmlsec1-openssl is the console's own
+# dependency: the console test installs it with --nodeps on purpose.
+printf 'FROM docker.io/library/almalinux:10
+RUN dnf -q -y install https://download.postgresql.org/pub/repos/yum/reporpms/EL-10-x86_64/pgdg-redhat-repo-latest.noarch.rpm && \
+    dnf -q -y install systemd postgresql17-server procps-ng util-linux curl openssl polkit sudo socat python3 gnupg2 xmlsec1-openssl && dnf clean all
 ' |
     "$PODMAN" build -q -t "$IMAGE" -f - "$W" >/dev/null
 "$PODMAN" rm -f "$C" >/dev/null 2>&1 || true
@@ -296,32 +300,29 @@ fi
 
 # Vulnerabilities (VM): the service runs offline (its mirror list points at
 # a closed loopback port, so checks fail and are recorded, and KEV, EPSS,
-# NVD, EUVD are turned off); an offline feed
+# NVD, EUVD, OSV are turned off); an offline OSV archive for AlmaLinux 10
 # says bash is fixed in 999.0, above the container's bash. It is imported
 # before the agent enrolls, so the vulnerability can only open through the
 # service's re-match when the agent's inventory arrives.
 # An offline KEV file then marks the advisory's CVE as exploited.
-cat > "$W/updateinfo-test.xml" <<'FEED'
-<?xml version="1.0" encoding="UTF-8"?>
-<updates>
-  <update from="test" status="stable" type="security" version="2.0">
-    <id>FEDORA-TEST-bash</id>
-    <title>bash-999.0-1.fc44</title>
-    <issued date="2026-09-25 00:00:00"/>
-    <severity>Important</severity>
-    <description>Test advisory for CVE-2026-99999.</description>
-    <references/>
-    <pkglist><collection short="F44"><name>Fedora 44</name>
-      <package name="bash" version="999.0" release="1.fc44" epoch="0" arch="x86_64"><filename>bash-999.0-1.fc44.x86_64.rpm</filename></package>
-    </collection></pkglist>
-  </update>
-</updates>
-FEED
+python3 -I - "$W/almalinux-osv.zip" <<'OSV'
+import json, sys, zipfile
+record = {
+    "schema_version": "1.9.0", "id": "ALSA-2026:99999",
+    "published": "2026-09-25T00:00:00Z", "modified": "2026-09-25T00:00:00Z",
+    "related": ["CVE-2026-99999"], "summary": "Important: bash test update",
+    "details": "Test advisory for CVE-2026-99999.",
+    "affected": [{"package": {"name": "bash", "ecosystem": "AlmaLinux:10", "purl": "pkg:rpm/almalinux/bash"},
+                  "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "999.0-1.el10"}]}]}],
+}
+with zipfile.ZipFile(sys.argv[1], "w") as z:
+    z.writestr("ALSA-2026:99999.json", json.dumps(record))
+OSV
 in_c "sed -i -e 's|^metalink_url = .*|metalink_url = \"http://127.0.0.1:9/metalink?release={release}\&arch={arch}\"|' \
              -e 's#^\(kev\|epss\|nvd\|euvd\|osv\)_url = .*#\1_url = \"\"#' /etc/openvibes/vulns.toml &&
       systemctl restart openvibes-vulns" >/dev/null 2>&1 || fail "restart vulns offline"
 wait_for "vulns service ready" 30 'curl -fsS http://127.0.0.1:18483/ready'
-in_c 'runuser -u openvibes-admin -- openvibes-admin feeds import /test/updateinfo-test.xml --source fedora-44-x86_64' >/dev/null ||
+in_c 'runuser -u openvibes-admin -- openvibes-admin feeds import /test/almalinux-osv.zip --source almalinux-10' >/dev/null ||
     fail "feeds import"
 printf '{"vulnerabilities":[{"cveID":"CVE-2026-99999","dateAdded":"2026-09-25","knownRansomwareCampaignUse":"Known"}]}' \
     > "$W/kev-test.json"
@@ -495,10 +496,10 @@ wait_for "the agent reports collector_failing" 420 "$AGENTS | grep -q 'health de
 in_c 'chmod 644 /var/lib/rpm/rpmdb.sqlite && systemctl restart openvibes-agent' || fail "restore the RPM database"
 ok "agent health reaches the platform"
 wait_for "the vulns service re-matched the host: bash vulnerable" 60 \
-    "[[ \$($SQL \"SELECT count(*) FROM vulnerabilities WHERE advisory_id = 'FEDORA-TEST-bash' AND fixed_at IS NULL\") == 1 ]]"
-in_c 'runuser -u openvibes-admin -- openvibes-admin vulns list' | grep -q 'FEDORA-TEST-bash.*bash .* -> .*999.0-1.fc44' ||
+    "[[ \$($SQL \"SELECT count(*) FROM vulnerabilities WHERE advisory_id = 'ALSA-2026:99999/almalinux-10' AND fixed_at IS NULL\") == 1 ]]"
+in_c 'runuser -u openvibes-admin -- openvibes-admin vulns list' | grep -q 'ALSA-2026:99999.*bash .* -> .*999.0-1.el10' ||
     fail "vulns list does not show the bash vulnerability"
-in_c 'runuser -u openvibes-admin -- openvibes-admin vulns list' | grep -q 'FEDORA-TEST-bash.*exploited (KEV, ransomware)' ||
+in_c 'runuser -u openvibes-admin -- openvibes-admin vulns list' | grep -q 'ALSA-2026:99999.*exploited (KEV, ransomware)' ||
     fail "vulns list does not show the KEV mark"
 ok "openvibes-admin vulns list shows it, marked exploited (KEV)"
 
@@ -513,7 +514,7 @@ in_c 'chmod 0755 /run/exports && chmod 0644 /run/exports/*.json &&
 IMP=$(in_c "$SQL \"SELECT agent_id FROM agents WHERE status = 'imported'\"")
 [[ "$IMP" == import.* ]] || fail "no imported host"
 wait_for "the vulns service matched the imported host: bash vulnerable" 60 \
-    "[[ \$($SQL \"SELECT count(*) FROM vulnerabilities WHERE agent_id = '$IMP' AND advisory_id = 'FEDORA-TEST-bash' AND fixed_at IS NULL\") == 1 ]]"
+    "[[ \$($SQL \"SELECT count(*) FROM vulnerabilities WHERE agent_id = '$IMP' AND advisory_id = 'ALSA-2026:99999/almalinux-10' AND fixed_at IS NULL\") == 1 ]]"
 in_c 'runuser -u openvibes-admin -- openvibes-admin agent list --imported' | grep -q "^$IMP  imported" ||
     fail "agent list --imported"
 ok "openvibes-admin import stores a local-only export as a matched imported host"
@@ -569,7 +570,7 @@ ok "operators restart units through polkit; sudo lets them read logs and configs
 # sandboxed, is started by its socket and stopped when idle, and refuses a
 # model file changed after installation.
 LLM=http://127.0.0.1:18430
-in_c 'dnf -q -y install /test/openvibes-llm-*.rpm' >/dev/null 2>&1 || fail "install openvibes-llm"
+in_c 'dnf -q -y install /test/openvibes-llm-[0-9]*.rpm' >/dev/null 2>&1 || fail "install openvibes-llm"
 in_c 'systemctl start openvibes-llm' >/dev/null 2>&1 && fail "openvibes-llm started without a model"
 in_c 'journalctl -u openvibes-llm -o cat | grep -q "OPENVIBES_LLM_MODEL is not set"' ||
     fail "openvibes-llm did not say that no model is installed"

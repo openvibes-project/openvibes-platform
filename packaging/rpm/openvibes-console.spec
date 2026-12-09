@@ -15,6 +15,7 @@ BuildRequires:  systemd-rpm-macros
 # Single sign-on checks signed responses with xmlsec1 (samael builds against it).
 BuildRequires:  xmlsec1-devel xmlsec1-openssl-devel libxml2-devel libtool-ltdl-devel clang pkgconf-pkg-config
 Requires:       xmlsec1-openssl
+Requires(pre):  shadow-utils
 # The assistant's internet lookups (off until an administrator turns them on).
 Recommends:     openvibes-fetch
 # Profile pictures are converted by a sandboxed helper; it is built with libwebp.
@@ -48,6 +49,10 @@ install -D -m 0644 $S/NOTICE %{buildroot}%{_licensedir}/openvibes-console/NOTICE
 install -d -m 0700 %{buildroot}%{_sharedstatedir}/openvibes-console
 install -d -m 0755 %{buildroot}%{_sysconfdir}/openvibes/tls
 
+# The account before the files (EL10's rpm creates it only afterwards,
+# from systemd's sysusers file trigger; #729).
+%pre
+%sysusers_create_compat %{console_repo_root}/packaging/rpm/openvibes-console.sysusers
 %post
 %systemd_post openvibes-console.service openvibes-picture.socket
 %preun

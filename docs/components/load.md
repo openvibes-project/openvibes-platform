@@ -137,7 +137,7 @@ connection, as the real agent does. Latency is service time from sending;
 queueing shows as lag. Enrollment of 2,000 agents took 13.2 s (151/s, 64 in
 parallel).
 
-CI: the `fedora` job runs a 10 s smoke run (50 agents, findings every 5
+CI: the `integration` job runs a 10 s smoke run (50 agents, findings every 5
 ticks) against the installed binaries, so the tool keeps working.
 
 ## Distribution results (2026-09-24)

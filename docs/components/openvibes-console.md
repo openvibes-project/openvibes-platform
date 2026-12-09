@@ -786,8 +786,8 @@ conspicuous banner are never included in the production RPM.
 The offline RPM build script validates the caller-supplied cache digest,
 builds the embedded UI and release binary without network access, creates an
 isolated `target/rpm-console` rpmbuild tree, and emits the package there. CI
-installs that RPM after platform migrations inside Fedora 44 with systemd as
-PID 1, then checks readiness, HTTPS delivery, response security headers, the
+installs that RPM after platform migrations inside AlmaLinux 10 with systemd
+as PID 1, then checks readiness, HTTPS delivery, response security headers, the
 systemd seccomp and `NoNewPrivs` settings, Unix proxy access for allowed and
 disallowed peer UIDs, no Node.js runtime dependency, and upgrade preservation
 of local configuration, TLS files, the local account, and its active session.

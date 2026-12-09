@@ -296,8 +296,7 @@ server, restarts the console, and deletes the old file. A failed download
 (offline, no space, an error) changes nothing; the log line says the
 assistant keeps using the old model, and the next upgrade tries again
 (offline hosts: the offline kit). Changing the pin means adding the old
-`LLM_MODEL_FILE` to `past-models`; CI checks the switch from v0.2.8
-(`scripts/model-switch-e2e.sh`).
+`LLM_MODEL_FILE` to `past-models`.
 
 After `dnf install openvibes-llm`, Setup's assistant switch downloads and
 verifies the pinned model and then runs `assistant-setup`, which hands the generated API key to the console's account
@@ -360,9 +359,10 @@ weights, arranged so it only ever emits printable ASCII. It proves that
 the service loads a model and serves the API. It says nothing about
 answer quality: that is what `assistant eval` measures with a real model.
 
-CI: the `fedora` job builds `llama-server` and the RPM, and
-`check-rpm.sh` checks the files, the API key, the unit, and the check's
-refusals, and compiles the SELinux module against Fedora's policy
+CI: the `almalinux` job builds `llama-server` and the RPM, and
+`check-rpm.sh` (there and in the `integration` job) checks the files, the
+API key, the unit, and the check's refusals, and compiles the SELinux module
+against AlmaLinux 10's policy
 (`semodule -n`, which works without SELinux enabled). The containers run
 without SELinux, so enforcement itself is tested in the lab (a Fedora VM,
 enforcing). The `systemd-e2e` job installs `openvibes-llm` under a real

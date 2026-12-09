@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Setup's whole life cycle under systemd (admin TUI spec §12), in podman
-# fedora:44 with systemd as PID 1, from built RPMs:
+# almalinux:10 (the appliance's and the container's base, #602) with systemd
+# as PID 1, from built RPMs:
 # an abandoned CA request removed with the admin tool → install (with the
 # agent on the host) → repair after breaking things → uninstall keeping
 # data → install again (same CA, same agent) → update to newer packages →
@@ -14,7 +15,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PODMAN=${PODMAN:-podman}
 C=ov-setup-lifecycle
-IMAGE=ov-e2e:44
+IMAGE=ov-e2e-lifecycle:el10
 W=$ROOT/target/setup-lifecycle
 [[ $# == 2 ]] || { echo "usage: $0 OLD_DIR NEW_DIR" >&2; exit 2; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -46,8 +47,11 @@ for d in old new; do
     src=$1; [[ $d == new ]] && src=$2
     cp "$src"/openvibes-{ingest,distribution,vulns,admin,agent}-[0-9]*.rpm "$W/$d/"
 done
-printf 'FROM registry.fedoraproject.org/fedora:44
-RUN dnf -q -y install systemd postgresql-server procps-ng util-linux curl polkit sudo && dnf clean all
+# PostgreSQL 17 from the PostgreSQL project, as Setup installs it on
+# AlmaLinux (EL10 carries 16).
+printf 'FROM docker.io/library/almalinux:10
+RUN dnf -q -y install https://download.postgresql.org/pub/repos/yum/reporpms/EL-10-x86_64/pgdg-redhat-repo-latest.noarch.rpm && \
+    dnf -q -y install systemd postgresql17-server procps-ng util-linux curl polkit sudo && dnf clean all
 ' | "$PODMAN" build -q -t "$IMAGE" -f - "$W" >/dev/null
 "$PODMAN" rm -f "$C" >/dev/null 2>&1 || true
 "$PODMAN" run -d --systemd=always --privileged --name "$C" -v "$W:/test:Z" "$IMAGE" /sbin/init >/dev/null

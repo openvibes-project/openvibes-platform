@@ -99,12 +99,10 @@ fi
 %end
 
 %post --erroronfail
-# Anaconda leaves the files of the OpenVIBES packages owned by root:
-# their accounts come from the packages' sysusers entries, and the owners
-# were not applied (admin.toml root:root, so Setup stopped at Database,
-# #729). Put every owner and mode back as the packages declare them; fail
-# the install if an owner is still wrong.
-rpm --restore $(rpm -qa --qf '%{NAME}\n' 'openvibes-*')
+# Every OpenVIBES file must have the owner its package declares: the
+# packages create their accounts in %pre for that (EL10's rpm would only
+# create them after the files, leaving admin.toml root:root, #729). Fail
+# the install if an owner is wrong.
 wrong=$(rpm -V --nofiledigest --nosize --nomtime --nolinkto --nocaps $(rpm -qa --qf '%{NAME}\n' 'openvibes-*') |
     awk 'substr($1, 6, 2) ~ /[UG]/') || :
 [ -z "$wrong" ] || { echo "OpenVIBES files with the wrong owner: $wrong" >&2; exit 1; }

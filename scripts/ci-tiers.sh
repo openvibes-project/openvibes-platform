@@ -5,8 +5,8 @@
 # - heavy: RPMs and the end to end jobs, Firefox/WebKit, the release
 #   latency test. Off only on a pull request whose every file is frontend
 #   source or docs.
-# - kit: the offline kit test, on a pull request only when the kit, its
-#   scripts or the spec changed.
+# - kit: the AlmaLinux 10 kit and the appliance ISO, on a pull request
+#   only when the kit, the appliance, their scripts or the spec changed.
 # - docs: docs only: the Rust and console jobs are skipped. docs/api/ is
 #   not docs: the OpenAPI snapshot is compiled into a console test. The
 #   frontend is not either: Rust compiles web/public in (router.rs) and
