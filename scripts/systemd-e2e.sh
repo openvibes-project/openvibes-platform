@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # End to end under systemd: the install scripted in podman almalinux:10 (the
-# appliance's and the container's base, #602) with systemd as PID 1. The platform, agent, optional console, and
-# optional local LLM RPMs run as their dedicated users. The agent enrolls,
-# fetches signed rules, and delivers findings and inventory; the LLM serves a
-# tiny test model to `openvibes-admin assistant check` from inside its sandbox.
+# appliance's and the container's base, #602) with systemd as PID 1. The platform, agent and optional console
+# RPMs run as their dedicated users. The agent enrolls, fetches signed rules,
+# and delivers findings and inventory.
 # Usage: scripts/systemd-e2e.sh RPM_DIR SIGN_BIN [CONSOLE_OLD_RPM CONSOLE_RPM]
 #   RPM_DIR  the openvibes-{ingest,distribution,vulns,admin,llm,signer,fetch} RPMs and one
 #            openvibes-agent RPM (built from the pinned agent revision)
@@ -57,7 +56,6 @@ RULES
 # Version 2 of the same rule never matches: the P13 check below ends it.
 sed -e 's/"version":1/"version":2/' -e "s/>= 1/< 0/" "$W/rules.json" > "$W/rules-v2.json"
 "$W/sign_bundle" sign "$W/signing.key" "$W/rules-v2.json" baseline 2 org.rules 30 "$W/bundle-v2.json" >/dev/null
-python3 "$ROOT/scripts/tiny-gguf.py" "$W/tiny.gguf"
 
 # PostgreSQL 17 from the PostgreSQL project, as Setup installs it on
 # AlmaLinux (EL10 carries 16). xmlsec1-openssl is the console's own
@@ -565,72 +563,7 @@ in_c 'runuser -u alice -- systemctl --no-ask-password restart openvibes-vulns.se
 wait_for "vulns ready after the restart" 30 'curl -fsS http://127.0.0.1:18483/ready'
 ok "operators restart units through polkit; sudo lets them read logs and configs and use the admin CLI; others cannot"
 
-# 8. openvibes-llm (assistant AS5): refuses to start without a verified
-# model, serves the tiny test model on loopback behind its API key, runs
-# sandboxed, is started by its socket and stopped when idle, and refuses a
-# model file changed after installation.
-LLM=http://127.0.0.1:18430
-in_c 'dnf -q -y install /test/openvibes-llm-[0-9]*.rpm' >/dev/null 2>&1 || fail "install openvibes-llm"
-in_c 'systemctl start openvibes-llm' >/dev/null 2>&1 && fail "openvibes-llm started without a model"
-in_c 'journalctl -u openvibes-llm -o cat | grep -q "OPENVIBES_LLM_MODEL is not set"' ||
-    fail "openvibes-llm did not say that no model is installed"
-ok "openvibes-llm refuses to start without a model"
-SHA=$(sha256sum "$W/tiny.gguf" | cut -d' ' -f1)
-in_c "runuser -u openvibes-admin -- openvibes-admin assistant model install /test/tiny.gguf --sha256 $SHA --alias tiny" \
-    >/dev/null || fail "model install"
-[[ "$(in_c 'stat -c "%a" /var/lib/openvibes-llm/models/tiny.gguf')" == 444 ]] || fail "installed model is not read-only"
-in_c "sed -i 's/^OPENVIBES_LLM_IDLE=.*/OPENVIBES_LLM_IDLE=30s/' /etc/openvibes/llm.conf" || fail "idle time"
-in_c 'systemctl reset-failed openvibes-llm; systemctl enable --now openvibes-llm.socket' >/dev/null 2>&1 ||
-    fail "enable openvibes-llm.socket"
-wait_for "openvibes-llm ready (started by its socket)" 60 "curl -fsS $LLM/health"
-in_c "pid=\$(systemctl show -p MainPID --value openvibes-llm);
-      [[ \$(stat -c %U /proc/\$pid) == openvibes-llm ]] &&
-      grep -q '^Seccomp:[[:space:]]*2\$' /proc/\$pid/status &&
-      grep -q '^NoNewPrivs:[[:space:]]*1\$' /proc/\$pid/status &&
-      grep -q '^CapEff:[[:space:]]*0*\$' /proc/\$pid/status &&
-      [[ \$(systemctl show -p IPAddressDeny --value openvibes-llm) == *0.0.0.0/0* ]]" ||
-    fail "openvibes-llm: not its own user, or seccomp, no_new_privs, no capabilities, or the IP deny list not in force"
-ok "openvibes-llm runs as its own user with seccomp, no_new_privs, no capabilities, loopback only"
-CHAT='{"model":"tiny","messages":[{"role":"user","content":"hello"}],"max_tokens":4}'
-[[ "$(in_c "curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -d '$CHAT' $LLM/v1/chat/completions")" == 401 ]] ||
-    fail "openvibes-llm answered without the API key"
-in_c "curl -fsS -H \"authorization: Bearer \$(cat /etc/openvibes/llm-api-key)\" -H 'content-type: application/json' \
-      -d '$CHAT' $LLM/v1/chat/completions | grep -q '\"choices\"'" || fail "openvibes-llm did not answer with the API key"
-ok "openvibes-llm answers only with its API key"
-# The console reads the key as its own credential; here openvibes-admin gets
-# a private copy for the check.
-in_c "install -o openvibes-admin -m 0600 /etc/openvibes/llm-api-key /run/llm-key &&
-      printf '[assistant]\nenabled = true\n[assistant.backend]\nurl = \"$LLM/v1\"\nmodel = \"tiny\"\napi_key_file = \"/run/llm-key\"\n' > /run/console.toml &&
-      chmod 0644 /run/console.toml &&
-      runuser -u openvibes-admin -- openvibes-admin assistant check --file /run/console.toml > /run/check.out 2>&1" ||
-    { in_c 'cat /run/check.out' || true; fail "assistant check against openvibes-llm"; }
-in_c 'grep -q "models listed 1 (configured model listed)" /run/check.out && grep -q "^first token" /run/check.out' ||
-    fail "assistant check output"
-ok "openvibes-admin assistant check passes against openvibes-llm"
-in_c "[[ \$(stat -c %U /proc/\$(systemctl show -p MainPID --value openvibes-llm-proxy)) == openvibes-llm ]] &&
-      [[ \$(stat -c '%a %U' /run/openvibes-llm) == '750 openvibes-llm' ]] &&
-      [[ \$(stat -c '%a' /run/openvibes-llm/llama.sock) == 700 ]] &&
-      [[ \$(readlink /proc/\$(systemctl show -p MainPID --value openvibes-llm)/ns/net) != \$(readlink /proc/1/ns/net) ]]" ||
-    fail "openvibes-llm: proxy not its user, the runtime directory or socket open to others, or the server on the host network"
-# Nothing else here talks to the model (the console's assistant is off in
-# this run); the idle clock restarts with any connection, so allow several
-# idle periods rather than 30 s and a margin.
-wait_for "openvibes-llm stopped after 30 s idle" 180 '! systemctl is-active -q openvibes-llm'
-in_c 'systemctl is-active -q openvibes-llm.socket' || fail "openvibes-llm.socket stopped listening"
-wait_for "openvibes-llm loaded again by the next request" 60 "curl -fsS $LLM/health"
-ok "openvibes-llm is started by its socket and unloaded when idle"
-in_c 'f=/var/lib/openvibes-llm/models/tiny.gguf; chmod 0644 $f && printf x >> $f && chmod 0444 $f &&
-      systemctl restart openvibes-llm' >/dev/null 2>&1 && fail "openvibes-llm started with a changed model file"
-in_c 'journalctl -u openvibes-llm -o cat | grep -q "does not match OPENVIBES_LLM_MODEL_SHA256"' ||
-    fail "openvibes-llm did not report the changed model"
-ok "openvibes-llm refuses a model file changed after installation"
-# A server that cannot start must not cost the socket: without
-# FlushPending=yes the waiting connections re-trigger the proxy until the
-# start limit closes 18430 for good, free for any local user.
-in_c "for i in 1 2 3 4 5 6 7 8; do curl -s -m 20 -o /dev/null $LLM/health; done
-      systemctl is-active -q openvibes-llm.socket && exec 3<>/dev/tcp/127.0.0.1/18430" ||
-    fail "openvibes-llm.socket gave up its port after failed starts"
-ok "openvibes-llm.socket keeps 18430 while the server cannot start"
+# openvibes-llm is not tested here: it is being discontinued (#734).
 # An agent from the platform alone (#391, decision #706): the console's
 # install line fetches the installer this platform release carries from the
 # distribution service with a token, checks its pinned SHA-256, and the
