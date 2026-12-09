@@ -121,6 +121,11 @@ done
 # This host is the appliance: the admin TUI shows System and Log out.
 install -d -m 0755 /etc/openvibes
 : > /etc/openvibes/appliance
+# The console sign-in below checks passwords in agetty's SELinux domain
+# (#728): openvibes-admin's own %post loads this module on an appliance,
+# but ran before the mark above.
+semodule -s targeted -X 200 -i /usr/share/selinux/packages/targeted/openvibes-signin.cil ||
+    { echo "the SELinux module openvibes-signin did not install" >&2; exit 1; }
 # Automatic updates as shipped (#675): the hourly timer follows
 # Appliance settings › Updates (both on, security fixes, 03:00–05:00).
 systemctl enable openvibes-auto-update.timer

@@ -1,0 +1,31 @@
+; SELinux policy module openvibes-signin (CIL; installed by the
+; openvibes-admin RPM on an appliance only, and by the appliance kickstart,
+; with `semodule -X 200 -i`; removed on erase). Issue #728.
+;
+; The appliance's console sign-in (#565): agetty runs `openvibes-admin
+; signin` in login's place, so it runs in agetty's domain, getty_t, which
+; may not check a password: every password was refused. Each rule answers
+; a denial seen on AlmaLinux 10 (selinux-policy-targeted) when signing in:
+;   PAM's pam_unix  -> unix_chkpwd, in its own domain chkpwd_t (as for
+;                      login); getty_t itself never reads /etc/shadow
+;   pam_faillock    -> its records in /run/faillock (faillog_t)
+;   PAM's audit     -> the login audit messages
+;   the screen      -> `ip -4 -o addr`, for the address it shows
+; `login -f` then moves to local_login_t as usual.
+
+(typetransition getty_t chkpwd_exec_t process chkpwd_t)
+(allow getty_t chkpwd_exec_t (file (getattr open read execute map)))
+(allow getty_t chkpwd_t (process (transition)))
+(allow chkpwd_t getty_t (fd (use)))
+(allow chkpwd_t getty_t (fifo_file (getattr read write)))
+(allow chkpwd_t getty_t (process (sigchld)))
+; unix_chkpwd asks whether its pipe is a terminal: harmless when refused.
+(dontaudit chkpwd_t getty_t (fifo_file (ioctl)))
+
+(allow getty_t faillog_t (dir (getattr search open read write add_name remove_name)))
+(allow getty_t faillog_t (file (getattr open read write create lock setattr)))
+
+(allow getty_t self (capability (setuid audit_write)))
+(allow getty_t self (netlink_audit_socket (create bind connect getattr setopt read write nlmsg_relay)))
+
+(allow getty_t ifconfig_exec_t (file (getattr open read execute execute_no_trans map)))

@@ -199,6 +199,14 @@ rpm -q selinux-policy-targeted >/dev/null || fail "install selinux-policy-target
 semodule -n -X 200 -i "$llm_cil" || fail "the SELinux module does not compile"
 semodule -l | grep -qx openvibes-llm || fail "the SELinux module is not in the store"
 semodule -n -X 200 -r openvibes-llm || fail "the SELinux module does not remove"
+# The appliance's console sign-in module (#728): shipped by openvibes-admin,
+# loaded on an appliance only (not here: no /etc/openvibes/appliance).
+signin_cil=/usr/share/selinux/packages/targeted/openvibes-signin.cil
+[[ -f "$signin_cil" ]] || fail "no $signin_cil"
+rpm -q --scripts openvibes-admin | grep -q "semodule -n -s targeted -X 200 -i $signin_cil" || fail "openvibes-admin does not load its SELinux module"
+semodule -l | grep -qx openvibes-signin && fail "openvibes-signin loaded on a host that is not an appliance"
+semodule -n -X 200 -i "$signin_cil" || fail "the sign-in SELinux module does not compile"
+semodule -n -X 200 -r openvibes-signin || fail "the sign-in SELinux module does not remove"
 
 # openvibes-signer (board #107): the socket's group, a state directory only
 # it writes (setgid, so status.json reaches operators), and `seed` creating
