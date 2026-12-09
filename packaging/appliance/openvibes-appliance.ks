@@ -99,6 +99,16 @@ fi
 %end
 
 %post --erroronfail
+# Anaconda leaves the files of the OpenVIBES packages owned by root:
+# their accounts come from the packages' sysusers entries, and the owners
+# were not applied (admin.toml root:root, so Setup stopped at Database,
+# #729). Put every owner and mode back as the packages declare them; fail
+# the install if an owner is still wrong.
+rpm --restore $(rpm -qa --qf '%{NAME}\n' 'openvibes-*')
+wrong=$(rpm -V --nofiledigest --nosize --nomtime --nolinkto --nocaps $(rpm -qa --qf '%{NAME}\n' 'openvibes-*') |
+    awk 'substr($1, 6, 2) ~ /[UG]/') || :
+[ -z "$wrong" ] || { echo "OpenVIBES files with the wrong owner: $wrong" >&2; exit 1; }
+
 # The login runs the TUI through sudo, so a normal user must be in wheel
 # (root is locked). Fail loudly now rather than leave an unusable box.
 admins=$(getent group wheel | cut -d: -f4)
