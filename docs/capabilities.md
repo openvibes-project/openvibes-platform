@@ -105,14 +105,12 @@ The platform in detail, service by service, as of release 0.3.0. The
 
 ## Packaging and verification
 
-- **Fedora RPMs:** hardened systemd units, each with its own user, no
+- **Hardened services:** systemd units, each with its own user, no
   capabilities, a read-only system, a system-call filter, and
   `no_new_privs`. A small SELinux policy module lets the assistant's socket
   activation work with SELinux enforcing.
-- **Offline kit:** every release carries
-  `openvibes-platform-<version>-offline-fedora44.tar`: all platform packages
-  and their Fedora dependencies, PostgreSQL included, signed and
-  checksummed, with an installer that never goes online.
+- **Works offline:** the appliance ISO carries every package it installs,
+  PostgreSQL included, signed and checksummed; it needs no network.
 - **CI on every change:** formatting, clippy with warnings as errors, docs,
   the RustSec audit, and unit and PostgreSQL tests.
 - **Integration test:** a real agent runs against the installed binaries,

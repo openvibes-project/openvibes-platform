@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# Builds the offline platform kit. Run it as root inside a clean fedora:N or
-# almalinux:10 container (a minimal base image), with network access to the
-# distribution's repositories and the repository checkout at ../ (mounted).
+# Builds the platform's package kit for AlmaLinux 10: the package source of
+# the appliance ISO (scripts/appliance-repo.sh). Run it as root inside a
+# clean almalinux:10 container (a minimal base image), with network access to
+# the distribution's repositories and the repository checkout at ../ (mounted).
 # Usage: build-offline-kit.sh RPM_DIR OUT_DIR TARGET
 #        build-offline-kit.sh --pack OUT_DIR TARGET     (after signing)
-#   TARGET   a Fedora release number (44) or el10 (AlmaLinux 10)
+#   TARGET   el10 (AlmaLinux 10)
 #        build-offline-kit.sh --sums TREE               (SHA256SUMS again)
 #   RPM_DIR  the platform RPMs (admin console ingest distribution vulns signer
 #            llm llm-model) and the openvibes-rules-*.rpm packages
 #   OUT_DIR  receives openvibes-offline/ and
-#            openvibes-platform-<v>-offline-fedora<N>.tar (or -offline-el10.tar)
+#            openvibes-platform-<v>-offline-el10.tar
 # Signing is the caller's job: put SHA256SUMS.asc (a detached signature with
 # the OpenVIBES key) into OUT_DIR/openvibes-offline/, then run --pack.
 # Env: OPENVIBES_KIT_PUBKEY replaces packaging/rpm/openvibes-packages.gpg
@@ -21,8 +22,8 @@ sums() { # TREE: SHA256SUMS over every file (the signature is the caller's)
     (cd "$1" && rm -f SHA256SUMS SHA256SUMS.asc && find . -type f -print0 | sort -z |
         sed -z 's|^\./||' | xargs -0 sha256sum > ../SHA256SUMS.new && mv ../SHA256SUMS.new SHA256SUMS)
 }
-label() { # TARGET: the name part of the tar (fedora44, el10)
-    if [[ $1 =~ ^[0-9]+$ ]]; then echo "fedora$1"; else echo "$1"; fi
+label() { # TARGET: the name part of the tar (el10)
+    echo "$1"
 }
 pack() { # OUT_DIR TARGET: the tar of the tree
     local out=$1 version name
@@ -43,11 +44,7 @@ if [[ ${1:-} == --pack ]]; then
 fi
 [[ $# == 3 ]] || { echo "usage: $0 RPM_DIR OUT_DIR TARGET" >&2; exit 2; }
 rpm_dir=$(realpath "$1") out=$(realpath -m "$2") target=$3
-if [[ $target =~ ^[0-9]+$ ]]; then
-    [[ $(. /etc/os-release && echo "$VERSION_ID") == "$target" ]] || { echo "this is not a fedora:$target container" >&2; exit 1; }
-    os_name="Fedora $target" sources_url=https://src.fedoraproject.org/rpms
-    pg_server=postgresql-server
-elif [[ $target == el10 ]]; then
+if [[ $target == el10 ]]; then
     [[ $(. /etc/os-release && echo "$ID:${VERSION_ID%%.*}") == almalinux:10 ]] || { echo "this is not an almalinux:10 container" >&2; exit 1; }
     os_name="AlmaLinux 10" sources_url=https://git.almalinux.org/rpms
     # AlmaLinux 10 carries PostgreSQL 16; the migrations need 17, so the
@@ -56,7 +53,7 @@ elif [[ $target == el10 ]]; then
         https://download.postgresql.org/pub/repos/yum/reporpms/EL-10-x86_64/pgdg-redhat-repo-latest.noarch.rpm >/dev/null
     pg_server=postgresql17-server
 else
-    echo "TARGET must be a Fedora number or el10" >&2; exit 2
+    echo "TARGET must be el10" >&2; exit 2
 fi
 
 
@@ -99,7 +96,7 @@ mv -n "$dl"/*.rpm "$kit/packages/"
 rm -rf "$dl" "$kit/packages/repodata"
 
 # 3. The whole closure stays, base-image packages included: a host on an
-# older Fedora point release gets the newer libraries it needs from the kit.
+# older AlmaLinux point release gets the newer libraries it needs from the kit.
 for p in "$pg_server" openvibes-admin; do
     ls "$kit"/packages/"$p"-[0-9]*.rpm >/dev/null || { echo "build-offline-kit: $p is not in the kit" >&2; exit 1; }
 done

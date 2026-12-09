@@ -55,11 +55,11 @@ separate path and doesn't change.
    the address the screen shows. `openvibes-admin` ships it and its `%post`
    loads it on an appliance only (`/etc/openvibes/appliance`); the
    kickstart loads it on a new one, whose mark comes after the packages.
-8. **Owners.** Anaconda leaves the OpenVIBES packages' files owned by root
-   (their accounts come from the packages' sysusers entries), so
-   `admin.toml` was `root:root` and Setup stopped at Database (#729). The
-   kickstart's `%post` runs `rpm --restore` on them and fails the install
-   if `rpm -V` still finds a wrong owner.
+8. **Owners.** The packages create their accounts in `%pre`, because
+   AlmaLinux 10's rpm would create them only after the files, leaving
+   `admin.toml` `root:root` so Setup stopped at Database (#729; see
+   [packaging.md](packaging.md)). The kickstart's `%post` fails the install
+   if `rpm -V` finds an OpenVIBES file with the wrong owner.
 
 ## The package source on the disk
 
@@ -158,7 +158,7 @@ assistant is turned on.
 - `%post` refuses a system with no administrator in `wheel`. The screens
   always create one, so this only guards against a broken kickstart.
 - `%post` also fails the install if the sign-in module doesn't install, or
-  if an OpenVIBES file still has the wrong owner after `rpm --restore`.
+  if an OpenVIBES file has the wrong owner.
 - If `openvibes-admin`'s `%post` can't load the sign-in module on an
   appliance, it says so and goes on: the console sign-in then refuses every
   password, and SSH still works.

@@ -296,8 +296,7 @@ server, restarts the console, and deletes the old file. A failed download
 (offline, no space, an error) changes nothing; the log line says the
 assistant keeps using the old model, and the next upgrade tries again
 (offline hosts: the offline kit). Changing the pin means adding the old
-`LLM_MODEL_FILE` to `past-models`; CI checks the switch from v0.2.8
-(`scripts/model-switch-e2e.sh`).
+`LLM_MODEL_FILE` to `past-models`.
 
 After `dnf install openvibes-llm`, Setup's assistant switch downloads and
 verifies the pinned model and then runs `assistant-setup`, which hands the generated API key to the console's account
@@ -360,25 +359,16 @@ weights, arranged so it only ever emits printable ASCII. It proves that
 the service loads a model and serves the API. It says nothing about
 answer quality: that is what `assistant eval` measures with a real model.
 
-CI: the `fedora` job builds `llama-server` and the RPM, and
-`check-rpm.sh` checks the files, the API key, the unit, and the check's
-refusals, and compiles the SELinux module against Fedora's policy
+CI: the `almalinux` job builds `llama-server` and the RPM, and
+`check-rpm.sh` (there and in the `integration` job) checks the files, the
+API key, the unit, and the check's refusals, and compiles the SELinux module
+against AlmaLinux 10's policy
 (`semodule -n`, which works without SELinux enabled). The containers run
 without SELinux, so enforcement itself is tested in the lab (a Fedora VM,
-enforcing). The `systemd-e2e` job installs `openvibes-llm` under a real
-systemd, which checks that:
-
-- the service refuses to start without a model;
-- the first request through `openvibes-llm.socket` starts it;
-- `model install` works with the tiny model;
-- the service runs as its own user with seccomp, `no_new_privs`, no
-  capabilities, and the IP deny list;
-- chat requests without the API key get 401;
-- `openvibes-admin assistant check` passes against it;
-- the socket starts it, the proxy does not run as root, it stops after
-  30 s idle, and the next request loads it again;
-- a model file changed after installation stops the service from
-  starting.
+enforcing). The package is being discontinued (#734), so no end to end
+job runs it any more: under the systemd 257 of AlmaLinux 10, rootless
+podman does not deliver its `LoadCredential` API key (a real AlmaLinux 10
+host does).
 
 Not in CI: the Vulkan build, and answer quality or speed with a real
 model, because Hugging Face is not reachable from the build environment.

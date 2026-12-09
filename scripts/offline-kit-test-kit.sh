@@ -2,17 +2,17 @@
 # Builds an offline kit signed with a throwaway key, for the kit's tests (CI
 # on pull requests, local runs). The RPMs are re-signed with that key, so the
 # installer must be run with OPENVIBES_KEY_FINGERPRINT=$(cat OUT_DIR/fingerprint).
-# Usage: offline-kit-test-kit.sh RPM_DIR OUT_DIR TARGET   (TARGET: 44, or el10)
+# Usage: offline-kit-test-kit.sh RPM_DIR OUT_DIR TARGET   (TARGET: el10)
 #   OUT_DIR gets the kit's tar, `fingerprint`, `test-key.asc` (the throwaway
 #   secret key: OPENVIBES_TEST_KEY=that file makes a second kit with the same
 #   key, for the upgrade test) and bad-signature.tar: the same kit with one
 #   RPM signed by a third key and SHA256SUMS signed again by the test key, so
 #   --check passes and only gpgcheck can refuse the install.
-#   Needs podman (the build runs in fedora:FEDORA); prints the tar's path.
+#   Needs podman (the build runs in almalinux:10); prints the tar's path.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 [[ $# == 3 ]] || { echo "usage: $0 RPM_DIR OUT_DIR TARGET" >&2; exit 2; }
-rpm_dir=$(realpath "$1") out=$(realpath -m "$2") fedora=$3
+rpm_dir=$(realpath "$1") out=$(realpath -m "$2") target=$3
 # Work in a temp directory: the containers mount it relabelled (SELinux),
 # which must not touch the checkout.
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
@@ -23,7 +23,8 @@ cp "$ROOT/packaging/rpm/openvibes-packages.gpg" "$work/src/packaging/rpm/"
 cp "$ROOT"/scripts/build-offline-kit.sh "$ROOT"/scripts/sign-rpms.sh "$work/src/scripts/"
 cp "$rpm_dir"/openvibes-*.rpm "$work/out/rpms/"
 rm -f "$work"/out/rpms/*-debuginfo-* "$work"/out/rpms/*-debugsource-* "$work"/out/rpms/openvibes-agent-*
-if [[ $fedora == el10 ]]; then img=almalinux:10; else img=registry.fedoraproject.org/fedora:$fedora; fi
+[[ $target == el10 ]] || { echo "TARGET must be el10" >&2; exit 2; }
+img=almalinux:10
 
 export GNUPGHOME=$work/gnupg; mkdir -m 0700 "$GNUPGHOME"
 if [[ -n ${OPENVIBES_TEST_KEY:-} ]]; then
@@ -49,10 +50,10 @@ rm -f "$work/out/secret.asc"
 
 podman run --rm -v "$work/src:/src:ro,Z" -v "$work/out:/out:z" \
     -e OPENVIBES_KIT_PUBKEY=/out/pub.gpg "$img" \
-    bash /src/scripts/build-offline-kit.sh /out/rpms /out "$fedora" >&2
+    bash /src/scripts/build-offline-kit.sh /out/rpms /out "$target" >&2
 sign() { gpg --batch --quiet --detach-sign --armor -o "$1/SHA256SUMS.asc" "$1/SHA256SUMS"; }
 sign "$work/out/openvibes-offline"
-bash "$ROOT/scripts/build-offline-kit.sh" --pack "$work/out" "$fedora" >&2
+bash "$ROOT/scripts/build-offline-kit.sh" --pack "$work/out" "$target" >&2
 tar_name=$(basename "$work"/out/openvibes-platform-*.tar)
 
 # The bad-signature kit: a copy of the tree with openvibes-signer signed by the

@@ -251,10 +251,11 @@ jobs:
           PROJECTS: ${{ needs.changes.outputs.heavy == 'true' && '' || '--project=chromium' }}
         run: bash scripts/test-console-e2e.sh $PROJECTS
 
-  # The required check name; it keeps saying ubuntu-latest until an admin
-  # renames the check (board #29). It passes when both fast jobs pass.
+  # The code gate, a required check: it passes when both fast jobs pass (the
+  # Rust and console jobs: fmt, clippy, docs, audit, unit and database
+  # tests). Not an OS test; the runner is only a runner.
   test:
-    name: Lint, audit, and tests (ubuntu-latest)
+    name: Lint, audit, and tests
     needs: [changes, rust, console]
     if: always()
     runs-on: ubuntu-24.04
@@ -287,158 +288,67 @@ jobs:
         if: needs.rust.result == 'skipped'
         run: bash scripts/check-folder-readmes.sh
 
-  fedora:
-    name: RPMs (fedora:44)
+  # The agent RPM from the pinned revision, built as the agent project builds
+  # its releases (Fedora 44; the binary needs glibc 2.34, so it runs on
+  # AlmaLinux 9 and 10), with the rule-bundle signer the end to end jobs use.
+  # A build only: the platform is tested on AlmaLinux 10, as it ships (#602).
+  agent-rpm:
+    name: Agent RPM (pinned revision)
     needs: changes
     if: needs.changes.outputs.heavy == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     container: registry.fedoraproject.org/fedora:44
     steps:
-      # git first, so checkout makes a real repository (submodules need it).
+      # git first, so checkout makes a real repository.
       - name: Install build packages
-        run: dnf -q -y install git gcc gcc-c++ cmake cargo rust rpm-build systemd-rpm-macros ImageMagick rpm-sign gnupg2 cpio xmlsec1-devel xmlsec1-openssl-devel libxml2-devel libtool-ltdl-devel clang pkgconf-pkg-config pam-devel
+        run: dnf -q -y install git gcc gcc-c++ cmake cargo rust rpm-build systemd-rpm-macros clang pkgconf-pkg-config
 
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Install pinned Node.js for console RPM
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22.23.5
-
-      # As in the ubuntu job, every fetch happens here and later steps build
-      # offline. The agent RPM comes from the pinned revision; its binary is
-      # also the one the integration job runs.
-      - name: Fetch dependencies
+      # The agent embeds an eBPF program (agent #56), built with its pinned
+      # nightly and bpf-linker.
+      - name: Fetch the agent
         shell: bash
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git submodule update --init
-          cargo fetch --locked
           ROOT=$PWD; source scripts/integration-lib.sh
           git clone -q https://github.com/openvibes-project/openvibes-agent /opt/agent-src
           git -C /opt/agent-src checkout -q "$(agent_rev)"
-          cargo fetch --locked --manifest-path /opt/agent-src/Cargo.toml
-          # The agent embeds an eBPF program (agent #56), built with its pinned
-          # nightly and bpf-linker: install both, then fetch the eBPF crate's
-          # dependencies (every target: its build scripts and macros run on
-          # the host) and the nightly's standard library workspace (-Z
-          # build-std resolves it whole), so the agent RPM still builds offline.
           BIN=/usr/local/bin bash /opt/agent-src/scripts/ebpf-tools.sh
-          ebpf=/opt/agent-src/ebpf/openvibes-agent-ebpf
-          nightly=$(sed -n 's/^channel = "\(.*\)"$/\1/p' "$ebpf/rust-toolchain.toml")
-          (cd "$ebpf" && rustup run "$nightly" cargo fetch --locked)
-          lib=$(rustup run "$nightly" rustc --print sysroot)/lib/rustlib/src/rust/library
-          rustup run "$nightly" cargo fetch --locked --manifest-path "$lib/Cargo.toml"
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: |
-            . -> target
-            /opt/agent-src -> target
+          workspaces: /opt/agent-src -> target
 
-      - name: Refresh platform dependencies after cache restore
-        run: cargo fetch --locked
-
-      - name: Cache llama.cpp build
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target/llama
-          key: llama-${{ hashFiles('packaging/llm/llama-cpp.pin', 'scripts/build-llama-server.sh') }}
-
-      - name: Package signing script
-        run: bash scripts/test-sign-rpms.sh
-
-      - name: Agent package fetch script
-        run: bash scripts/test-fetch-agent-packages.sh
-
-      - name: Build lower-version RPMs for the update test
+      - name: Build the agent RPM and the bundle signer
         env:
           OV_RELEASE: 1.1.ci${{ github.run_number }}
-          CARGO_NET_OFFLINE: "true"
-          OV_LLM: "0"
-          OV_VERSION: "0.0.9"
-          OV_RPM_TOPDIR: ${{ github.workspace }}/target/rpm-old
-        run: |
-          bash scripts/build-rpm.sh
-          mkdir -p dist/old
-          cp target/rpm-old/RPMS/x86_64/openvibes-*.rpm dist/old/
-
-      - name: Build RPMs
-        env:
-          OV_RELEASE: 1.1.ci${{ github.run_number }}
-          CARGO_NET_OFFLINE: "true"
-        run: bash scripts/build-rpm.sh
-
-      - name: Build higher-release RPMs for the offline kit upgrade test
-        if: needs.changes.outputs.kit == 'true'
-        env:
-          OV_RELEASE: 1.2.ci${{ github.run_number }}
-          CARGO_NET_OFFLINE: "true"
-          OV_RPM_TOPDIR: ${{ github.workspace }}/target/rpm-newer
-        run: |
-          bash scripts/build-rpm.sh
-          mkdir -p dist/kit-newer
-          cp target/rpm-newer/RPMS/x86_64/openvibes-{admin,ingest,distribution,vulns,signer,fetch,llm,llm-model}-*.rpm dist/kit-newer/
-
-      - name: Check the built packages carry no model
-        run: OV_CHECK_BUILT=1 bash scripts/check-rpm.sh
-
-      - name: Build offline console RPM
-        env:
-          OV_RELEASE: 1.1.ci${{ github.run_number }}
-          CARGO_NET_OFFLINE: "true"
-        run: |
-          archive=$(bash scripts/build-console-npm-cache.sh target/console-npm-cache)
-          digest=$(sha256sum "$archive" | cut -d ' ' -f1)
-          # The lower-version package exercises a genuine RPM upgrade in the
-          # systemd job; it uses the same binary and schemas because the
-          # console package itself owns neither database migrations nor data.
-          bash scripts/build-console-rpm.sh "$archive" "$digest" 0.0.9 \
-            "$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml | head -n 1)"
-
-      - name: Build the agent RPM and the test tools
-        env:
-          OV_RELEASE: 1.1.ci${{ github.run_number }}
-          CARGO_NET_OFFLINE: "true"
         run: |
           bash /opt/agent-src/scripts/build-rpm.sh
           cargo build --release --locked --manifest-path /opt/agent-src/Cargo.toml \
             -p openvibes-rules --example sign_bundle
-          # Separate runs: --example would limit a combined build to examples.
-          cargo build --release --locked -p openvibes-load
-          cargo build --release --locked -p openvibes-ingest --example integration_bundle
-          mkdir -p dist tools
-          cp $(ls target/rpm/RPMS/x86_64/*.rpm | grep -v openvibes-llm-model) /opt/agent-src/target/rpm/RPMS/x86_64/openvibes-agent-*.rpm \
+          mkdir dist
+          cp /opt/agent-src/target/rpm/RPMS/x86_64/openvibes-agent-*.rpm \
             /opt/agent-src/target/release/examples/sign_bundle dist/
-          cp target/rpm-console/RPMS/x86_64/openvibes-console-*.rpm dist/
-          # The offline kit carries the bridge package (no model bytes in it).
-          mkdir dist/llm-model
-          cp target/rpm/RPMS/x86_64/openvibes-llm-model-*.rpm dist/llm-model/
-          cp target/release/openvibes-load target/release/examples/integration_bundle tools/
 
-      - name: Upload RPMs for the end to end jobs
+      - name: Upload the agent RPM
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: rpms
+          name: agent-rpm
           path: dist/
           if-no-files-found: error
 
-      - name: Upload test tools
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: tools
-          path: tools/
-          if-no-files-found: error
-
-  # The appliance is AlmaLinux 10 (issue #529): the platform RPMs must build
-  # there too. Build only; the Fedora job above feeds the end to end jobs.
-  # Both architectures, natively, for the container image (#605); the
-  # x86_64 artifact keeps the plain name the kit and ISO jobs read.
+  # The platform's RPMs, on AlmaLinux 10 as the appliance and the container
+  # ship them (#602, #631): an internal build step, never published. Both
+  # architectures, natively, for the container image (#605); the x86_64
+  # artifact keeps the plain name the kit and ISO jobs read. x86_64 also
+  # builds what the end to end jobs need: lower-version packages for the
+  # update tests and the test tools.
   almalinux:
     name: RPMs (almalinux:10, ${{ matrix.arch }})
     needs: changes
@@ -456,7 +366,7 @@ jobs:
         run: |
           dnf -q -y install dnf-plugins-core epel-release
           dnf -q -y config-manager --set-enabled crb
-          dnf -q -y install git gcc gcc-c++ cmake make rpm-build systemd-rpm-macros ImageMagick curl xz gnupg2 \
+          dnf -q -y install git gcc gcc-c++ cmake make rpm-build rpm-sign systemd-rpm-macros ImageMagick curl xz gnupg2 cpio \
             xmlsec1-devel xmlsec1-openssl-devel libxml2-devel libtool-ltdl-devel clang pkgconf-pkg-config pam-devel
 
       - name: Checkout repository
@@ -479,11 +389,36 @@ jobs:
         with:
           node-version: 22.23.5
 
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: el10-${{ matrix.arch }}
+
       - name: Cache llama.cpp build
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/llama
           key: llama-el10-${{ matrix.arch }}-${{ hashFiles('packaging/llm/llama-cpp.pin', 'scripts/build-llama-server.sh') }}
+
+      - name: Package signing and agent fetch scripts
+        if: matrix.arch == 'x86_64'
+        run: |
+          bash scripts/test-sign-rpms.sh
+          bash scripts/test-fetch-agent-packages.sh
+
+      - name: Build lower-version RPMs for the update tests
+        if: matrix.arch == 'x86_64'
+        env:
+          OV_RELEASE: 1.1.ci${{ github.run_number }}
+          OV_LLM: "0"
+          OV_VERSION: "0.0.9"
+          OV_RPM_TOPDIR: ${{ github.workspace }}/target/rpm-old
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git submodule update --init
+          bash scripts/build-rpm.sh
+          mkdir -p dist-old
+          cp $(ls target/rpm-old/RPMS/x86_64/openvibes-*.rpm | grep -v -e debuginfo -e debugsource) dist-old/
 
       - name: Build RPMs
         env:
@@ -497,16 +432,56 @@ jobs:
           mkdir dist
           cp $(ls target/rpm/RPMS/"$(uname -m)"/openvibes-*.rpm | grep -v -e debuginfo -e debugsource) target/rpm-console/RPMS/"$(uname -m)"/openvibes-console-*.rpm dist/
 
-      - name: Upload RPMs for the EL10 kit
+      - name: Check the built packages carry no model
+        if: matrix.arch == 'x86_64'
+        run: OV_CHECK_BUILT=1 bash scripts/check-rpm.sh
+
+      # The lower-version console exercises a genuine RPM upgrade in the
+      # systemd job; same binary and schemas (the console package owns
+      # neither migrations nor data).
+      - name: Build the lower-version console RPM and the test tools
+        if: matrix.arch == 'x86_64'
+        env:
+          OV_RELEASE: 1.1.ci${{ github.run_number }}
+        run: |
+          # The npm cache "Build RPMs" made (building it again is refused).
+          archive=$(ls target/console-npm-cache/openvibes-console-npm-cache-*.tar.gz)
+          # dist already holds the current console; this adds 0.0.9 beside it.
+          bash scripts/build-console-rpm.sh "$archive" "$(sha256sum "$archive" | cut -d ' ' -f1)" 0.0.9
+          cp target/rpm-console/RPMS/x86_64/openvibes-console-0.0.9-*.rpm dist-old/
+          # Separate runs: --example would limit a combined build to examples.
+          cargo build --release --locked -p openvibes-load
+          cargo build --release --locked -p openvibes-ingest --example integration_bundle
+          mkdir tools
+          cp target/release/openvibes-load target/release/examples/integration_bundle tools/
+
+      - name: Upload RPMs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact }}
           path: dist/
           if-no-files-found: error
 
-  # The same offline kit for AlmaLinux 10: it is the package source of the
-  # appliance ISO. Build only (signed with a throwaway key): the kit builder
-  # fails when AlmaLinux 10 has no PostgreSQL 17 or later.
+      - name: Upload lower-version RPMs
+        if: matrix.arch == 'x86_64'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rpms-el10-old
+          path: dist-old/
+          if-no-files-found: error
+
+      - name: Upload test tools
+        if: matrix.arch == 'x86_64'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tools
+          path: tools/
+          if-no-files-found: error
+
+  # The offline kit for AlmaLinux 10: the package source of the appliance
+  # ISO (the platform's own offline kit is retired, #602). Build only,
+  # signed with a throwaway key: the kit builder fails when AlmaLinux 10 has
+  # no PostgreSQL 17 or later.
   offline-kit-el10:
     name: Offline kit (almalinux:10, build only)
     needs: [changes, almalinux]
@@ -674,14 +649,20 @@ jobs:
   # The installed platform and agent RPMs against each other: renewal,
   # revocation, expiry re-enrollment, distribution outage, then load smokes.
   integration:
-    name: Agent integration (fedora:44)
-    needs: fedora
+    name: Agent integration (almalinux:10)
+    needs: [almalinux, agent-rpm]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    container: registry.fedoraproject.org/fedora:44
+    container: almalinux:10
     steps:
+      # PostgreSQL 17 from the PostgreSQL project, as Setup installs it on
+      # AlmaLinux (EL10 carries 16).
       - name: Install test packages
-        run: dnf -q -y install git systemd postgresql-server sqlite jq curl procps-ng util-linux
+        run: |
+          dnf -q -y install git systemd sqlite jq procps-ng util-linux \
+            "https://download.postgresql.org/pub/repos/yum/reporpms/EL-10-$(uname -m)/pgdg-redhat-repo-latest.noarch.rpm"
+          dnf -q -y install postgresql17-server
+          echo /usr/pgsql-17/bin >> "$GITHUB_PATH"
 
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -691,7 +672,13 @@ jobs:
       - name: Download RPMs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: rpms
+          name: rpms-el10
+          path: dist
+
+      - name: Download the agent RPM
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: agent-rpm
           path: dist
 
       - name: Download test tools
@@ -702,7 +689,7 @@ jobs:
 
       - name: Install and check RPMs
         run: |
-          dnf -q -y install selinux-policy-targeted dist/openvibes-{ingest,distribution,vulns,admin,llm,agent,signer,fetch,feed}-*.rpm
+          dnf -q -y install selinux-policy-targeted dist/openvibes-{ingest,distribution,vulns,admin,llm,agent,signer,fetch,feed}-[0-9]*.rpm
           bash scripts/check-rpm.sh
           chmod +x tools/*
 
@@ -712,7 +699,7 @@ jobs:
         run: |
           useradd -m ci
           chown -R ci "$GITHUB_WORKSPACE"
-          runuser -u ci -- env OPENVIBES_BIN_DIR=/usr/bin \
+          runuser -u ci -- env PATH="$PATH" OPENVIBES_BIN_DIR=/usr/bin \
             AGENT_BIN=/usr/bin/openvibes-agent \
             BUNDLE_BIN="$PWD/tools/integration_bundle" \
             INTEGRATION_DIR=/home/ci/run \
@@ -723,25 +710,25 @@ jobs:
       - name: Load smoke test against the installed binaries
         shell: bash
         run: |
-          runuser -u ci -- env OPENVIBES_BIN_DIR=/usr/bin LOAD_DIR=/home/ci/load \
+          runuser -u ci -- env PATH="$PATH" OPENVIBES_BIN_DIR=/usr/bin LOAD_DIR=/home/ci/load \
             LOAD_BIN="$PWD/tools/openvibes-load" LOAD_ARGS="--findings-every 5" \
             bash scripts/load/run.sh 50 1000 10
 
       - name: Distribution load smoke against the installed binaries
         shell: bash
         run: |
-          runuser -u ci -- env OPENVIBES_BIN_DIR=/usr/bin LOAD_DIR=/home/ci/load-dist MODE=distribution \
+          runuser -u ci -- env PATH="$PATH" OPENVIBES_BIN_DIR=/usr/bin LOAD_DIR=/home/ci/load-dist MODE=distribution \
             LOAD_BIN="$PWD/tools/openvibes-load" \
             BUNDLE_BIN="$PWD/tools/integration_bundle" \
             bash scripts/load/run.sh 50 1000 10
 
   # P14 end to end (board #89): the real agent on a real kernel (VM runner:
   # kernel audit is not reachable from a container) sends alarms to the
-  # platform built here; they read back through the console API, and a
-  # program suppression closes the next one.
+  # platform built here, running in almalinux:10; they read back through the
+  # console API, and a program suppression closes the next one.
   alarms-e2e:
     name: Alarms end to end (real kernel)
-    needs: fedora
+    needs: [almalinux, agent-rpm]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -753,7 +740,13 @@ jobs:
       - name: Download RPMs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: rpms
+          name: rpms-el10
+          path: dist
+
+      - name: Download the agent RPM
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: agent-rpm
           path: dist
 
       - name: Install auditd, podman and tools
@@ -765,15 +758,15 @@ jobs:
       - name: Alarms end to end
         run: bash scripts/alarms-e2e.sh dist
 
-  # The documented install, scripted, under a real systemd (podman fedora:44,
-  # systemd as PID 1): PostgreSQL and the platform/agent/console RPMs; the
-  # agent enrolls/fetches rules/delivers findings; the console serves TLS and
+  # The install, scripted, under a real systemd (podman almalinux:10, systemd
+  # as PID 1): PostgreSQL and the platform/agent/console RPMs; the agent
+  # enrolls/fetches rules/delivers findings; the console serves TLS and
   # validates the Unix proxy peer UID.
   systemd-e2e:
     # The name is a required status check on main: keep it (the job also
     # covers the console RPM).
     name: End to end under systemd (platform and agent RPMs)
-    needs: fedora
+    needs: [almalinux, agent-rpm]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -785,63 +778,33 @@ jobs:
       - name: Download RPMs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: rpms
+          name: rpms-el10
           path: dist
+
+      - name: Download the agent RPM
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: agent-rpm
+          path: dist
+
+      - name: Download lower-version RPMs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rpms-el10-old
+          path: dist-old
 
       - name: End to end
         run: |
           chmod +x dist/sign_bundle
           console_version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml | head -n 1)
-          console_old_rpm=$(find dist -maxdepth 1 -name 'openvibes-console-0.0.9-*.rpm' -type f -print -quit)
+          console_old_rpm=$(find dist-old -maxdepth 1 -name 'openvibes-console-0.0.9-*.rpm' -type f -print -quit)
           console_rpm=$(find dist -maxdepth 1 -name "openvibes-console-${console_version}-*.rpm" -type f -print -quit)
           bash scripts/systemd-e2e.sh dist dist/sign_bundle \
             "$console_old_rpm" "$console_rpm"
 
-  offline-kit:
-    name: Offline kit (installs with no network)
-    needs: [changes, fedora]
-    if: needs.changes.outputs.heavy == 'true' && needs.changes.outputs.kit == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Download RPMs
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: rpms
-          path: dist
-      - name: Build a kit signed with a test key
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir kit-rpms
-          # The newest console package (dist also holds the older one for the upgrade test).
-          version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml | head -n 1)
-          cp dist/openvibes-*-"$version"-*.rpm dist/llm-model/*.rpm kit-rpms/
-          rm -f kit-rpms/openvibes-agent-*
-          gh release download --repo openvibes-project/openvibes-rules --pattern 'openvibes-rules-*.rpm' --dir kit-rpms
-          ls kit-rpms/openvibes-rules-*.rpm > /dev/null || { echo 'no openvibes-rules RPM in the latest rules release' >&2; exit 1; }
-          bash scripts/offline-kit-test-kit.sh kit-rpms target/offline 44
-          # A second kit, same key, higher package release: the upgrade test.
-          mkdir kit-rpms2
-          cp kit-rpms/* kit-rpms2/
-          for f in dist/kit-newer/*.rpm; do
-            rm -f kit-rpms2/"$(basename "$f" | sed 's/-[0-9][^-]*-[^-]*$//')"-[0-9]*.rpm
-            cp "$f" kit-rpms2/
-          done
-          OPENVIBES_TEST_KEY=target/offline/test-key.asc bash scripts/offline-kit-test-kit.sh kit-rpms2 target/offline2 44
-      - name: Install from the kit with no network
-        run: |
-          OPENVIBES_KEY_FINGERPRINT=$(cat target/offline/fingerprint) \
-            bash scripts/offline-kit-e2e.sh target/offline/openvibes-platform-*-offline-fedora44.tar \
-              target/offline2/openvibes-platform-*-offline-fedora44.tar target/offline/bad-signature.tar
-
   setup-lifecycle:
     name: Setup life cycle under systemd (install, repair, update, uninstall)
-    needs: fedora
+    needs: [almalinux, agent-rpm]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -849,24 +812,26 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
       - name: Download RPMs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: rpms
+          name: rpms-el10
           path: dist
+
+      - name: Download the agent RPM
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: agent-rpm
+          path: dist
+
+      - name: Download lower-version RPMs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rpms-el10-old
+          path: dist-old
+
       - name: Life cycle
         run: |
-          cp dist/openvibes-agent-*.rpm dist/old/
-          bash scripts/setup-lifecycle-e2e.sh dist/old dist
-      - name: Model switch on upgrade (#264)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # v0.2.8 pinned Qwen3-4B (in packaging/llm/past-models): upgrading
-          # from it must keep the model in use until the new one is fetched.
-          mkdir -p dist/model-old dist/model-new
-          for p in admin ingest distribution vulns signer llm-0 llm-model; do
-            gh release download v0.2.8 -R "$GITHUB_REPOSITORY" -D dist/model-old -p "openvibes-$p*.rpm"
-          done
-          cp dist/openvibes-{admin,ingest,distribution,vulns,signer,llm}-[0-9]*.rpm dist/llm-model/openvibes-llm-model-*.rpm dist/model-new/
-          bash scripts/model-switch-e2e.sh dist/model-old dist/model-new
+          cp dist/openvibes-agent-*.rpm dist-old/
+          bash scripts/setup-lifecycle-e2e.sh dist-old dist

@@ -104,8 +104,9 @@ The script is the test. Each check was first seen failing: no token file
 renewal not forced, a wrong status for the revocation answer. A run that
 fails early (for example `INGEST_PORT=1`) leaves no process behind.
 
-CI: the `fedora` job installs the RPMs in a `fedora:44` container, builds
-the agent and bundle tool as root (which has the git credentials), and runs
-this script as an unprivileged user `ci` with `OPENVIBES_BIN_DIR=/usr/bin` and `INTEGRATION_DIR=/home/ci/run`
-(`initdb` refuses root). This is spec section 1, item 1, on Fedora with
-Fedora's PostgreSQL.
+CI: the `integration` job installs the AlmaLinux 10 RPMs (job `almalinux`)
+and the agent RPM from the pinned revision (job `agent-rpm`) in an
+`almalinux:10` container, with PostgreSQL 17 from the PostgreSQL project,
+and runs this script as an unprivileged user `ci` with
+`OPENVIBES_BIN_DIR=/usr/bin` and `INTEGRATION_DIR=/home/ci/run` (`initdb`
+refuses root). This is spec section 1, item 1, on the appliance's base.

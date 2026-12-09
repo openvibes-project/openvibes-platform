@@ -217,7 +217,7 @@ They pull in **237 indirect packages** (250 in all).
 | What | Version | Used for |
 |---|---|---|
 | GitHub runners | `ubuntu-24.04` | Every job |
-| Containers | `registry.fedoraproject.org/fedora:44`, `postgres:18` | RPM builds and system tests; the tests' database |
+| Containers | `almalinux:10`, `registry.fedoraproject.org/fedora:44`, `postgres:18` | RPM builds and system tests (AlmaLinux 10, the appliance's and the container's base); the agent RPM, built as the agent project builds it (Fedora 44); the tests' database |
 | actions/checkout, cache, setup-node, upload-artifact, download-artifact, upload-pages-artifact, deploy-pages | pinned by commit | Workflow steps |
 | Swatinem/rust-cache | pinned by commit | Rust build cache |
 | taiki-e/install-action | pinned by commit | Installs cargo-audit |

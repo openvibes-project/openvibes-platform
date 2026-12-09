@@ -6,6 +6,11 @@
 %bcond llm 1
 %bcond vulkan 0
 
+# Every package creates its accounts in %%pre (%%sysusers_create_compat from
+# its sysusers file), before its files are laid down: EL10's rpm leaves
+# account creation to systemd's sysusers file trigger, which runs after the
+# files, so files owned by the account would be left root:root (#729).
+# After %%rename_pre, which renames an old account first.
 # Upgrade from openvibes_NAME service accounts (admin TUI spec §2): rename
 # the OS user and group before the new files are laid down. Inline because on
 # the first upgrade no file of the new package exists yet. Stops the unit (and
@@ -126,6 +131,7 @@ Summary:        OpenVIBES rule signer for the site's own rules
 # Its state directory's group is openvibes-operators, from openvibes-admin.
 Requires:       openvibes-admin = %{version}-%{release}
 Requires(pre):  openvibes-admin = %{version}-%{release}
+Requires(pre):  shadow-utils
 %{?systemd_requires}
 
 %description -n openvibes-signer
@@ -138,6 +144,7 @@ License:        Apache-2.0 AND BSD-3-Clause AND CDLA-Permissive-2.0 AND ISC AND 
 Summary:        OpenVIBES internet fetcher for the console's assistant
 # The migration that creates its database role comes with openvibes-admin.
 Requires:       openvibes-admin = %{version}-%{release}
+Requires(pre):  shadow-utils
 %{?systemd_requires}
 
 %description -n openvibes-fetch
@@ -309,6 +316,8 @@ install -D -m 0644 $S/packaging/rpm/openvibes-llm-vulkan.conf %{buildroot}%{_uni
 
 %pre -n openvibes-ingest
 %rename_pre ingest openvibes-ingest.service
+%sysusers_create_compat %{_sourcedir}/packaging/rpm/openvibes-ingest.sysusers
+%sysusers_create_compat %{_sourcedir}/packaging/rpm/openvibes-netlog.sysusers
 %post -n openvibes-ingest
 %{_libexecdir}/openvibes/rename-account-ingest post ingest %{_sysconfdir}/openvibes/ingest.toml
 %systemd_post openvibes-ingest.service openvibes-netlog.service
@@ -321,6 +330,7 @@ install -D -m 0644 $S/packaging/rpm/openvibes-llm-vulkan.conf %{buildroot}%{_uni
 
 %pre -n openvibes-distribution
 %rename_pre distribution openvibes-distribution.service
+%sysusers_create_compat %{_sourcedir}/packaging/rpm/openvibes-distribution.sysusers
 %post -n openvibes-distribution
 %{_libexecdir}/openvibes/rename-account-distribution post distribution %{_sysconfdir}/openvibes/distribution.toml
 %systemd_post openvibes-distribution.service
@@ -331,6 +341,8 @@ install -D -m 0644 $S/packaging/rpm/openvibes-llm-vulkan.conf %{buildroot}%{_uni
 %postun -n openvibes-distribution
 %systemd_postun_with_restart openvibes-distribution.service
 
+%pre -n openvibes-signer
+%sysusers_create_compat %{_sourcedir}/packaging/rpm/openvibes-signer.sysusers
 %post -n openvibes-signer
 %systemd_post openvibes-signer.service
 %preun -n openvibes-signer
@@ -338,6 +350,8 @@ install -D -m 0644 $S/packaging/rpm/openvibes-llm-vulkan.conf %{buildroot}%{_uni
 %postun -n openvibes-signer
 %systemd_postun_with_restart openvibes-signer.service
 
+%pre -n openvibes-fetch
+%sysusers_create_compat %{_sourcedir}/packaging/rpm/openvibes-fetch.sysusers
 %post -n openvibes-fetch
 %systemd_post openvibes-fetch.socket
 %preun -n openvibes-fetch
@@ -345,6 +359,8 @@ install -D -m 0644 $S/packaging/rpm/openvibes-llm-vulkan.conf %{buildroot}%{_uni
 %postun -n openvibes-fetch
 %systemd_postun_with_restart openvibes-fetch.socket
 
+%pre -n openvibes-feed
+%sysusers_create_compat %{_sourcedir}/packaging/rpm/openvibes-feed.sysusers
 %post -n openvibes-feed
 %systemd_post openvibes-feed.timer
 # The preset enables the timer, but enabling does not start it: a first install
@@ -358,6 +374,7 @@ if [ "$1" -eq 1 ] && [ -d /run/systemd/system ] && systemctl is-enabled --quiet 
 
 %pre -n openvibes-vulns
 %rename_pre vulns openvibes-vulns.service
+%sysusers_create_compat %{_sourcedir}/packaging/rpm/openvibes-vulns.sysusers
 %post -n openvibes-vulns
 %{_libexecdir}/openvibes/rename-account-vulns post vulns %{_sysconfdir}/openvibes/vulns.toml
 %systemd_post openvibes-vulns.service
@@ -370,6 +387,7 @@ if [ "$1" -eq 1 ] && [ -d /run/systemd/system ] && systemctl is-enabled --quiet 
 
 %pre -n openvibes-admin
 %rename_pre admin openvibes-maintenance.service openvibes-maintenance.timer
+%sysusers_create_compat %{_sourcedir}/packaging/rpm/openvibes-admin.sysusers
 %post -n openvibes-admin
 %{_libexecdir}/openvibes/rename-account-admin post admin %{_sysconfdir}/openvibes/admin.toml
 %systemd_post openvibes-maintenance.timer openvibes-certificates.timer openvibes-auto-update.timer
@@ -447,6 +465,7 @@ systemctl start --no-block openvibes-rules-apply.service >/dev/null 2>&1 || :
 %if %{with llm}
 %pre -n openvibes-llm
 %rename_pre llm openvibes-llm.service
+%sysusers_create_compat %{_sourcedir}/packaging/rpm/openvibes-llm.sysusers
 %post -n openvibes-llm
 # Before any unit (re)start below, in %%posttrans or in the old package's
 # %%postun: without it the socket cannot bind 18430 and the proxy cannot

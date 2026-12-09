@@ -17,7 +17,7 @@ KEY_FINGERPRINT=710AD8AFB7AFE6E864C0CDC4E134BAF37786DA36
 KEY_FINGERPRINT=${OPENVIBES_KEY_FINGERPRINT:-$KEY_FINGERPRINT}
 # Filled in when the kit is built.
 KIT_VERSION=@VERSION@
-# The kit's target: a Fedora release number (44) or el10 (AlmaLinux 10).
+# The kit's target: el10 (AlmaLinux 10).
 KIT_TARGET=@TARGET@
 PIN=/usr/share/openvibes-llm/model.pin
 
@@ -67,17 +67,12 @@ case $KIT_TARGET in
         [ "$os_id" = almalinux ] && [ "${os_version%%.*}" = 10 ] && host_ok=1
         ;;
     *)
-        kit_os="Fedora $KIT_TARGET" host_ok=0 distro_key=/etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-$KIT_TARGET-primary
-        pg_server=postgresql-server pg_keys=
-        [ "$os_id" = fedora ] && [ "$os_version" = "$KIT_TARGET" ] && host_ok=1
+        die "this kit has an unknown target: $KIT_TARGET"
         ;;
 esac
 
 # 1. The host must match the kit.
 if [ "$host_ok" != 1 ] || [ "$arch" != x86_64 ]; then
-    if [ "$os_id" = fedora ] && [ "$arch" = x86_64 ] && [ "$KIT_TARGET" != el10 ]; then
-        die "this kit is for $kit_os; download openvibes-platform-$KIT_VERSION-offline-fedora$os_version.tar"
-    fi
     die "this kit is for $kit_os on x86_64 (this is $os_id $os_version $arch)"
 fi
 

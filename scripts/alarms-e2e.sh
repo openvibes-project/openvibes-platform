@@ -29,15 +29,15 @@ wait_for() { # DESCRIPTION SECONDS COMMAND...
 }
 rm -rf "$SHARED"; mkdir -p "$SHARED/agent/state"; chmod 700 "$SHARED/agent/state"
 
-# The platform: this build's RPMs in fedora:44 (Fedora's glibc), on the
-# host network so both sides use 127.0.0.1, as an unprivileged user.
+# The platform: this build's RPMs in almalinux:10 (as the appliance and the
+# container ship, #602), on the host network so both sides use 127.0.0.1, as an unprivileged user.
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
     -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 \
     -keyout "$SHARED/console.key" -out "$SHARED/console.crt" 2>/dev/null
 chmod 644 "$SHARED/console.key" # the container's console user reads it (test key)
 podman run -d --name ov-alarms-e2e --network host -v "$ROOT:/src:ro,Z" -v "$RPMS:/rpms:ro,Z" \
     -v "$SHARED:$SHARED:z" -e RPMS=/rpms -e SHARED="$SHARED" -e CONSOLE_PORT="$CONSOLE_PORT" \
-    -e CONSOLE_HEALTH_PORT="$CONSOLE_HEALTH_PORT" registry.fedoraproject.org/fedora:44 \
+    -e CONSOLE_HEALTH_PORT="$CONSOLE_HEALTH_PORT" docker.io/library/almalinux:10 \
     bash /src/scripts/alarms-e2e-platform.sh >/dev/null
 cleanup() {
     local status=$?
@@ -56,7 +56,7 @@ in_platform() { podman exec ov-alarms-e2e runuser -u ci -- "$@"; }
 admin() { in_platform openvibes-admin --config "$W/admin.toml" "$@"; }
 sql() { in_platform psql -h "$W/pg/run" -U openvibes-admin -d openvibes -AtX -c "$1"; }
 platform_up() { [[ -e $W/ready ]]; }
-wait_for "platform up in fedora:44 (ingest and console)" 300 platform_up
+wait_for "platform up in almalinux:10 (ingest and console)" 300 platform_up
 printf '%s\n' "$PASSWORD" | podman exec -i ov-alarms-e2e runuser -u ci -- openvibes-admin \
     --config "$W/admin.toml" user create --username alex --display-name "Alex Admin" \
     --role admin --password-stdin >/dev/null

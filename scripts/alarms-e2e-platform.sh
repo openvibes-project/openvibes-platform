@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The platform half of scripts/alarms-e2e.sh, inside fedora:44 (host
+# The platform half of scripts/alarms-e2e.sh, inside almalinux:10 (host
 # network): this build's RPMs, then PostgreSQL, ingest (integration-lib.sh)
 # and a direct-TLS console as an unprivileged user, until stopped.
 # Env: RPMS (directory), SHARED (the work directory shared with the host,
@@ -7,7 +7,12 @@
 # The platform lives in $SHARED/platform/run.
 set -euo pipefail
 if [[ $(id -u) == 0 ]]; then
-    dnf -q -y install postgresql-server procps-ng jq >/dev/null
+    # PostgreSQL 17 from the PostgreSQL project (EL10 carries 16), its tools
+    # on every user's PATH.
+    dnf -q -y install procps-ng jq \
+        "https://download.postgresql.org/pub/repos/yum/reporpms/EL-10-$(uname -m)/pgdg-redhat-repo-latest.noarch.rpm" >/dev/null
+    dnf -q -y install postgresql17-server >/dev/null
+    ln -s /usr/pgsql-17/bin/* /usr/local/bin/
     rpms=()
     for package in admin ingest console; do
         rpms+=("$(ls "$RPMS"/openvibes-"$package"-[0-9]*.x86_64.rpm | sort -V | tail -1)")
