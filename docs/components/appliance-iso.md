@@ -47,6 +47,19 @@ separate path and doesn't change.
    administrator made at install) may use a password; every other account
    uses keys (`00-openvibes.conf`, a `Match User` block; Appliance settings › SSH keeps
    it that way).
+7. **SELinux stays enforcing.** The sign-in screen runs in agetty's domain
+   (`getty_t`), which AlmaLinux's policy doesn't let check a password, so
+   the appliance loads the module `openvibes-signin`
+   (`packaging/appliance/openvibes-signin.cil`, #728): `unix_chkpwd` in its
+   own domain, faillock's records, the login audit messages, and `ip` for
+   the address the screen shows. `openvibes-admin` ships it and its `%post`
+   loads it on an appliance only (`/etc/openvibes/appliance`); the
+   kickstart loads it on a new one, whose mark comes after the packages.
+8. **Owners.** Anaconda leaves the OpenVIBES packages' files owned by root
+   (their accounts come from the packages' sysusers entries), so
+   `admin.toml` was `root:root` and Setup stopped at Database (#729). The
+   kickstart's `%post` runs `rpm --restore` on them and fails the install
+   if `rpm -V` still finds a wrong owner.
 
 ## The package source on the disk
 
@@ -144,6 +157,11 @@ assistant is turned on.
 - Without a disk of 30 GB or more, the disk screen says so and offers nothing.
 - `%post` refuses a system with no administrator in `wheel`. The screens
   always create one, so this only guards against a broken kickstart.
+- `%post` also fails the install if the sign-in module doesn't install, or
+  if an OpenVIBES file still has the wrong owner after `rpm --restore`.
+- If `openvibes-admin`'s `%post` can't load the sign-in module on an
+  appliance, it says so and goes on: the console sign-in then refuses every
+  password, and SSH still works.
 - A machine that boots the installer again after the install (the stick
   left in, or BIOS boot order) gets the "already installed" screen, not the
   keyboard screen.
@@ -158,6 +176,13 @@ assistant is turned on.
 - `lab appliance --run <CI run>` in openvibes-lab installs the test ISO
   unattended on BIOS and UEFI and waits for the boot check. That check also
   installs `openvibes-fetch` and `openvibes-agent` from the appliance's own
-  source only, with signatures checked (#558).
+  source only, with signatures checked (#558), and checks that the sign-in
+  module is loaded and `admin.toml` is in group `openvibes-admin`.
+- `scripts/check-rpm.sh` compiles the sign-in module against the policy and
+  checks that it is not loaded on a host that is not an appliance.
+- The sign-in itself (#728) was tested in a lab VM with SELinux enforcing:
+  the account typed with `virsh send-key` signs in and opens the TUI, a
+  wrong password is refused and counted by faillock, and
+  `ausearch -m avc` shows no denial.
 - The interactive screens are tested in a lab VM, by sending keys with
   `virsh send-key` and checking each screen with `virsh screenshot`.

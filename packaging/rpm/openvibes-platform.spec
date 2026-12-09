@@ -106,6 +106,10 @@ Requires:       sudo polkit curl iproute
 # %%postun compares the request's copy with cmp, under timeout, before
 # removing it.
 Requires(postun): diffutils coreutils
+# The appliance's console sign-in module (packaging/appliance/
+# openvibes-signin.cil, #728) is loaded and removed with semodule.
+Requires(post): policycoreutils
+Requires(postun): policycoreutils
 # admin ships the migrations: an older console refuses the new schema and
 # stays down, so dnf must upgrade the console with it (a fresh install
 # without a console is unaffected).
@@ -254,6 +258,7 @@ install -D -m 0644 $S/packaging/rpm/openvibes-netlog.service %{buildroot}%{_unit
 install -D -m 0644 $S/packaging/rpm/openvibes-netlog.sysusers %{buildroot}%{_sysusersdir}/openvibes-netlog.conf
 install -D -m 0640 $S/packaging/rpm/netlog.toml %{buildroot}%{_sysconfdir}/openvibes/netlog.toml
 install -D -m 0644 $S/packaging/rpm/openvibes-admin.sysusers %{buildroot}%{_sysusersdir}/openvibes-admin.conf
+install -D -m 0644 $S/packaging/appliance/openvibes-signin.cil %{buildroot}%{_datadir}/selinux/packages/targeted/openvibes-signin.cil
 install -D -m 0640 $S/packaging/rpm/ingest.toml %{buildroot}%{_sysconfdir}/openvibes/ingest.toml
 install -D -m 0640 $S/packaging/rpm/admin.toml %{buildroot}%{_sysconfdir}/openvibes/admin.toml
 install -D -m 0644 $S/packaging/rpm/openvibes-operators.polkit.rules %{buildroot}%{_datadir}/polkit-1/rules.d/50-openvibes-operators.rules
@@ -383,6 +388,16 @@ fi
 if [ -f %{_sysconfdir}/openvibes/appliance ]; then
     systemctl enable -q --now openvibes-auto-update.timer || :
 fi
+# The appliance's console sign-in may check a password under SELinux
+# (#728); only there: it widens agetty's domain, which other hosts keep as
+# shipped. A new appliance gets it from the kickstart, which marks it after
+# the packages are in. As openvibes-llm's module: priority 200, the targeted
+# store, loaded if SELinux is enabled.
+if [ -f %{_sysconfdir}/openvibes/appliance ] && [ -e /etc/selinux/config ] && (. /etc/selinux/config && [ "$SELINUXTYPE" = targeted ]); then
+    { semodule -n -s targeted -X 200 -i %{_datadir}/selinux/packages/targeted/openvibes-signin.cil &&
+        { ! selinuxenabled || load_policy; }; } ||
+        echo "openvibes-admin: the SELinux module openvibes-signin could not be installed or loaded; the console sign-in refuses every password under enforcing SELinux (SSH still works)" >&2
+fi
 %posttrans -n openvibes-admin
 %restart_renamed openvibes-maintenance.service openvibes-maintenance.timer
 # Before v0.2.7 Setup's agent.toml for the local agent listed collectors
@@ -392,6 +407,11 @@ fi
 %systemd_preun openvibes-maintenance.timer openvibes-certificates.timer openvibes-auto-update.timer
 %postun -n openvibes-admin
 %systemd_postun openvibes-maintenance.timer openvibes-certificates.timer openvibes-auto-update.timer
+# Erase only: an upgrade keeps (and its %%post reloads) the sign-in module.
+if [ $1 -eq 0 ] && semodule -l 2>/dev/null | grep -qx openvibes-signin; then
+    semodule -n -s targeted -X 200 -r openvibes-signin >/dev/null 2>&1 || :
+    selinuxenabled && load_policy || :
+fi
 # Removed: an import staged but not installed goes, its key included (tmpfs,
 # never needed without this tool). From a host never installed (no
 # setup.toml) an abandoned "Your own CA" request goes too (an older
@@ -584,6 +604,7 @@ fi
 %{_unitdir}/openvibes-migrate.service
 %{_unitdir}/openvibes-rules-apply.service
 %{_sysusersdir}/openvibes-admin.conf
+%{_datadir}/selinux/packages/targeted/openvibes-signin.cil
 %dir %{_libexecdir}/openvibes
 %{_libexecdir}/openvibes/rename-account-admin
 %dir %{_sysconfdir}/openvibes
