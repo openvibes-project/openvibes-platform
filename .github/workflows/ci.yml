@@ -444,7 +444,8 @@ jobs:
         env:
           OV_RELEASE: 1.1.ci${{ github.run_number }}
         run: |
-          archive=$(bash scripts/build-console-npm-cache.sh target/console-npm-cache)
+          # The npm cache "Build RPMs" made (building it again is refused).
+          archive=$(ls target/console-npm-cache/openvibes-console-npm-cache-*.tar.gz)
           # dist already holds the current console; this adds 0.0.9 beside it.
           bash scripts/build-console-rpm.sh "$archive" "$(sha256sum "$archive" | cut -d ' ' -f1)" 0.0.9
           cp target/rpm-console/RPMS/x86_64/openvibes-console-0.0.9-*.rpm dist-old/
