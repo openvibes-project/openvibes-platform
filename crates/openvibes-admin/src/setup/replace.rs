@@ -7,8 +7,7 @@
 
 use std::{
     fs,
-    io::Write,
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
+    os::unix::fs::{DirBuilderExt, PermissionsExt},
     path::Path,
     process::ExitCode,
 };
@@ -32,23 +31,6 @@ use super::{
     request::{REQUEST_DIR, message},
     setup_guard,
 };
-
-/// Writes `text` to `file` (0644) through a temporary file renamed over
-/// it, so a reader never sees half of it.
-fn replace_file(file: &Path, text: &str) -> std::io::Result<()> {
-    let tmp = file.with_extension("tmp");
-    // The directory is root's, but never follow a link at the name.
-    let mut out = fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o644)
-        .custom_flags(libc::O_NOFOLLOW)
-        .open(&tmp)?;
-    out.set_permissions(fs::Permissions::from_mode(0o644))?;
-    out.write_all(text.as_bytes())?;
-    fs::rename(&tmp, file)
-}
 
 /// The old intermediate while agents still hold certificates it signed
 /// (0644 root:root, for the TUI).
@@ -79,7 +61,7 @@ fn finished<R: Runner>(ctx: &Ctx<R>, done: &mut String, stage: &str) {
         let _ = fs::create_dir_all(dir);
         let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o755));
     }
-    let _ = replace_file(&file, done);
+    let _ = ctx.put(&format!("/{PROGRESS}"), done.as_bytes(), None, 0o644);
 }
 
 /// The agents' certificate lifetime, `client_certificate_days` (default 30).
@@ -171,7 +153,7 @@ fn quick<R: Runner>(ctx: &Ctx<R>, root: &str, root_key: Option<&str>) -> Result<
 /// stage; the new one's expiry and the old one's end, `YYYY-MM-DD<TAB>…`.
 fn run<R: Runner>(ctx: &Ctx<R>, root_key: Option<&str>) -> Result<String, String> {
     let mut done = String::new();
-    let _ = replace_file(&ctx.path(PROGRESS), "");
+    let _ = ctx.put(&format!("/{PROGRESS}"), b"", None, 0o644);
     let root = ctx.read(ROOT_CERT)?;
     let previous = platform_pki::first_certificate(&ctx.read(INTERMEDIATE)?)
         .map_err(|error| format!("{INTERMEDIATE}: {error:?}"))?;
