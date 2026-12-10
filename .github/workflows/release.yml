@@ -227,6 +227,69 @@ jobs:
             out/*.size
           if-no-files-found: error
 
+  # The appliance update file (#673, Decision #664): the ISO's package source
+  # with SHA256SUMS signed by the project key. Appliances fetch it from the
+  # GitHub release (appliance_update.rs); it fits a release asset (~750 MB).
+  # Run by hand, it goes to R2's appliance/test/ beside the test ISO instead.
+  appliance-update:
+    name: Appliance update file
+    needs: [release, appliance-rpms, appliance-kit]
+    if: ${{ !cancelled() && needs.appliance-kit.result == 'success' && needs.release.result != 'failure' }}
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+      R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the kit
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: appliance-kit
+          path: kit
+      - name: Download the RPMs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: appliance-rpms
+          path: el10
+      # The same optional packages as the ISO's, so both carry one source.
+      - name: Gather Setup's optional packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir kit/extra
+          cp el10/openvibes-fetch-[0-9]*.rpm kit/extra/
+          gh release download --repo openvibes-project/openvibes-agent --pattern 'openvibes-agent-*.x86_64.rpm' --dir kit/extra
+          docker run --rm -v "$PWD:/src:ro" -v "$PWD/kit/extra:/extra:ro" almalinux:10 \
+            bash /src/scripts/sign-rpms.sh --check-only /extra /src/packaging/rpm/openvibes-packages.gpg
+      - name: Build the update file
+        run: |
+          mkdir out
+          docker run --rm -v "$PWD:/src:ro" -v "$PWD/kit:/kit:ro" -v "$PWD/out:/out" almalinux:10 \
+            bash -c 'bash /src/scripts/build-appliance-update.sh /kit/openvibes-platform-*-offline-el10.tar /out/update /kit/extra'
+          sudo chown -R "$(id -u):$(id -g)" out
+      - name: Sign SHA256SUMS and pack
+        env:
+          RPM_SIGNING_KEY: ${{ secrets.RPM_SIGNING_KEY }}
+          RPM_SIGNING_PASSPHRASE: ${{ secrets.RPM_SIGNING_PASSPHRASE }}
+        run: bash scripts/sign-appliance-update.sh out/update packaging/rpm/openvibes-packages.gpg
+      - name: Attach it to the release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" out/update/openvibes-appliance-update-*.tar --repo "$GITHUB_REPOSITORY" --clobber
+      - name: Upload it to R2's test folder
+        if: github.event_name != 'push'
+        run: aws s3 cp out/update/openvibes-appliance-update-*.tar s3://openvibes-releases/appliance/test/ --endpoint-url "$R2_ENDPOINT" --no-progress
+
   # A signed SHA256SUMS, the download links in the release notes, and only
   # this release's ISO kept on R2 (inside its free 10 GB, with no clean-up
   # to remember).

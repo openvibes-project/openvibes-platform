@@ -99,8 +99,16 @@ it was installed with (#674), online or dropped over SFTP (#568).
 CI's Appliance ISO job builds it after the ISOs, signs it with a throwaway
 key, checks the signature, the checksums and that `repodata/repomd.xml`,
 `openvibes-admin`, `openvibes-fetch` and `openvibes-agent` are in it, and
-keeps it 7 days as the `appliance-update` artifact. Releases attach it once
-they build EL10 packages (#613).
+keeps it 7 days as the `appliance-update` artifact.
+
+The release's Appliance update file job (`release.yml`) builds it from the
+same kit and optional packages as the ISO, then
+`scripts/sign-appliance-update.sh OUT_DIR PUBKEY` signs `SHA256SUMS` with the
+project key, checks the signature with `gpgv` against
+`packaging/rpm/openvibes-packages.gpg` alone (the key the appliance trusts),
+checks every file and packs the tar. A tag attaches it to the GitHub release,
+where `update-check` looks; a run by hand puts it in R2's `appliance/test/`
+beside the test ISO, for a lab walk over the SFTP drop.
 
 ## Interfaces
 
