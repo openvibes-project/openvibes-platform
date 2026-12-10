@@ -43,7 +43,6 @@ fn titles(install: &Install) -> Vec<String> {
 #[test]
 fn installing_keeps_the_empty_line_under_the_heading() {
     let mut app = fresh(vec![]);
-    app.install.agent = false;
     app.nav.screen = Screen::Install(Stage::Running);
     app.run = Some(crate::tui::run::Run::new(
         app.install.work(),
@@ -61,7 +60,7 @@ fn installing_keeps_the_empty_line_under_the_heading() {
 }
 
 #[test]
-fn a_failure_with_eleven_rows_keeps_its_whole_reason_at_80x24() {
+fn a_failure_with_ten_rows_keeps_its_whole_reason_at_80x24() {
     let mut app = fresh(vec![
         ok(),
         ok(),
@@ -69,7 +68,7 @@ fn a_failure_with_eleven_rows_keeps_its_whole_reason_at_80x24() {
     ]);
     go(&mut app);
     let text = screen(&app);
-    assert_eq!(app.install.work().labels.len(), 11);
+    assert_eq!(app.install.work().labels.len(), 10);
     assert!(text.contains("✗ PostgreSQL"), "{text}");
     assert!(text.contains("port 443 is in use by nginx"), "{text}");
     assert!(text.contains("Try again goes on from this step."), "{text}");
@@ -78,8 +77,7 @@ fn a_failure_with_eleven_rows_keeps_its_whole_reason_at_80x24() {
 
 #[test]
 fn install_rows_group_the_steps() {
-    let mut install = Install::new("limebox.lan".into(), None);
-    install.agent = false;
+    let install = Install::new("limebox.lan".into(), None);
     assert_eq!(
         titles(&install),
         [
@@ -95,10 +93,6 @@ fn install_rows_group_the_steps() {
             "Ready"
         ]
     );
-    install.agent = true;
-    let all = titles(&install);
-    assert_eq!(all.len(), 11);
-    assert_eq!(all[9], "Agent on this host");
 }
 
 #[test]
@@ -123,7 +117,6 @@ fn install_runs_plan_then_every_step() {
 #[test]
 fn installing_shows_current_row_and_step_count() {
     let mut app = fresh(vec![]);
-    app.install.agent = false;
     // The plan and Packages are done; PostgreSQL is running.
     let mut run = crate::tui::run::Run::new(app.install.work(), std::time::Instant::now());
     run.states[0] = Some(StepState::Done(String::new()));
@@ -137,7 +130,6 @@ fn installing_shows_current_row_and_step_count() {
 
 fn fail_at_postgres() -> App<SetupHost> {
     let mut app = fresh(vec![ok(), ok(), Ok("failed\tport in use".into())]);
-    app.install.agent = false;
     go(&mut app);
     app
 }
@@ -166,7 +158,10 @@ fn failure_offers_try_again_and_resumes_at_that_step() {
 fn esc_after_failure_goes_to_review_without_ca_and_home_with_ca() {
     let mut app = fail_at_postgres();
     app.key(Key::Esc);
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(4)));
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::REVIEW))
+    );
     let mut app = set_up(vec![ok(), ok(), Ok("failed\tno".into())]);
     app.install = Install::new("limebox.lan".into(), None);
     go(&mut app);
@@ -205,7 +200,6 @@ const CONSOLE: &str = "https://limebox.lan · console admin: admin, password Kq7
 fn installing_hides_the_generated_password_until_the_end() {
     use crate::tui::run::Call;
     let mut app = fresh(vec![]);
-    app.install.agent = false;
     let mut run = crate::tui::run::Run::new(app.install.work(), std::time::Instant::now());
     let console = run
         .work

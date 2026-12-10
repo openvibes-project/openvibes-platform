@@ -3,11 +3,7 @@
 //! else is the defaults (OpenVIBES's own CA, the default ports).
 
 use platform_host::Host;
-use ratatui::{
-    Frame,
-    text::{Line, Span},
-    widgets::Paragraph,
-};
+use ratatui::{Frame, text::Line, widgets::Paragraph};
 
 use super::{Ca, Install, Stage, install_help, steps::typed_or};
 use crate::tui::{
@@ -23,13 +19,11 @@ use crate::tui::{
 };
 
 const NAMES: [&str; 3] = ["Host name", "Other names", "Root key file"];
-const AGENT: usize = 3;
-const INSTALL: usize = 4;
-const HELP: [&str; 4] = [
+const INSTALL: usize = 3;
+const HELP: [&str; 3] = [
     "The name agents and your browser use to reach this host.",
     "Other names or addresses agents may use, comma-separated.",
     "The CA's root key: written once here, move it offline.",
-    "Untick only if this server must not run an agent.",
 ];
 
 impl Install {
@@ -43,7 +37,6 @@ impl Install {
 }
 
 fn row<H: Host>(app: &App<H>, i: usize) -> Row {
-    let t = &app.theme;
     let install = &app.install;
     let typing = install.editing.is_some() && app.nav.row == i;
     let value = |text: &str, empty: &str| typed_or(text, typing, empty);
@@ -51,20 +44,8 @@ fn row<H: Host>(app: &App<H>, i: usize) -> Row {
         0 => (NAMES[0], value(&install.hostname, "")),
         1 => (NAMES[1], value(&install.sans, "none")),
         2 => (NAMES[2], value(&install.root_key_out, "")),
-        AGENT => (" Agent on this host", "watch this host too".to_owned()),
         _ => ("Install", "everything else uses the defaults".to_owned()),
     };
-    if i == AGENT {
-        let mark = if install.agent {
-            Span::styled("[x]", t.green())
-        } else {
-            Span::raw("[ ]")
-        };
-        return Row::Entry {
-            name: vec![mark, Span::raw(name)],
-            value: vec![Span::styled(shown, t.dim())],
-        };
-    }
     Row::entry(name, &shown)
 }
 
@@ -77,7 +58,6 @@ pub(super) fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
             if i == 2 { "type a path" } else { "type a name" },
             &[("Enter", "Done")],
         ),
-        (_, AGENT) => Bar::keys(&[("Space", "Select/deselect"), ("Enter", "Confirm")]),
         (_, INSTALL) => Bar::keys(&[("Enter", "Install")]),
         _ => Bar::keys(&[("Enter", "Change")]),
     };
@@ -144,8 +124,6 @@ impl<H: Host> App<H> {
                 self.nav.screen = Screen::Install(Stage::Welcome);
             }
             (Key::Enter, 0..=2) => self.install.editing = Some(self.install.field(at).clone()),
-            (Key::Char(' '), AGENT) => self.install.agent = !self.install.agent,
-            (Key::Enter, AGENT) => self.nav.row = INSTALL,
             // A flagged field is said under the list: nothing starts.
             (Key::Enter, INSTALL) if self.install.problem().is_none() => {
                 self.install.ca = Ca::OpenVibes;

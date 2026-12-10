@@ -39,7 +39,7 @@ pub(super) fn pki() -> Pki {
 /// Step 3 with your own CA: Next, the password, and the request made
 /// (its copy beside another file the helper found).
 pub(super) fn requested(pki: &Pki) -> App<SetupHost> {
-    let mut app = steps(2);
+    let mut app = steps(super::steps::CERTS);
     app.key(Key::Char(' '));
     let copy = "copy\t/home/u/openvibes-intermediate-2.csr";
     answer(&app, Ok(format!("request\n{copy}\n{}", pki.csr)));
@@ -61,7 +61,7 @@ pub(super) fn paste(app: &mut App<SetupHost>, which: Which, text: &str) {
 
 #[test]
 fn certs_nothing_chosen_until_picked_space_chooses() {
-    let mut app = steps(2);
+    let mut app = steps(super::steps::CERTS);
     assert!(!app.install.ca_chosen);
     let text = screen(&app);
     for row in [
@@ -82,7 +82,10 @@ fn certs_nothing_chosen_until_picked_space_chooses() {
     down(&mut app, 3);
     assert!(screen(&app).contains("Choose one of the three first."));
     app.key(Key::Enter);
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(2)));
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::CERTS))
+    );
     assert!(calls(&app).is_empty());
     assert!(!app.install.ca_chosen);
     app.key(Key::Up);
@@ -102,7 +105,7 @@ fn certs_nothing_chosen_until_picked_space_chooses() {
 
 #[test]
 fn certs_openvibes_shows_root_key_file_row() {
-    let mut app = steps(2);
+    let mut app = steps(super::steps::CERTS);
     app.install.ca = Ca::OpenVibes;
     app.install.ca_chosen = true;
     app.install.root_key_out = "openvibes.key".into();
@@ -114,7 +117,10 @@ fn certs_openvibes_shows_root_key_file_row() {
     );
     down(&mut app, 4);
     app.key(Key::Enter);
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(2)));
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::CERTS))
+    );
     app.key(Key::Up);
     app.key(Key::Enter);
     app.key(Key::ClearLine);
@@ -126,7 +132,10 @@ fn certs_openvibes_shows_root_key_file_row() {
     assert_eq!(app.install.root_key_out, key);
     app.key(Key::Down);
     app.key(Key::Enter);
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(3)));
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::PORTS))
+    );
     assert!(calls(&app).is_empty());
 }
 
@@ -138,7 +147,10 @@ fn own_ca_next_makes_request_and_shows_rows() {
         calls(&app),
         ["ca-request --copy /home/u/openvibes-intermediate.csr"]
     );
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(2)));
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::CERTS))
+    );
     assert_eq!(
         app.install.request,
         Some(RequestState::Request {
@@ -162,7 +174,7 @@ fn own_ca_next_makes_request_and_shows_rows() {
 
 #[test]
 fn a_refused_request_shows_only_its_sentence() {
-    let mut app = steps(2);
+    let mut app = steps(super::steps::CERTS);
     answer(
         &app,
         Err(HostError::Failed(
@@ -199,7 +211,10 @@ fn request_screen_shows_pem_and_saved_path() {
         assert!(text.contains(row), "{row}\n{text}");
     }
     app.key(Key::Esc);
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(2)));
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::CERTS))
+    );
 }
 
 #[test]
@@ -239,7 +254,10 @@ fn paste_checked_at_once_then_use_it() {
         assert!(text.contains(row), "{row}\n{text}");
     }
     app.key(Key::Enter);
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(2)));
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::CERTS))
+    );
     let text = screen(&app);
     assert!(
         text.contains("✓ added · signed by OpenVIBES Root CA"),
@@ -310,7 +328,10 @@ fn typed_lines_without_bracketed_paste_end_at_end_line() {
         app.key(Key::Enter);
     }
     // The last Enter came after the END line: Use it.
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(2)));
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::CERTS))
+    );
     assert_eq!(
         app.install.cert.as_ref().map(|c| c.0.trim()),
         Some(pki.cert.trim())
@@ -325,7 +346,7 @@ fn file_pick_lists_files_and_reads_one() {
     std::fs::write(format!("{dir}/signed.crt"), &pki.cert).unwrap();
     let big = format!("{}{}", pki.cert, "x".repeat(100 * 1024));
     std::fs::write(format!("{dir}/big.crt"), big).unwrap();
-    let mut app = at(super::super::script_host::fresh_app(), 2);
+    let mut app = at(super::super::script_host::fresh_app(), super::steps::CERTS);
     answer(&app, Ok(format!("request\n{}", pki.csr)));
     app.install.home = Some(dir.to_string());
     app.key(Key::Char(' '));
@@ -373,12 +394,18 @@ fn next_disabled_until_both_added() {
     down(&mut app, 3);
     assert!(screen(&app).contains("once both are added"));
     app.key(Key::Enter);
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(2)));
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::CERTS))
+    );
     paste(&mut app, Which::Signed, &pki.cert);
     app.key(Key::Enter);
     app.nav.row = 3;
     app.key(Key::Enter);
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(2)));
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::CERTS))
+    );
     assert!(screen(&app).contains("once both are added"));
 }
 
@@ -407,8 +434,11 @@ fn both_added_calls_ca_accept_and_review_says_signed_by() {
     app.nav.row = 3;
     assert!(screen(&app).contains("ports"));
     app.key(Key::Enter);
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(3)));
-    app.nav.screen = Screen::Install(Stage::Step(4));
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::PORTS))
+    );
+    app.nav.screen = Screen::Install(Stage::Step(super::steps::REVIEW));
     let text = screen(&app);
     assert!(
         text.contains("your own CA · ✓ signed by OpenVIBES Root CA"),
@@ -424,12 +454,16 @@ fn restart_with_signed_request_shows_added() {
         &plan,
         vec![Ok(format!("signed\tLime Lab Root CA\n{}", pki.csr))],
     );
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(0)));
-    for step in [1, 2] {
-        down(&mut app, 2);
-        app.key(Key::Enter);
-        assert_eq!(app.nav.screen, Screen::Install(Stage::Step(step)));
-    }
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::NAMES))
+    );
+    down(&mut app, 2);
+    app.key(Key::Enter);
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::CERTS))
+    );
     down(&mut app, 3);
     app.key(Key::Enter);
     type_text(&mut app, "pw");
@@ -444,7 +478,10 @@ fn restart_with_signed_request_shows_added() {
     assert_eq!(app.install.signed.as_deref(), Some("Lime Lab Root CA"));
     app.nav.row = 3;
     app.key(Key::Enter);
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(3)));
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::PORTS))
+    );
 }
 
 /// Own CA accepted, then OpenVIBES makes one: Finished shows no "signed by".
@@ -477,8 +514,8 @@ fn switching_to_openvibes_ca_forgets_the_signed_certificates() {
             "done\troot key saved to {key}: keep it offline; root certificate x\n"
         )),
     );
-    app.nav.screen = Screen::Install(Stage::Step(4));
-    app.nav.row = 4;
+    app.nav.screen = Screen::Install(Stage::Step(super::steps::REVIEW));
+    app.nav.row = 3;
     app.key(Key::Enter);
     type_text(&mut app, "pw");
     app.key(Key::Enter);

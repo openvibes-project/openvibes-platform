@@ -9,7 +9,6 @@ pub enum Page {
     Update,
     Os,
     Repair,
-    Parts,
     Ports,
     Certificates,
     Names,
@@ -36,7 +35,6 @@ impl Page {
             Page::Update => "Update OpenVIBES",
             Page::Os => "Operating system",
             Page::Repair => "Repair",
-            Page::Parts => "Optional parts",
             Page::Ports => "Ports and addresses",
             Page::Certificates => "Certificates",
             Page::Names => "Certificates › Names",
@@ -67,7 +65,6 @@ impl Page {
             Page::Repair => {
                 "It checks every step first; Fix N problems repairs, then checks again."
             }
-            Page::Parts => "Space ticks the agent; Apply installs or removes what changed.",
             Page::Ports => {
                 "Enter on a port types a new one; Apply moves it and opens the new port."
             }

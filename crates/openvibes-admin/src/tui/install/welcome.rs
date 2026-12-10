@@ -67,7 +67,7 @@ impl<H: Host> App<H> {
         }
         match (key, self.nav.row) {
             (Key::Char('q'), _) | (Key::Enter, 2) => self.quit = true,
-            (Key::Enter, 0) => self.nav.screen = Screen::Install(Stage::Step(0)),
+            (Key::Enter, 0) => self.nav.screen = Screen::Install(Stage::Step(super::steps::NAMES)),
             (Key::Enter, 1) => {
                 self.nav.row = 0;
                 self.nav.screen = Screen::Install(Stage::Quick);

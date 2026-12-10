@@ -16,8 +16,6 @@ place that offers it says so with the same words, `early beta`
 - a line at the top of Settings › Assistant, and in the Assistant setting's
   help under General;
 - the toolbar button's tooltip and the command palette's entry;
-- in the admin TUI: the Assistant line of Install's choices and of
-  Maintenance › Optional parts, and Install's review.
 
 ## Lookups and permissions
 

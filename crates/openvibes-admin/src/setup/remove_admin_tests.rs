@@ -38,11 +38,11 @@ fn the_last_step_removes_the_tool_what_rpm_kept_and_the_repository() {
         "",
     );
     admin_answers(&fake, "openvibes-admin-0.2.8-1.fc44.x86_64\n");
-    let plan = plan(&[Ingest, Agent]);
+    let plan = plan(&[Ingest]);
     let state = run(
         &fake.ctx(&plan),
         RemoveStep::Admin,
-        &args(&[Ingest, Agent], Some("platform.example.com")),
+        &args(&[Ingest], Some("platform.example.com")),
     );
     assert!(matches!(state, StepState::Done(_)), "{state:?}");
     for gone in [
@@ -108,15 +108,6 @@ fn keep_data_removes_the_tool_and_keeps_the_configuration() {
         state.detail().contains("kept: /etc/openvibes"),
         "listed: {state:?}"
     );
-}
-
-#[test]
-fn removing_one_part_leaves_the_administration_tool() {
-    let fake = Fake::new("remove-admin-part");
-    let plan = plan(&[Ingest, Agent]);
-    let state = run(&fake.ctx(&plan), RemoveStep::Admin, &args(&[Agent], None));
-    assert!(matches!(state, StepState::Skipped(_)), "{state:?}");
-    assert!(!fake.called(&["/usr/bin/dnf"]));
 }
 
 #[test]
@@ -250,15 +241,6 @@ fn another_package_keeps_the_repository_and_the_step_says_so() {
         !state.detail().contains("nothing of OpenVIBES remains"),
         "{state:?}"
     );
-}
-
-#[test]
-fn a_skipped_last_step_keeps_the_lock_file() {
-    let fake = Fake::new("remove-admin-skip-lock");
-    fake.file("/run/openvibes-admin/setup.lock", "");
-    let plan = plan(&[Ingest, Agent]);
-    run(&fake.ctx(&plan), RemoveStep::Admin, &args(&[Agent], None));
-    assert!(fake.root.join("run/openvibes-admin/setup.lock").exists());
 }
 
 #[test]

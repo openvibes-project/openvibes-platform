@@ -15,12 +15,6 @@ use platform_host::{
 use super::{Ctx, backup, base::local_rpm, fleet, pg_health, run::ready};
 
 const ACTIVE: &str = "/run/openvibes-admin/update-active";
-const AGENT: &str = "openvibes-agent.service";
-/// The agent was running before the update: Ready starts it once the
-/// platform answers (board #111: started together, it found distribution
-/// not listening and waited a scan interval without rules).
-pub(super) const AGENT_PENDING: &str = "/run/openvibes-admin/update-agent";
-
 #[derive(clap::Args, Clone, Debug, Default)]
 pub struct UpdateArgs {
     /// Write a database backup here first (a new file).
@@ -45,11 +39,7 @@ impl UpdateArgs {
 }
 
 fn units() -> Vec<&'static str> {
-    Unit::ALL
-        .iter()
-        .map(|unit| unit.name())
-        .chain([AGENT])
-        .collect()
+    Unit::ALL.iter().map(|unit| unit.name()).collect()
 }
 
 fn stop<R: Runner>(ctx: &Ctx<R>) -> Result<StepState, String> {
@@ -172,64 +162,22 @@ fn start<R: Runner>(ctx: &Ctx<R>) -> Result<StepState, String> {
         .read(ACTIVE)
         .map_err(|_| "no record of the stopped services: run the Stop step first".to_owned())?;
     let active: Vec<&str> = text.lines().filter(|line| units().contains(line)).collect();
-    let platform: Vec<&str> = active
-        .iter()
-        .copied()
-        .filter(|unit| *unit != AGENT)
-        .collect();
-    let agent = active.contains(&AGENT);
-    if !platform.is_empty() {
+    if !active.is_empty() {
         let mut args = vec!["start"];
-        args.extend(&platform);
-        if let Err(error) = ctx.ok(Systemctl, &args) {
-            // Never leave the security tool switched off: the agent runs
-            // on and fetches its rules again itself (reviewer, #157).
-            if agent {
-                let _ = ctx.ok(Systemctl, &["start", AGENT]);
-            }
-            return Err(error);
-        }
-    }
-    if agent {
-        ctx.put(AGENT_PENDING, b"\n", None, 0o600)?;
+        args.extend(&active);
+        ctx.ok(Systemctl, &args)?;
     }
     let _ = std::fs::remove_file(ctx.path(ACTIVE));
     Ok(StepState::Done(format!(
-        "started again: {}{}",
-        platform.join(" "),
-        if agent {
-            " (the agent once they are ready)"
-        } else {
-            ""
-        }
+        "started again: {}",
+        active.join(" ")
     )))
 }
 
-/// Starts the agent an earlier Update stopped and never started again (it
-/// was quit between Start and Ready); run when an Update or Setup begins.
-pub(super) fn resume_agent<R: Runner>(ctx: &Ctx<R>) {
-    if ctx.exists(AGENT_PENDING) && ctx.ok(Systemctl, &["start", AGENT]).is_ok() {
-        let _ = std::fs::remove_file(ctx.path(AGENT_PENDING));
-    }
-}
-
-/// Gives up a half-done Update (an Uninstall replaces it): starts the agent
-/// again and forgets the stopped-services record. Only the agent is
-/// started (Stop lists it, but only Start leaves AGENT_PENDING, so an update
-/// quit in between would leave it off for good); the platform units in the
-/// record stay stopped: they would run on a half-migrated database.
-/// `keep_agent_off`: the uninstall removes the agent, so it is not started.
-pub(super) fn abandon<R: Runner>(ctx: &Ctx<R>, keep_agent_off: bool) {
-    if !keep_agent_off {
-        resume_agent(ctx);
-    }
-    if !keep_agent_off
-        && ctx
-            .read(ACTIVE)
-            .is_ok_and(|t| t.lines().any(|l| l == AGENT))
-    {
-        let _ = ctx.ok(Systemctl, &["start", AGENT]);
-    }
+/// Gives up a half-done Update (an Uninstall replaces it): forgets the
+/// stopped-services record. The platform units in it stay stopped: they
+/// would run on a half-migrated database.
+pub(super) fn abandon<R: Runner>(ctx: &Ctx<R>) {
     let _ = std::fs::remove_file(ctx.path(ACTIVE));
 }
 
@@ -256,30 +204,19 @@ fn wait_ready<R: Runner>(ctx: &Ctx<R>) -> Result<StepState, String> {
             ctx.pause();
         }
     }
-    // The agent last, once the platform answers; started even when a
-    // service isn't ready, since it fetches its rules again soon itself.
-    let agent = ctx.exists(AGENT_PENDING);
-    if agent {
-        ctx.ok(Systemctl, &["start", AGENT])?;
-        let _ = std::fs::remove_file(ctx.path(AGENT_PENDING));
-    }
     if let Some(error) = not_ready {
         return Err(error);
     }
     let names: Vec<&str> = running.iter().map(|unit| unit.name()).collect();
     Ok(StepState::Done(format!(
-        "ready: {}{}{notes}",
-        names.join(" "),
-        if agent { "; agent started" } else { "" }
+        "ready: {}{notes}",
+        names.join(" ")
     )))
 }
 
 pub fn run<R: Runner>(ctx: &Ctx<R>, step: UpdateStep, args: &UpdateArgs) -> StepState {
     if let Err(error) = super::system::job_guard(ctx.root, "update") {
         return StepState::Failed(error);
-    }
-    if matches!(step, UpdateStep::Backup | UpdateStep::Stop) {
-        resume_agent(ctx);
     }
     let result = match step {
         UpdateStep::Backup => {

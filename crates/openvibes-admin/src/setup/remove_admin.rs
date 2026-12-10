@@ -153,7 +153,7 @@ pub fn remove_admin<R: Runner>(ctx: &Ctx<R>, args: &RemoveArgs) -> Result<StepSt
         done.push("its data and configuration".into());
     } else {
         notes.push(
-            "kept: /etc/openvibes, /var/lib/openvibes-*, /etc/openvibes-agent, \
+            "kept: /etc/openvibes, /var/lib/openvibes-*, \
              the openvibes database and its roles, the service accounts and groups, \
              /var/backups/openvibes"
                 .into(),

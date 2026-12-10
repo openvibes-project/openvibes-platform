@@ -21,7 +21,7 @@ impl<H: Host> App<H> {
         // Esc after a failure goes back here: Quick install or Review.
         self.install.origin = match self.nav.screen {
             Screen::Install(Stage::Quick) => Stage::Quick,
-            _ => Stage::Step(4),
+            _ => Stage::Step(super::steps::REVIEW),
         };
         self.run = None;
         let work = self.install.work();
@@ -77,7 +77,7 @@ impl<H: Host> App<H> {
                 } else {
                     self.nav.row = 0;
                     self.nav.screen = Screen::Install(self.install.origin);
-                    if self.install.origin == Stage::Step(4) {
+                    if self.install.origin == Stage::Step(super::steps::REVIEW) {
                         self.nav.row = 4;
                     }
                 }

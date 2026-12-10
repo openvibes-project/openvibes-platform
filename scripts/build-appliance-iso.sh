@@ -7,9 +7,9 @@
 # repo.almalinux.org.
 # Usage: build-appliance-iso.sh KIT_TAR OUT_ISO [EXTRA_DIR]
 #   KIT_TAR    openvibes-platform-<v>-offline-el10.tar (signed)
-#   EXTRA_DIR  Setup's optional packages, which the kit leaves out (#558):
-#              openvibes-fetch (EL10) and openvibes-agent; one missing is
-#              said, and Setup then needs the internet for it
+#   EXTRA_DIR  Setup's optional package, which the kit leaves out (#558):
+#              openvibes-fetch (EL10); when missing it is said, and Setup
+#              then needs the internet for it. Never the agent (#750).
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 [[ $# == 2 || $# == 3 ]] || { echo "usage: $0 KIT_TAR OUT_ISO [EXTRA_DIR]" >&2; exit 2; }

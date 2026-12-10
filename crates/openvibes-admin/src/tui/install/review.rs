@@ -8,7 +8,7 @@ use ratatui::{Frame, text::Span};
 
 use super::{
     Ca, Install, fields, install_help,
-    steps::{Step, draw_step, tilde, typed},
+    steps::{INSTALL_ROW, PORTS, REVIEW, Step, draw_step, tilde, typed},
 };
 use crate::{
     setup::plan::plan_of,
@@ -155,7 +155,7 @@ pub(super) fn draw_ports<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>
         _ => Bar::keys(&[("Enter", "Change")]),
     };
     let step = Step {
-        at: 3,
+        at: PORTS,
         rows,
         help: &help,
         red,
@@ -169,11 +169,6 @@ pub(super) fn draw_review<H: Host>(frame: &mut Frame, head: &Header, app: &App<H
     let t = &app.theme;
     let install = &app.install;
     let row = app.nav.row;
-    let optional = if install.agent {
-        "agent on this host"
-    } else {
-        "no agent on this host"
-    };
     let names: Vec<&str> = std::iter::once(install.hostname.trim())
         .chain(install.sans.split(',').map(str::trim))
         .filter(|s| !s.is_empty())
@@ -213,7 +208,6 @@ pub(super) fn draw_review<H: Host>(frame: &mut Frame, head: &Header, app: &App<H
         ports.push_str(&format!(", SSH {}", install.ssh_port.trim()));
     }
     let rows = vec![
-        Row::entry("Optional", optional),
         Row::entry("Names", &names.join(", ")),
         Row::Entry {
             name: vec![Span::raw("Certificates")],
@@ -229,19 +223,19 @@ pub(super) fn draw_review<H: Host>(frame: &mut Frame, head: &Header, app: &App<H
             },
         ),
     ];
-    let refused = (row == 4).then(|| install.not_ready()).flatten();
+    let refused = (row == INSTALL_ROW).then(|| install.not_ready()).flatten();
     let help = match &refused {
         Some(why) => why.as_str(),
-        None if row == 4 => install_help(app.host.needs_password()),
+        None if row == INSTALL_ROW => install_help(app.host.needs_password()),
         None => "Enter goes back to this step to change it.",
     };
-    let bar = if row == 4 {
+    let bar = if row == INSTALL_ROW {
         Bar::keys(&[("Enter", "Install")])
     } else {
         Bar::keys(&[("Enter", "Change")])
     };
     let step = Step {
-        at: 4,
+        at: REVIEW,
         rows,
         help,
         red: refused.is_some(),

@@ -183,13 +183,6 @@ directory itself, so no tmpfiles.d entry is needed.
   (`--no-block`) after any transaction that installs or upgrades files
   there, so new rules are published with no Update or Repair. It skips
   when Setup never ran or is running.
-- openvibes-admin's `%posttrans`, and its `%transfiletriggerin` on
-  `/usr/bin/openvibes-agent` (an agent installed or upgraded later), run
-  `openvibes-admin helper agent-config-upgrade || :`: on a host Setup
-  configured before v0.2.7 it adds `services` to the local agent's
-  `collectors` line (only the exact line Setup wrote, only for an agent
-  rpm reports as 0.2.2 or later) and queues a try-restart of the agent; it
-  never fails the transaction.
 - `openvibes-maintenance.timer` → `openvibes-maintenance.service`: daily
   (randomized within one hour, catches up after downtime) runs
   `openvibes-admin maintenance` as `openvibes-admin`, with the same hardening.
@@ -389,7 +382,7 @@ firewall.
 Update through Setup: the TUI's Setup tab, `u`, or `sudo openvibes-admin
 setup --update [--backup PATH]`. It offers a database backup, stops the
 running OpenVIBES units, upgrades exactly the installed OpenVIBES packages
-(the agent on this host too), migrates, and starts what was running
+migrates, and starts what was running
 ([openvibes-admin.md](openvibes-admin.md), "Setup command"). A plain OS
 update should leave them out (`dnf upgrade --exclude='openvibes-*'`); the
 manual procedure is below. Remove through Setup's `x` or `setup

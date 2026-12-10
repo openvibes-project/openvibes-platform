@@ -10,13 +10,13 @@ use platform_host::{
 
 use super::{Ctx, plan::Component};
 
-/// The platform packages; the rules and agent packages have their own steps.
+/// The platform packages; the rules package has its own step.
 fn platform_packages<R: Runner>(ctx: &Ctx<R>) -> Vec<&'static str> {
     let mut names: Vec<&'static str> = ctx
         .plan
         .components
         .iter()
-        .filter(|c| !matches!(c, Component::Rules | Component::Agent))
+        .filter(|c| **c != Component::Rules)
         .flat_map(|c| c.packages())
         .copied()
         .collect();
@@ -340,7 +340,7 @@ mod tests {
         let fake = Fake::new("packages-repo");
         fake.answer(&["/usr/bin/rpm"], 1, "");
         fake.answer(&["/usr/bin/dnf", "install"], 0, "");
-        let plan = plan(&[Ingest, Console, Vulns, Rules, Agent, Distribution]);
+        let plan = plan(&[Ingest, Console, Vulns, Rules, Distribution]);
         let state = run_step(&fake.ctx(&plan), Step::Packages);
         assert!(matches!(state, StepState::Done(_)), "{state:?}");
         assert_eq!(

@@ -34,13 +34,13 @@ fn temp(name: &str) -> PathBuf {
 fn a_plan_is_sorted_saved_and_loaded() {
     use Component::*;
     let plan = args(
-        &[Agent, Ingest, Vulns, Ingest],
+        &[Vulns, Ingest, Vulns, Ingest],
         "platform.example.com",
         &["10.0.0.5"],
     )
     .plan(Some("alice".into()))
     .unwrap();
-    assert_eq!(plan.components, [Ingest, Vulns, Agent]);
+    assert_eq!(plan.components, [Ingest, Vulns]);
     assert_eq!(
         plan.names(),
         ["platform.example.com", "10.0.0.5", "localhost", "127.0.0.1"]
@@ -60,6 +60,30 @@ fn a_plan_is_sorted_saved_and_loaded() {
     )
     .unwrap();
     assert!(Plan::load(&root).is_err(), "unknown fields are refused");
+}
+
+/// Decision #750: a plan saved with the agent still reads, without it;
+/// any other unknown component is still refused.
+#[test]
+fn a_saved_agent_is_dropped_and_other_names_refused() {
+    let root = temp("retired");
+    let file = root.join("etc/openvibes/setup.toml");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let plan = |components: &str| {
+        format!(
+            "components = [{components}]\nhostname = \"a\"\nca = \"quick\"\nconsole_port = 443\ningest_port = 18423\ndistribution_port = 18424\n"
+        )
+    };
+    std::fs::write(&file, plan("\"ingest\", \"agent\", \"rules\"")).unwrap();
+    assert_eq!(
+        Plan::load(&root).unwrap().components,
+        [Component::Ingest, Component::Rules]
+    );
+    std::fs::write(&file, plan("\"ingest\", \"sensor\"")).unwrap();
+    assert!(
+        Plan::load(&root).is_err(),
+        "an unknown component is refused"
+    );
 }
 
 #[test]

@@ -61,14 +61,14 @@ Sign in as the administrator, at the machine or over SSH
 shell, and the first time they open on **Setup**.
 
 Setup offers **Quick install** (ingest, console, distribution,
-vulnerabilities, rules and an agent on this host, with OpenVIBES' own CA
-and the default ports) and **Choose what to install** (five steps: optional
-parts, names, certificates, ports, review; use it for your own CA or
+vulnerabilities and rules, with OpenVIBES' own CA and the default ports)
+and **Choose what to install** (four steps: names, certificates, ports,
+review; use it for your own CA or
 another SSH port). The defaults are right for a first install: enter the
 hostname the other hosts will use to reach the appliance and choose
 `Install`. Setup shows each step as it runs: packages, PostgreSQL,
-database, CA, certificates, console, services, firewall, baseline rules,
-agent and readiness. If a step fails, fix the cause and press `Enter` (Try
+database, CA, certificates, console, services, firewall, baseline rules
+and readiness. The agent is never installed on the appliance itself. If a step fails, fix the cause and press `Enter` (Try
 again) to continue from it.
 
 **The CA's root key.** With OpenVIBES' own CA (the default), Setup writes
@@ -78,16 +78,9 @@ issue a new intermediate certificate later, so copy it to offline storage,
 for example with `sftp NAME@APPLIANCE`, and then delete it from the
 appliance. Without it, a new CA means re-enrolling every agent.
 
-**Your own CA.** Choose what to install, step 3, makes a request for your
+**Your own CA.** Choose what to install, step 2, makes a request for your
 CA to sign and also saves it as `~/openvibes-intermediate.csr`. It's
 public, and OpenVIBES removes it once the CA is installed.
-
-**The assistant (optional, early beta).** Tick the assistant under
-*Optional* in Choose what to install to get the console's chat assistant.
-The last step downloads its model (2.7 GB, from Hugging Face; the Assistant
-line's help gives the model's licence), so this needs internet. If the
-download fails, the assistant stays off and Setup still finishes. To add it
-later: Maintenance › Optional parts, tick Assistant, then Apply.
 
 **Internet lookups (optional, off).** The assistant can look up public
 security references (level 1) and search the web through your own SearXNG
@@ -175,8 +168,8 @@ Ports screen) and closes every other port.
 ## Next
 
 - Other hosts: repeat step 4; **Hosts** lists them all.
-- Check, repair, update, change components or uninstall: Maintenance
-  (Update, Repair, Optional parts, Uninstall).
+- Check, repair, update or uninstall: Maintenance (Update, Repair,
+  Uninstall).
 - Services and configuration: the Services and Configuration tabs. Install
   added you to `openvibes-operators`; log in again before using them.
 - Hosts without network access: the agent writes an export file; loading it

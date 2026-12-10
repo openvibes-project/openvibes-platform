@@ -12,7 +12,7 @@ use ratatui::{
 
 use super::{Ca, Install, Stage, fields};
 use crate::{
-    setup::plan::{CaMode, Component},
+    setup::plan::CaMode,
     tui::{
         app::{App, Key},
         nav::{Nav, Screen},
@@ -27,7 +27,14 @@ use crate::{
     },
 };
 
-pub(super) const STEPS: [&str; 5] = ["Optional", "Names", "Certificates", "Ports", "Review"];
+pub(super) const STEPS: [&str; 4] = ["Names", "Certificates", "Ports", "Review"];
+/// The steps, as `Stage::Step` counts them.
+pub(super) const NAMES: u8 = 0;
+pub(super) const CERTS: u8 = 1;
+pub(super) const PORTS: u8 = 2;
+pub(super) const REVIEW: u8 = 3;
+/// Review's Install row (after Names, Certificates and Ports).
+pub(super) const INSTALL_ROW: usize = 3;
 
 /// `✓ done · ● current · ○ to come`.
 fn steps_line(t: &Theme, at: u8) -> Line<'static> {
@@ -88,19 +95,6 @@ pub(super) fn draw_step<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>,
     frame.render_widget(Paragraph::new(lines), area);
 }
 
-/// A checkbox row: `[x]` in green when ticked.
-pub(super) fn check_row(t: &Theme, on: bool, name: &str, value: &str) -> Row {
-    let mark = if on {
-        Span::styled("[x]", t.green())
-    } else {
-        Span::raw("[ ]")
-    };
-    Row::Entry {
-        name: vec![mark, Span::raw(format!(" {name}"))],
-        value: vec![Span::styled(value.to_owned(), t.dim())],
-    }
-}
-
 /// A field's value, with the cursor while it is typed.
 pub(super) fn typed(text: &str, typing: bool) -> String {
     format!("{text}{}", if typing { "█" } else { "" })
@@ -127,13 +121,13 @@ impl Install {
     /// The field typed in place at `step`'s `row`.
     fn step_field(&mut self, step: u8, row: usize) -> Option<&mut String> {
         match (step, row) {
-            (1, 0) => Some(&mut self.hostname),
-            (1, 1) => Some(&mut self.sans),
-            (2, 3) if self.ca == Ca::OpenVibes => Some(&mut self.root_key_out),
-            (3, 0) => Some(&mut self.console_port),
-            (3, 1) => Some(&mut self.ingest_port),
-            (3, 2) => Some(&mut self.distribution_port),
-            (3, 4) => Some(&mut self.ssh_port),
+            (NAMES, 0) => Some(&mut self.hostname),
+            (NAMES, 1) => Some(&mut self.sans),
+            (CERTS, 3) if self.ca == Ca::OpenVibes => Some(&mut self.root_key_out),
+            (PORTS, 0) => Some(&mut self.console_port),
+            (PORTS, 1) => Some(&mut self.ingest_port),
+            (PORTS, 2) => Some(&mut self.distribution_port),
+            (PORTS, 4) => Some(&mut self.ssh_port),
             _ => None,
         }
     }
@@ -143,7 +137,6 @@ impl Install {
     /// key written since, or kept by Remove everything, is taken).
     pub(super) fn fill_from(&mut self, text: &str) -> Result<(), String> {
         let plan = toml::from_str::<crate::setup::plan::Plan>(text).map_err(|e| e.to_string())?;
-        self.agent = plan.components.contains(&Component::Agent);
         self.hostname = plan.hostname;
         self.sans = plan.sans.join(", ");
         self.ca_chosen = true;
@@ -165,48 +158,14 @@ impl Install {
 
 pub(super) fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>, at: u8) {
     match at {
-        0 => draw_optional(frame, head, app),
-        1 => draw_names(frame, head, app),
-        2 => super::certs::draw(frame, head, app),
-        3 => super::review::draw_ports(frame, head, app),
+        NAMES => draw_names(frame, head, app),
+        CERTS => super::certs::draw(frame, head, app),
+        PORTS => super::review::draw_ports(frame, head, app),
         _ => super::review::draw_review(frame, head, app),
     }
 }
 
-/// Step 1: only the optional parts; the core is always installed.
-fn draw_optional<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
-    let t = &app.theme;
-    let install = &app.install;
-    let row = app.nav.row;
-    let help = [
-        "Untick only if this server must not run an agent.",
-        "Go on to the names this host is reached by.",
-    ][row.min(1)];
-    let step = Step {
-        at: 0,
-        rows: vec![
-            check_row(
-                t,
-                install.agent,
-                "Agent on this host",
-                "watch this host too",
-            ),
-            Row::entry("Next", "names"),
-        ],
-        // A #87 plan that did not read says why here.
-        help: install.error.as_deref().unwrap_or(help),
-        red: install.error.is_some(),
-        bar: if row == 1 {
-            Bar::keys(&[("Enter", "Next")])
-        } else {
-            Bar::keys(&[("Space", "Select/deselect"), ("Enter", "Confirm")])
-        },
-        width: 26,
-    };
-    draw_step(frame, head, app, step);
-}
-
-/// Step 2: the names, edited in place; a bad one is flagged in red.
+/// Step 1: the names, edited in place; a bad one is flagged in red.
 fn draw_names<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
     let install = &app.install;
     let row = app.nav.row;
@@ -224,14 +183,17 @@ fn draw_names<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
         "Go on to the certificates.",
     ][row.min(2)];
     let step = Step {
-        at: 1,
+        at: NAMES,
         rows: vec![
             Row::entry("Host name", &typed(&install.hostname, typing(0))),
             Row::entry("Other names", &typed_or(&install.sans, typing(1), "none")),
             Row::entry("Next", "certificates"),
         ],
-        help: flagged.as_deref().unwrap_or(help),
-        red: flagged.is_some(),
+        // A #87 plan that did not read says why here.
+        help: (install.error.as_deref())
+            .or(flagged.as_deref())
+            .unwrap_or(help),
+        red: install.error.is_some() || flagged.is_some(),
         bar: name_bar(install.editing.is_some(), row, 2, "Next"),
         width: 22,
     };
@@ -250,25 +212,25 @@ pub(super) fn name_bar(editing: bool, row: usize, next_row: usize, next: &str) -
 }
 
 impl<H: Host> App<H> {
-    /// A step's keys; step 3 has its own (`certs_key`).
+    /// A step's keys; Certificates has its own (`certs_key`).
     pub(super) fn step_key(&mut self, at: u8, key: Key) {
         if self.install.editing.is_some() {
             return self.field_key(at, key);
         }
-        if at == 2 {
+        if at == CERTS {
             return self.certs_key(key);
         }
         // The appliance's Ports has SSH under Network devices (#561).
-        let ssh = at == 3 && self.host.is_appliance();
+        let ssh = at == PORTS && self.host.is_appliance();
         let count = match at {
-            0 => 2,
-            1 | 2 => 3,
-            _ if ssh => 6,
-            _ => 5,
+            NAMES => 3,
+            PORTS if ssh => 6,
+            PORTS => 5,
+            _ => INSTALL_ROW + 1,
         };
         let row = self.nav.row;
         // Ports: a digit on any port row starts typing that port afresh.
-        if let (3, Key::Char(c)) = (at, &key)
+        if let (PORTS, Key::Char(c)) = (at, &key)
             && c.is_ascii_digit()
             && (row < 3 || (ssh && row == 4))
         {
@@ -283,25 +245,25 @@ impl<H: Host> App<H> {
         }
         match (at, key, row) {
             (_, Key::Esc, _) => self.step_back(at),
-            (0, Key::Char(' '), 0) => self.install.agent = !self.install.agent,
-            (0, Key::Enter, 0) => self.nav.row = 1,
-            (1, Key::Enter, 0 | 1) => self.edit(at),
-            (1, Key::Enter, 2)
+            (NAMES, Key::Enter, 0 | 1) => self.edit(at),
+            (NAMES, Key::Enter, 2)
                 if fields::check_names(&self.install.hostname, &self.install.sans).is_ok() =>
             {
                 self.next_step(at)
             }
-            (3, Key::Enter, 0..=2) if self.install.proposed[row].is_some() => {
+            (PORTS, Key::Enter, 0..=2) if self.install.proposed[row].is_some() => {
                 self.install.proposed[row] = None;
             }
-            (3, Key::Enter, 0..=2) => self.edit(at),
-            (3, Key::Enter, 4) if ssh => self.edit(at),
-            (4, Key::Enter, 0..=3) => {
+            (PORTS, Key::Enter, 0..=2) => self.edit(at),
+            (PORTS, Key::Enter, 4) if ssh => self.edit(at),
+            (REVIEW, Key::Enter, 0..=2) => {
                 self.nav.row = 0;
                 self.nav.screen = Screen::Install(Stage::Step(row as u8));
             }
-            (4, Key::Enter, 4) if self.install.not_ready().is_none() => self.start_install(),
-            (0 | 3, Key::Enter, r) if r == count - 1 => self.next_step(at),
+            (REVIEW, Key::Enter, INSTALL_ROW) if self.install.not_ready().is_none() => {
+                self.start_install();
+            }
+            (PORTS, Key::Enter, r) if r == count - 1 => self.next_step(at),
             _ => {}
         }
     }
@@ -311,7 +273,7 @@ impl<H: Host> App<H> {
         let row = self.nav.row;
         if let Some(text) = self.install.step_field(at, row) {
             self.install.editing = Some(text.clone());
-            if at == 3 {
+            if at == PORTS {
                 self.install.port_check = Some(self.install.port_check(&self.host, row));
             }
         }
@@ -329,21 +291,25 @@ impl<H: Host> App<H> {
             self.install.editing = None;
             return;
         };
-        let max = if at == 2 { 4096 } else { 253 };
+        let max = if at == CERTS { 4096 } else { 253 };
         match key {
             Key::Char(c)
-                if !c.is_control() && text.len() < max && (at != 3 || c.is_ascii_digit()) =>
+                if !c.is_control() && text.len() < max && (at != PORTS || c.is_ascii_digit()) =>
             {
-                text.push(if at == 1 { c.to_ascii_lowercase() } else { c });
+                text.push(if at == NAMES {
+                    c.to_ascii_lowercase()
+                } else {
+                    c
+                });
             }
             Key::Backspace => {
                 text.pop();
             }
             Key::ClearLine => text.clear(),
-            Key::Enter if at == 3 && !port_ok => {}
+            Key::Enter if at == PORTS && !port_ok => {}
             Key::Enter => {
                 self.install.editing = None;
-                if let (3, Some(proposed)) = (at, self.install.proposed.get_mut(row)) {
+                if let (PORTS, Some(proposed)) = (at, self.install.proposed.get_mut(row)) {
                     *proposed = None;
                 }
             }
@@ -353,7 +319,7 @@ impl<H: Host> App<H> {
             }
             _ => {}
         }
-        if at == 3 && self.install.editing.is_some() {
+        if at == PORTS && self.install.editing.is_some() {
             self.install.port_check = Some(self.install.port_check(&self.host, row));
         }
     }
@@ -362,7 +328,7 @@ impl<H: Host> App<H> {
         self.install.error = None;
         self.nav.screen = Screen::Install(Stage::Step(at + 1));
         // Review opens on Install.
-        self.nav.row = if at + 1 == 4 { 4 } else { 0 };
+        self.nav.row = if at + 1 == REVIEW { INSTALL_ROW } else { 0 };
     }
 
     /// Esc: a step back; from step 1, Welcome on a fresh host and Home
@@ -370,8 +336,8 @@ impl<H: Host> App<H> {
     pub(super) fn step_back(&mut self, at: u8) {
         self.nav.row = 0;
         match at {
-            0 if self.host.is_set_up() => self.nav = Nav::new(Screen::Home),
-            0 => self.nav.screen = Screen::Install(Stage::Welcome),
+            NAMES if self.host.is_set_up() => self.nav = Nav::new(Screen::Home),
+            NAMES => self.nav.screen = Screen::Install(Stage::Welcome),
             _ => self.nav.screen = Screen::Install(Stage::Step(at - 1)),
         }
     }
@@ -379,7 +345,7 @@ impl<H: Host> App<H> {
     /// #87: opens step 1, filled from `setup.toml`; a plan that does not
     /// read keeps the defaults and says why.
     pub(in crate::tui) fn open_steps_from_plan(&mut self) {
-        self.nav = Nav::new(Screen::Install(Stage::Step(0)));
+        self.nav = Nav::new(Screen::Install(Stage::Step(NAMES)));
         let filled = self
             .host
             .setup_plan()

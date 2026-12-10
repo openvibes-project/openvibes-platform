@@ -85,7 +85,6 @@ pub enum Stage {
 
 /// What the operator chose; the core is always installed.
 pub struct Install {
-    pub agent: bool,
     pub hostname: String,
     /// Other names, comma separated.
     pub sans: String,
@@ -158,14 +157,13 @@ pub struct Install {
 impl Install {
     pub fn new(hostname: String, home: Option<String>) -> Install {
         Install {
-            agent: true,
             hostname,
             sans: String::new(),
             ca: Ca::Own,
             ca_chosen: false,
             root_key_out: fields::default_root_key(home.as_deref()),
             home,
-            origin: Stage::Step(4),
+            origin: Stage::Step(steps::REVIEW),
             proposed: [None, None, None],
             copy: None,
             cert: None,
@@ -197,7 +195,7 @@ impl Install {
 
     /// The arguments of `setup-plan`.
     pub fn plan_args(&self) -> Vec<String> {
-        let mut parts = vec![
+        let parts = [
             Component::Ingest,
             Component::Console,
             Component::Distribution,
@@ -205,9 +203,6 @@ impl Install {
             Component::Rules,
             Component::Signer,
         ];
-        if self.agent {
-            parts.push(Component::Agent);
-        }
         let names: Vec<&str> = parts.iter().map(|c| c.name()).collect();
         let mut args = vec![
             "--components".into(),
@@ -247,7 +242,7 @@ impl Install {
     }
 
     /// The install as rows: the plan first (inside Packages), then the
-    /// steps, the agent only when ticked.
+    /// steps.
     pub fn work(&self) -> Work {
         let one = |title: &str, steps: &[Step]| {
             (
@@ -268,9 +263,6 @@ impl Install {
             one("Firewall", &[Step::Firewall]),
             one("Baseline rules", &[Step::Rules]),
         ];
-        if self.agent {
-            rows.push(one("Agent on this host", &[Step::Agent]));
-        }
         rows.push(one("Ready", &[Step::Ready]));
         Work::grouped(Kind::Install, rows)
     }
@@ -281,7 +273,10 @@ pub(super) fn location(stage: Stage) -> String {
     let certs = " · Install › Certificates ›";
     match stage {
         Stage::Quick => " · Install › Quick install".into(),
-        Stage::Step(at) => format!(" · Install › {}", steps::STEPS[usize::from(at.min(4))]),
+        Stage::Step(at) => format!(
+            " · Install › {}",
+            steps::STEPS[usize::from(at.min(steps::REVIEW))]
+        ),
         Stage::Request => format!("{certs} Request"),
         Stage::Add(Which::Signed) => format!("{certs} Signed certificate"),
         Stage::Add(Which::Root) => format!("{certs} Your CA's certificate"),

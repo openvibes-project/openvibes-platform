@@ -355,28 +355,6 @@ fn an_uninstall_runs_after_a_half_done_update() {
 }
 
 #[test]
-fn uninstall_after_a_half_done_update_starts_the_agent_again() {
-    let fake = Fake::new("remove-after-update-agent");
-    update_mark(&fake);
-    fake.file("/run/openvibes-admin/update-agent", "");
-    fake.file(
-        "/run/openvibes-admin/update-active",
-        "openvibes-agent.service\n",
-    );
-    fake.answer(
-        &["/usr/bin/systemctl", "start", "openvibes-agent.service"],
-        0,
-        "",
-    );
-    let plan = plan(&[Ingest]);
-    let stop = run(&fake.ctx(&plan), RemoveStep::Stop, &args(&[Ingest], None));
-    assert!(matches!(stop, StepState::Done(_)), "{stop:?}");
-    assert!(fake.called(&["/usr/bin/systemctl", "start", "openvibes-agent.service"]));
-    assert!(!fake.root.join("run/openvibes-admin/update-active").exists());
-    assert!(!fake.root.join("run/openvibes-admin/update-agent").exists());
-}
-
-#[test]
 fn backup_without_a_server_says_untick_it() {
     let fake = Fake::new("remove-backup-no-server");
     fake.answer(
@@ -433,40 +411,15 @@ fn remove_everything_without_a_server_keeps_the_data_folder() {
 }
 
 #[test]
-fn abandoning_an_update_between_stop_and_start_starts_only_the_agent() {
+fn abandoning_an_update_between_stop_and_start_starts_nothing() {
     let fake = Fake::new("remove-after-update-no-pending");
     update_mark(&fake);
     fake.file(
         "/run/openvibes-admin/update-active",
-        "openvibes-agent.service\nopenvibes-ingest.service\n",
-    );
-    fake.answer(
-        &["/usr/bin/systemctl", "start", "openvibes-agent.service"],
-        0,
-        "",
+        "openvibes-ingest.service\n",
     );
     let plan = plan(&[Ingest]);
     let stop = run(&fake.ctx(&plan), RemoveStep::Stop, &args(&[Ingest], None));
-    assert!(matches!(stop, StepState::Done(_)), "{stop:?}");
-    assert!(fake.called(&["/usr/bin/systemctl", "start", "openvibes-agent.service"]));
-    assert!(!fake.called(&["/usr/bin/systemctl", "start", "openvibes-ingest.service"]));
-    assert!(!fake.root.join("run/openvibes-admin/update-active").exists());
-}
-
-#[test]
-fn abandoning_an_update_does_not_start_an_agent_this_uninstall_removes() {
-    let fake = Fake::new("remove-after-update-agent-removed");
-    update_mark(&fake);
-    fake.file(
-        "/run/openvibes-admin/update-active",
-        "openvibes-agent.service\nopenvibes-ingest.service\n",
-    );
-    let plan = plan(&[Ingest, Agent]);
-    let stop = run(
-        &fake.ctx(&plan),
-        RemoveStep::Stop,
-        &args(&[Ingest, Agent], None),
-    );
     assert!(matches!(stop, StepState::Done(_)), "{stop:?}");
     assert!(!fake.called(&["/usr/bin/systemctl", "start"]));
     assert!(!fake.root.join("run/openvibes-admin/update-active").exists());

@@ -9,10 +9,10 @@ use super::steps_tests::{down, steps};
 
 #[test]
 fn only_the_appliance_asks_for_the_ssh_port() {
-    let app = steps(3);
+    let app = steps(super::steps::PORTS);
     assert!(!screen(&app).contains("SSH"), "{}", screen(&app));
 
-    let mut app = steps(3);
+    let mut app = steps(super::steps::PORTS);
     app.host.appliance.set(true);
     down(&mut app, 4);
     let text = screen(&app);
@@ -43,13 +43,13 @@ fn only_the_appliance_asks_for_the_ssh_port() {
     app.key(Key::Enter);
     assert_eq!(
         app.nav.screen,
-        crate::tui::nav::Screen::Install(super::Stage::Step(4))
+        crate::tui::nav::Screen::Install(super::Stage::Step(super::steps::REVIEW))
     );
     assert!(screen(&app).contains("SSH 2222"), "{}", screen(&app));
 }
 
 #[test]
 fn the_default_ssh_port_is_not_passed() {
-    let app = steps(3);
+    let app = steps(super::steps::PORTS);
     assert!(!app.install.plan_args().contains(&"--ssh-port".to_owned()));
 }

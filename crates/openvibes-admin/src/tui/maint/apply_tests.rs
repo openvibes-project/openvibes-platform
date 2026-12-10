@@ -1,4 +1,4 @@
-//! What Optional parts, Ports and addresses and Names share before they
+//! What Ports and addresses and Names share before they
 //! ask: other work running, an older plan, a plan changed meanwhile, and
 //! the menu when the plan cannot be read.
 
@@ -17,11 +17,6 @@ fn changed(page: Page) -> App<SetupHost> {
     let mut app = set_up(vec![]);
     app.open_page(page);
     match page {
-        Page::Parts => {
-            app.nav.row = 0;
-            app.key(Key::Char(' '));
-            app.nav.row = 1;
-        }
         Page::Ports => {
             app.nav.row = 1;
             app.key(Key::Enter);
@@ -43,7 +38,7 @@ fn changed(page: Page) -> App<SetupHost> {
     app
 }
 
-const PAGES: [Page; 3] = [Page::Parts, Page::Ports, Page::Names];
+const PAGES: [Page; 2] = [Page::Ports, Page::Names];
 
 fn refused(app: &App<SetupHost>, want: &str, page: Page) {
     assert!(app.question.is_none() && app.asking.is_none(), "{page:?}");
@@ -120,8 +115,9 @@ fn the_menu_says_an_unreadable_plan_cannot_be_read() {
     app.host.plan = "not a plan".into();
     app.nav.go(Screen::Maintenance);
     let text = screen(&app);
-    for name in ["Optional parts", "Ports and addresses"] {
-        let line = text.lines().find(|l| l.contains(name)).unwrap();
-        assert!(line.contains("cannot be read"), "{line}");
-    }
+    let line = text
+        .lines()
+        .find(|l| l.contains("Ports and addresses"))
+        .unwrap();
+    assert!(line.contains("cannot be read"), "{line}");
 }

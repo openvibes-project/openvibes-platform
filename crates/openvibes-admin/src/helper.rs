@@ -44,7 +44,7 @@ pub enum HelperCommand {
     /// Checks one Setup step and runs it unless it is done.
     SetupStep {
         /// packages, postgres, operators, database, schema, ca,
-        /// certificates, console, services, firewall, rules, agent, ready.
+        /// certificates, console, services, firewall, rules, ready.
         step: String,
         /// Repair: never makes a new CA.
         #[arg(long)]
@@ -70,9 +70,6 @@ pub enum HelperCommand {
     /// Applies pending schema migrations after a package upgrade, backing up
     /// first when one changes stored data (run by openvibes-migrate.service).
     UpgradeMigrate,
-    /// Adds the services collector to the list an older Setup wrote for the
-    /// local agent (run by the package after an upgrade); exit 0.
-    AgentConfigUpgrade,
     /// Gives the console's `admin` a new one-time password, unlocked and
     /// enabled; prints `done<TAB>PASSWORD` (Console sign-in, break-glass).
     AdminReset,
@@ -180,7 +177,6 @@ enum Verb {
     UnitFile(Unit, bool),
     RulesApply,
     UpgradeMigrate,
-    AgentConfigUpgrade,
     CertificatesRenew,
     AdminReset,
     SsoOff,
@@ -247,7 +243,6 @@ fn verb(command: &HelperCommand) -> Result<Verb, String> {
         }
         HelperCommand::RulesApply => Verb::RulesApply,
         HelperCommand::UpgradeMigrate => Verb::UpgradeMigrate,
-        HelperCommand::AgentConfigUpgrade => Verb::AgentConfigUpgrade,
         HelperCommand::CertificatesRenew => Verb::CertificatesRenew,
         HelperCommand::AdminReset => Verb::AdminReset,
         HelperCommand::SsoOff => Verb::SsoOff,
@@ -352,7 +347,6 @@ pub fn run(command: &HelperCommand) -> ExitCode {
         Verb::RulesApply => crate::setup::rules_apply(),
         Verb::CertificatesRenew => crate::setup::renew(),
         Verb::UpgradeMigrate => crate::setup::upgrade_migrate(),
-        Verb::AgentConfigUpgrade => crate::setup::agent_config_upgrade(),
         Verb::AdminReset => crate::setup::admin_reset::run(),
         Verb::SsoOff => crate::setup::sso_off::run(),
         Verb::PasswordsOn => crate::setup::sso_off::run_as_admin(&["sso", "passwords-on"]),

@@ -193,7 +193,7 @@ impl<H: Host> App<H> {
         install.import_done = None;
         self.nav.pop();
         // Step 3's rows start at CERT; Maintenance's Replace page at the top.
-        let first = if self.nav.screen == Screen::Install(Stage::Step(2)) {
+        let first = if self.nav.screen == Screen::Install(Stage::Step(super::steps::CERTS)) {
             CERT
         } else {
             0

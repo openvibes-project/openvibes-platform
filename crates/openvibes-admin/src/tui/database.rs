@@ -2,10 +2,7 @@
 //! the admin CLI as `openvibes-admin` through the host, so they keep its
 //! peer login, schema checks and audit log.
 
-use std::{
-    path::Path,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
 use platform_host::{Database, DiskUse, Host, HostError, ServiceStatus};
@@ -220,21 +217,6 @@ pub fn chain_check(
     crate::setup::pki_import::lost(ours.as_ref().ok()?, &root).map(|text| check(true, text))
 }
 
-/// Health's line for [`audit_off`](crate::setup::audit_off), when it applies.
-pub fn audit_check(rules: &str) -> Option<Check> {
-    crate::setup::audit_off(rules).then(|| {
-        check(
-            true,
-            format!(
-                "threat alarms can't fire: {} has `-a task,never` (syscall auditing off). \
-                 Comment that line out in /etc/audit/rules.d/audit.rules and run `augenrules --load`: \
-                 new logins and restarted services are watched; a reboot covers everything",
-                crate::setup::AUDIT_RULES
-            ),
-        )
-    })
-}
-
 /// One `rules list` line (`SET vN keys K expires TIME [flags]`, rules.rs):
 /// the current bundle's expiry. Sets that are retired or have no bundle
 /// are left out.
@@ -400,14 +382,6 @@ pub fn health_checks<H: Host>(host: &H) -> Vec<Check> {
     health.extend(chain_check(&certificates, host.root_and_chain()));
     if let Some(files) = host.signer() {
         health.extend(signer_checks(&files));
-    }
-    // Readable as root only; as another user the line is left out. Only
-    // an agent reading kernel audit (its exec rule in rules.d) cares: an
-    // eBPF host's agent does not.
-    if Path::new(crate::setup::AGENT_AUDIT_RULE).exists()
-        && let Ok(rules) = std::fs::read_to_string(crate::setup::AUDIT_RULES)
-    {
-        health.extend(audit_check(&rules));
     }
     health.sort_by_key(|check| !check.problem);
     health

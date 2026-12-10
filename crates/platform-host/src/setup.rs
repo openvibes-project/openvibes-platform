@@ -24,13 +24,12 @@ pub enum Step {
     Services,
     Firewall,
     Rules,
-    Agent,
     Ready,
 }
 
 impl Step {
     /// Every step, in order.
-    pub const ALL: [Step; 13] = [
+    pub const ALL: [Step; 12] = [
         Step::Packages,
         Step::Postgres,
         Step::Operators,
@@ -42,7 +41,6 @@ impl Step {
         Step::Services,
         Step::Firewall,
         Step::Rules,
-        Step::Agent,
         Step::Ready,
     ];
 
@@ -61,7 +59,6 @@ impl Step {
             Step::Services => "services",
             Step::Firewall => "firewall",
             Step::Rules => "rules",
-            Step::Agent => "agent",
             Step::Ready => "ready",
         }
     }
@@ -81,7 +78,6 @@ impl Step {
             Step::Services => "Start services",
             Step::Firewall => "Firewall",
             Step::Rules => "Baseline rules",
-            Step::Agent => "Agent on this host",
             Step::Ready => "Readiness",
         }
     }
