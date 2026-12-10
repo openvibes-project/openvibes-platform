@@ -315,7 +315,7 @@ impl<H: Host> App<H> {
     /// cancelled password), then Next goes to the ports.
     pub(super) fn import_next(&mut self) {
         if self.install.import_done.is_some() {
-            return self.next_step(2);
+            return self.next_step(super::steps::CERTS);
         }
         let Some(call) = self.install.import_call() else {
             return;
@@ -335,7 +335,7 @@ impl<H: Host> App<H> {
                 install.import_done = Some(out.trim_end().to_owned());
                 install.error = None;
                 install.forget_key();
-                if self.nav.screen == Screen::Install(Stage::Step(2)) {
+                if self.nav.screen == Screen::Install(Stage::Step(super::steps::CERTS)) {
                     self.nav.row = NEXT;
                 }
             }

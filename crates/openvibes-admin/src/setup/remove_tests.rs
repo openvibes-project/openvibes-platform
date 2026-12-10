@@ -166,11 +166,11 @@ fn the_admin_package_is_left_for_last() {
     let fake = Fake::new("remove-admin");
     fake.answer(&["/usr/bin/rpm", "-q", "--quiet"], 0, "");
     fake.answer(&["/usr/bin/dnf", "remove"], 0, "");
-    let plan = plan(&[Ingest, Agent]);
+    let plan = plan(&[Ingest, Vulns]);
     let state = run(
         &fake.ctx(&plan),
         RemoveStep::Packages,
-        &args(&[Ingest, Agent], None),
+        &args(&[Ingest, Vulns], None),
     );
     assert_eq!(
         fake.call(&["/usr/bin/dnf"]),
@@ -179,7 +179,7 @@ fn the_admin_package_is_left_for_last() {
             "remove",
             "-y",
             "openvibes-ingest",
-            "openvibes-agent"
+            "openvibes-vulns"
         ]
     );
     assert!(!state.detail().contains("sudo"), "{state:?}");
@@ -216,7 +216,6 @@ fn purge_drops_the_database_roles_files_and_accounts() {
     let fake = Fake::new("purge");
     fake.file("/etc/openvibes/setup.toml", "x");
     fake.file("/var/lib/openvibes-ingest/intermediate.key", "x");
-    fake.file("/etc/openvibes-agent/agent.toml", "x");
     // An install that stopped before the CA step: the request and the
     // operator's copy of it, recorded in the request folder.
     fake.file("/etc/openvibes/pki/request/intermediate.csr", "CSR");
@@ -262,7 +261,6 @@ fn purge_drops_the_database_roles_files_and_accounts() {
     );
     for gone in [
         "var/lib/openvibes-ingest",
-        "etc/openvibes-agent",
         "home/alice/r.csr",
         "etc/openvibes/pki",
         "run/openvibes-import",
@@ -449,20 +447,4 @@ fn a_half_done_remove_everything_is_never_finished_as_keep_the_data() {
     assert_eq!(fake.calls.borrow().len(), calls, "nothing ran");
     let again = run(&fake.ctx(&plan), RemoveStep::Stop, &everything);
     assert!(matches!(again, StepState::Done(_)), "{again:?}");
-}
-
-#[test]
-fn removing_the_agent_clears_the_update_agent_mark() {
-    let fake = Fake::new("remove-agent-mark");
-    fake.file("/run/openvibes-admin/update-agent", "\n");
-    fake.answer(&["/usr/bin/rpm", "-q", "--quiet", "openvibes-agent"], 0, "");
-    fake.answer(&["/usr/bin/dnf", "remove"], 0, "");
-    let plan = plan(&[Ingest, Agent]);
-    let state = run(
-        &fake.ctx(&plan),
-        RemoveStep::Packages,
-        &args(&[Ingest, Agent], None),
-    );
-    assert!(matches!(state, StepState::Done(_)), "{state:?}");
-    assert!(!fake.root.join("run/openvibes-admin/update-agent").exists());
 }

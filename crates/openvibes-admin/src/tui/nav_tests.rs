@@ -289,7 +289,6 @@ fn every_screen_has_exactly_one_empty_line_under_its_title() {
     });
     for page in [
         super::maint::Page::Os,
-        super::maint::Page::Parts,
         super::maint::Page::Ports,
         super::maint::Page::Certificates,
         super::maint::Page::SignIn,
@@ -308,7 +307,6 @@ fn the_menu_lists_the_2b1_entries_in_order() {
             "Update OpenVIBES",
             "Operating system",
             "Repair",
-            "Optional parts",
             "Ports and addresses",
             "Certificates",
             "Database",

@@ -6,7 +6,6 @@
 pub(crate) mod admin_reset;
 mod appliance_fw;
 pub(crate) mod appliance_update;
-mod auto_agent;
 mod auto_migrate;
 mod auto_rules;
 pub(crate) mod auto_update;
@@ -27,10 +26,6 @@ pub(crate) mod net;
 pub(crate) mod os;
 mod pg;
 mod pg_health;
-pub(crate) mod ssh;
-pub(crate) mod sso_off;
-pub(crate) mod time;
-pub use fleet::AGENT_AUDIT_RULE;
 pub(crate) mod pki;
 pub(crate) mod pki_console;
 pub(crate) mod pki_import;
@@ -50,7 +45,10 @@ pub(crate) mod request;
 mod run;
 #[cfg(test)]
 mod run_tests;
+pub(crate) mod ssh;
+pub(crate) mod sso_off;
 mod system;
+pub(crate) mod time;
 pub mod update;
 
 use std::{path::Path, process::ExitCode, time::Duration};
@@ -223,7 +221,6 @@ pub fn check<R: Runner>(ctx: &Ctx<R>, step: Step) -> StepState {
         Step::Services => run::services_check(ctx),
         Step::Firewall => run::firewall_check(ctx),
         Step::Rules => fleet::rules_check(ctx),
-        Step::Agent => fleet::agent_check(ctx),
         Step::Ready => run::ready_check(ctx),
     };
     result.unwrap_or_else(StepState::Failed)
@@ -243,7 +240,6 @@ pub fn apply<R: Runner>(ctx: &Ctx<R>, step: Step) -> StepState {
         Step::Services => run::services_apply(ctx),
         Step::Firewall => run::firewall_apply(ctx),
         Step::Rules => fleet::rules_apply(ctx),
-        Step::Agent => fleet::agent_apply(ctx),
         Step::Ready => run::ready_apply(ctx),
     };
     result.unwrap_or_else(StepState::Failed)
@@ -273,7 +269,6 @@ pub fn run_step<R: Runner>(ctx: &Ctx<R>, step: Step) -> StepState {
 /// Runs every step in order until one fails or waits; true when all
 /// finished.
 pub fn run_all<R: Runner>(ctx: &Ctx<R>, mut report: impl FnMut(Step, &StepState)) -> bool {
-    update::resume_agent(ctx);
     for step in Step::ALL {
         let state = run_step(ctx, step);
         report(step, &state);
@@ -371,15 +366,6 @@ pub fn update(step: UpdateStep, args: &update::UpdateArgs) -> ExitCode {
 /// `helper rules-apply`: one log line, exit 0 whatever happened.
 pub fn rules_apply() -> ExitCode {
     println!("{}", auto_rules::run(Path::new("/"), &SystemRunner));
-    ExitCode::SUCCESS
-}
-
-/// `helper agent-config-upgrade`: at most one log line, always exit 0
-/// (never blocks a package upgrade).
-pub fn agent_config_upgrade() -> ExitCode {
-    if let Some(line) = auto_agent::run(Path::new("/"), &SystemRunner) {
-        println!("openvibes-admin: {line}");
-    }
     ExitCode::SUCCESS
 }
 
@@ -631,17 +617,4 @@ pub fn quick(args: &PlanArgs) -> ExitCode {
         (false, true) => ExitCode::from(3),
         (false, false) => ExitCode::FAILURE,
     }
-}
-
-/// The rules auditd loads at boot (`augenrules` writes them here).
-pub const AUDIT_RULES: &str = "/etc/audit/audit.rules";
-
-/// True when `audit.rules` switches syscall auditing off for every task
-/// (`-a task,never`, Fedora's default): the kernel then reports no
-/// program starts, so threat alarms can never fire.
-pub fn audit_off(rules: &str) -> bool {
-    rules.lines().any(|line| {
-        let mut words = line.split_whitespace();
-        words.next() == Some("-a") && matches!(words.next(), Some("task,never" | "never,task"))
-    })
 }

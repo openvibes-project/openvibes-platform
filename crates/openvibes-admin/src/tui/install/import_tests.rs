@@ -33,7 +33,7 @@ pub(super) fn chain() -> String {
 
 /// Step 3 with Import from your PKI chosen.
 pub(super) fn import() -> App<SetupHost> {
-    let mut app = steps(2);
+    let mut app = steps(super::steps::CERTS);
     app.key(Key::Down);
     app.key(Key::Char(' '));
     assert_eq!(app.install.ca, Ca::Import);
@@ -54,7 +54,10 @@ pub(super) fn with_chain() -> App<SetupHost> {
     let mut app = import();
     paste(&mut app, Which::Cert, &chain());
     app.key(Key::Enter);
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(2)));
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::CERTS))
+    );
     app
 }
 
@@ -67,14 +70,17 @@ fn with_both(reply: Result<String, HostError>) -> App<SetupHost> {
     answer(&app, reply);
     paste(&mut app, Which::Key, OURS_KEY);
     app.key(Key::Enter);
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(2)));
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::CERTS))
+    );
     assert!(screen(&app).contains("Your password (sudo)"));
     app
 }
 
 #[test]
 fn import_is_the_second_choice() {
-    let mut app = steps(2);
+    let mut app = steps(super::steps::CERTS);
     let text = screen(&app);
     let at = |s: &str| text.find(s).unwrap_or_else(|| panic!("{s}\n{text}"));
     assert!(at("( ) Your own CA") < at("( ) Import from your PKI"));
@@ -120,7 +126,10 @@ fn pasting_the_chain_fills_the_certificate_row() {
         assert!(text.contains(line), "{line}\n{text}");
     }
     app.key(Key::Enter);
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(2)));
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::CERTS))
+    );
     let text = screen(&app);
     assert!(text.contains("✓ added · Lime Lab OpenVIBES CA"), "{text}");
     assert!(calls(&app).is_empty(), "nothing is sent before Next");
@@ -185,7 +194,10 @@ fn a_locked_key_asks_its_password_in_the_bar() {
     );
     assert!(text.contains("Enter  Use it"), "{text}");
     app.key(Key::Enter);
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(2)));
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::CERTS))
+    );
     assert!(
         screen(&app).contains("✓ added · matches the certificate"),
         "{}",
@@ -238,7 +250,10 @@ fn both_added_sends_the_bundle_on_stdin_at_once_and_next_moves_on() {
         "{text}"
     );
     app.key(Key::Enter);
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(3)));
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::PORTS))
+    );
     assert_eq!(calls(&app).len(), 1);
 }
 
@@ -259,7 +274,10 @@ fn a_refused_import_keeps_both_rows() {
     assert!(app.install.import_done.is_none());
     assert!(text.contains("✓ added · Lime Lab OpenVIBES CA"), "{text}");
     assert!(text.contains("✓ added · matches the certificate"), "{text}");
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(2)));
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::CERTS))
+    );
 }
 
 /// A wrong sudo password, then Esc: the run stops and keeps no key; Next
@@ -312,14 +330,17 @@ fn leaving_import_forgets_the_key() {
     let mut app = with_both(Ok(IMPORTED.into()));
     app.key(Key::Esc);
     app.key(Key::Esc);
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(1)));
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::NAMES))
+    );
     // The certificate stays; its key is added again.
     assert!(app.install.imported.as_ref().unwrap().key.is_none());
 }
 
 #[test]
 fn choosing_openvibes_still_edits_the_root_key_row() {
-    let mut app = steps(2);
+    let mut app = steps(super::steps::CERTS);
     down(&mut app, 2);
     app.key(Key::Char(' '));
     assert_eq!(app.install.ca, Ca::OpenVibes);

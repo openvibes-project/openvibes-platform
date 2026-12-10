@@ -144,7 +144,7 @@ fn three_wrong_passwords_open_no_shell() {
 fn no_shell_while_work_runs() {
     let mut app = menu(vec![]);
     app.host.root = true;
-    // An Optional parts install runs in the background (its worker never ends).
+    // A Maintenance run works in the background (its worker never ends).
     let keep = Rc::new(RefCell::new(None));
     let held = keep.clone();
     app.worker = Some(Box::new(move |_work, _from, _secret| {
@@ -152,11 +152,11 @@ fn no_shell_while_work_runs() {
         *held.borrow_mut() = Some(tx);
         rx
     }));
-    let parts = Kind::Parts {
-        what: "Installing the agent".into(),
-        done: "Agent installed".into(),
+    let ports = Kind::Ports {
+        what: "Moving ports".into(),
+        done: "Ports moved".into(),
     };
-    app.begin(Work::new(parts, vec![Call::Status]), 0);
+    app.begin(Work::new(ports, vec![Call::Status]), 0);
     assert!(app.run.as_ref().is_some_and(|r| r.running()));
     yes(&mut app);
     let text = screen(&app);

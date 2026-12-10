@@ -8,7 +8,7 @@ use crate::tui::{
     script_host::{SetupHost, screen, set_up, type_text},
 };
 
-const ALL: &str = "--components ingest,console,distribution,vulns,rules,agent --remember-choice";
+const ALL: &str = "--components ingest,console,distribution,vulns,rules --remember-choice";
 
 /// The appliance's TUI, as root (no password).
 fn appliance() -> App<SetupHost> {
@@ -34,7 +34,7 @@ fn confirm_and_ask(app: &mut App<SetupHost>) {
 fn on_the_appliance_uninstall_is_reset() {
     let mut app = appliance();
     app.nav.go(Screen::Maintenance);
-    app.nav.row = 9; // the last: Shell is not on the appliance
+    app.nav.row = 8; // the last: Shell is not on the appliance
     let text = screen(&app);
     assert!(text.contains("Reset"), "{text}");
     assert!(!text.contains("Uninstall"), "{text}");

@@ -25,19 +25,17 @@ pub enum Component {
     Distribution,
     Vulns,
     Rules,
-    Agent,
     Signer,
 }
 
 impl Component {
     #[cfg(test)]
-    pub const ALL: [Component; 7] = [
+    pub const ALL: [Component; 6] = [
         Component::Ingest,
         Component::Console,
         Component::Distribution,
         Component::Vulns,
         Component::Rules,
-        Component::Agent,
         Component::Signer,
     ];
 
@@ -49,7 +47,6 @@ impl Component {
             Component::Distribution => "distribution",
             Component::Vulns => "vulns",
             Component::Rules => "rules",
-            Component::Agent => "agent",
             Component::Signer => "signer",
         }
     }
@@ -62,7 +59,6 @@ impl Component {
             Component::Distribution => &["openvibes-distribution"],
             Component::Vulns => &["openvibes-vulns"],
             Component::Rules => &["openvibes-rules-baseline"],
-            Component::Agent => &["openvibes-agent"],
             Component::Signer => &["openvibes-signer"],
         }
     }
@@ -80,7 +76,7 @@ impl Component {
             Component::Distribution => &[Unit::Distribution],
             Component::Vulns => &[Unit::Vulns],
             Component::Signer => &[Unit::Signer],
-            Component::Rules | Component::Agent => &[],
+            Component::Rules => &[],
         }
     }
 }
@@ -169,7 +165,7 @@ impl Plan {
     }
 
     /// Names for server certificates: the hostname, the extra names, then
-    /// `localhost` and `127.0.0.1` for an agent on this host.
+    /// `localhost` and `127.0.0.1` for callers on this host.
     pub fn names(&self) -> Vec<String> {
         let mut names = vec![self.hostname.clone()];
         for extra in self
@@ -297,7 +293,7 @@ pub fn lacks_ports(text: &str) -> bool {
 #[derive(clap::Args, Clone, Debug)]
 pub struct PlanArgs {
     /// Components, comma-separated: ingest (required), console,
-    /// distribution, vulns, rules, agent, signer.
+    /// distribution, vulns, rules, signer.
     #[arg(long, value_delimiter = ',', value_enum)]
     pub components: Vec<Component>,
     /// This host's DNS name, put in the server certificates.

@@ -40,7 +40,10 @@ fn a_refused_accept_says_why_and_next_stays_disabled() {
     assert!(app.install.root_added.is_none());
     app.nav.row = 3;
     app.key(Key::Enter);
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(2)));
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::CERTS))
+    );
 }
 
 #[test]

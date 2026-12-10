@@ -67,9 +67,9 @@ The installer's repository stays on the installed system (#558) as
 `/var/lib/openvibes-appliance/repo`, the dnf repository
 `openvibes-appliance` (`/etc/yum.repos.d/openvibes-appliance.repo`). It holds
 everything the kickstart installed, plus Setup's optional packages
-(`openvibes-fetch`, and `openvibes-agent` for "Agent on this host"), with
-their dependencies. Signatures are checked: AlmaLinux's key, the kit's key,
-the project's key (the agent) and PGDG's key, all installed from the ISO
+(`openvibes-fetch`), with its dependencies; never the agent, which is not
+installed on the platform itself (Decision #750). Signatures are checked:
+AlmaLinux's key, the kit's key, the project's key and PGDG's key, all installed from the ISO
 under `/etc/pki/rpm-gpg/RPM-GPG-KEY-openvibes-appliance*`.
 
 - **Off by default** (`enabled=0`), so OS updates come from AlmaLinux's
@@ -98,7 +98,8 @@ it was installed with (#674), online or dropped over SFTP (#568).
 
 CI's Appliance ISO job builds it after the ISOs, signs it with a throwaway
 key, checks the signature, the checksums and that `repodata/repomd.xml`,
-`openvibes-admin`, `openvibes-fetch` and `openvibes-agent` are in it, and
+`openvibes-admin` and `openvibes-fetch` are in it and `openvibes-agent` is
+not, and
 keeps it 7 days as the `appliance-update` artifact.
 
 The release's Appliance update file job (`release.yml`) builds it from the
@@ -162,8 +163,9 @@ beside the test ISO, for a lab walk over the SFTP drop.
   Anaconda would refuse.
 - `lab appliance --run <CI run>` in openvibes-lab installs the test ISO
   unattended on BIOS and UEFI and waits for the boot check. That check also
-  installs `openvibes-fetch` and `openvibes-agent` from the appliance's own
-  source only, with signatures checked (#558), and checks that the sign-in
+  installs `openvibes-fetch` from the appliance's own source only, with
+  signatures checked (#558), checks that `openvibes-agent` is not installed,
+  and checks that the sign-in
   module is loaded and `admin.toml` is in group `openvibes-admin`.
 - `scripts/check-rpm.sh` compiles the sign-in module against the policy and
   checks that it is not loaded on a host that is not an appliance.

@@ -22,12 +22,6 @@ mod os;
 #[cfg(test)]
 mod os_tests;
 mod page;
-mod parts;
-#[cfg(test)]
-mod parts_finish_tests;
-mod parts_run;
-#[cfg(test)]
-mod parts_tests;
 pub mod ports;
 mod ports_rows;
 mod ports_run;
@@ -65,7 +59,7 @@ pub use update::half_done as update_half_done;
 
 use platform_host::Host;
 
-use crate::setup::plan::{Component, Plan, lacks_ports, plan_of};
+use crate::setup::plan::{Plan, lacks_ports, plan_of};
 use ratatui::{
     Frame,
     text::{Line, Span},
@@ -113,8 +107,6 @@ pub struct Maint {
     pub pg_installed: bool,
     /// Why `plan` could not be read; the page says so until it reopens.
     pub plan_error: Option<String>,
-    /// Optional parts: the ticks, from the plan read when the page opens.
-    pub parts: parts::Parts,
     /// Ports and addresses: the saved plan, the edits, the port being typed.
     pub ports: ports::Ports,
     /// Certificates: the report, read when the page opens.
@@ -173,7 +165,6 @@ impl Maint {
 pub enum Then {
     Update,
     Uninstall,
-    Parts,
     Ports,
     Names,
     OsUpdate,
@@ -207,11 +198,10 @@ enum Entry {
 }
 
 /// The menu, in spec §3's order; later tasks add their pages.
-const ENTRIES: [(Entry, &str); 11] = [
+const ENTRIES: [(Entry, &str); 10] = [
     (Entry::Page(Page::Update), "Update OpenVIBES"),
     (Entry::Page(Page::Os), "Operating system"),
     (Entry::Page(Page::Repair), "Repair"),
-    (Entry::Page(Page::Parts), "Optional parts"),
     (Entry::Page(Page::Ports), "Ports and addresses"),
     (Entry::Page(Page::Certificates), "Certificates"),
     (Entry::Page(Page::Database), "Database"),
@@ -231,21 +221,6 @@ fn value<H: Host>(app: &App<H>, entry: Entry) -> String {
         },
         Entry::Page(Page::Os) => os::summary(&app.host),
         Entry::Page(Page::Repair) => "check every step, fix what is wrong".into(),
-        Entry::Page(Page::Parts) => plan_of_host(app).map_or_else(
-            || "cannot be read".into(),
-            |plan| {
-                let parts: Vec<&str> = [(Component::Agent, "agent on this host")]
-                    .iter()
-                    .filter(|(c, _)| plan.has(*c))
-                    .map(|(_, n)| *n)
-                    .collect();
-                if parts.is_empty() {
-                    "none".into()
-                } else {
-                    parts.join(" · ")
-                }
-            },
-        ),
         Entry::Page(Page::Ports) => plan_of_host(app).map_or_else(
             || "cannot be read".into(),
             |p| {
@@ -401,7 +376,6 @@ pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>, page: Page)
         Page::Update => update::draw(frame, head, app),
         Page::Os => os::draw(frame, head, app),
         Page::Repair => repair::draw(frame, head, app),
-        Page::Parts => parts::draw(frame, head, app),
         Page::Ports => ports::draw(frame, head, app),
         Page::Certificates => certs::draw(frame, head, app),
         Page::Names => names::draw(frame, head, app),
@@ -469,7 +443,6 @@ impl<H: Host> App<H> {
             Page::Os => self.open_os(),
             Page::SignIn => self.open_signin(),
             Page::Repair => self.open_repair(),
-            Page::Parts => self.open_parts(),
             Page::Ports => self.open_ports(),
             Page::Certificates => self.open_certificates(),
             Page::Names => self.open_names(),
@@ -490,7 +463,6 @@ impl<H: Host> App<H> {
             Page::Update => self.update_key(key),
             Page::Os => self.os_key(key),
             Page::Repair => self.repair_key(key),
-            Page::Parts => self.parts_key(key),
             Page::Ports => self.ports_key(key),
             Page::Certificates => self.certificates_key(key),
             Page::Names => self.names_key(key),
@@ -520,7 +492,6 @@ impl<H: Host> App<H> {
             Then::DropApply => self.drop_apply_yes(),
             Then::DropKeyRemove(at) => self.drop_key_remove_yes(at),
             Then::LoginPassword => self.login_password_yes(),
-            Then::Parts => self.parts_yes(),
             Then::Ports => self.ports_yes(),
             Then::Names => self.names_yes(),
             Then::Replace => self.replace_yes(),
@@ -546,7 +517,6 @@ impl<H: Host> App<H> {
         if !background {
             self.signin_ended();
             self.names_ended();
-            self.parts_ended();
             self.repair_ended();
             self.install_ended();
             self.replace_ended();

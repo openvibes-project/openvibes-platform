@@ -147,7 +147,7 @@ pub(super) fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
             _ => Bar::keys(&[]),
         };
         let step = Step {
-            at: 2,
+            at: super::steps::CERTS,
             rows,
             help: error.as_deref().unwrap_or(MADE),
             red: error.is_some(),
@@ -214,7 +214,7 @@ pub(super) fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
         r => name_bar(typing, r, next, "Next"),
     };
     let step = Step {
-        at: 2,
+        at: super::steps::CERTS,
         rows,
         help: red.map_or(help.as_str(), String::as_str),
         red: red.is_some(),
@@ -326,7 +326,7 @@ impl<H: Host> App<H> {
                 (Key::Enter, 0) => self.nav.go(Screen::Install(Stage::Request)),
                 (Key::Enter, 1) => self.nav.go(Screen::Install(Stage::Add(Which::Signed))),
                 (Key::Enter, 2) => self.nav.go(Screen::Install(Stage::Add(Which::Root))),
-                (Key::Enter, 3) if self.install.accepted() => self.next_step(2),
+                (Key::Enter, 3) if self.install.accepted() => self.next_step(super::steps::CERTS),
                 _ => {}
             }
             return;
@@ -338,7 +338,7 @@ impl<H: Host> App<H> {
         match (&key, row) {
             (Key::Esc, _) => {
                 self.install.forget_key();
-                self.step_back(2)
+                self.step_back(super::steps::CERTS)
             }
             (Key::Char(' ') | Key::Enter, 0..=2) => {
                 self.install.ca = CHOICES[row];
@@ -361,14 +361,14 @@ impl<H: Host> App<H> {
                     };
                 }
             }
-            (Key::Enter, 3) if self.install.ca == Ca::OpenVibes => self.edit(2),
+            (Key::Enter, 3) if self.install.ca == Ca::OpenVibes => self.edit(super::steps::CERTS),
             (Key::Enter, 3..) if self.install.ca == Ca::Import => self.import_row_key(row),
             (Key::Enter, r) if r == count - 1 && !self.install.ca_chosen => {}
             (Key::Enter, r) if r == count - 1 => match self.install.ca {
                 Ca::OpenVibes
                     if fields::check_root_key(self.install.root_key_out.trim()).is_ok() =>
                 {
-                    self.next_step(2)
+                    self.next_step(super::steps::CERTS)
                 }
                 Ca::OpenVibes | Ca::Import => {}
                 Ca::Own => self.make_request(),
@@ -479,7 +479,7 @@ impl<H: Host> App<H> {
                     install.error = None;
                     // The request's rows from the top; once both are
                     // added, Next (full_advanced.py).
-                    if self.nav.screen == Screen::Install(Stage::Step(2)) {
+                    if self.nav.screen == Screen::Install(Stage::Step(super::steps::CERTS)) {
                         self.nav.row = if accept { 3 } else { 0 };
                     }
                 }

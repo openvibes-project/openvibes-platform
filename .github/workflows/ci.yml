@@ -527,21 +527,18 @@ jobs:
         with:
           name: kit-el10
           path: kit
-      # Setup's optional packages on the disk (#558), which the kit leaves
-      # out: openvibes-fetch from this run's EL10 RPMs, and the released
-      # agent for "Agent on this host".
+      # Setup's optional package on the disk (#558), which the kit leaves
+      # out: openvibes-fetch from this run's EL10 RPMs. No agent: never on
+      # the platform itself (Decision #750).
       - name: Download the EL10 RPMs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: rpms-el10
           path: el10
       - name: Gather Setup's optional packages
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir kit/extra
           cp el10/openvibes-fetch-[0-9]*.rpm kit/extra/
-          gh release download --repo openvibes-project/openvibes-agent --pattern 'openvibes-agent-*.x86_64.rpm' --dir kit/extra
       - name: Build the ISO
         run: |
           mkdir out
@@ -571,9 +568,13 @@ jobs:
               openvibes-appliance-update/repo/repodata/repomd.xml; do
             grep -qx "$want" "$RUNNER_TEMP/listing" || { echo "$file has no $want" >&2; exit 1; }
           done
-          for name in openvibes-admin openvibes-fetch openvibes-agent; do
+          for name in openvibes-admin openvibes-fetch; do
             grep -q "^openvibes-appliance-update/repo/$name-[0-9]" "$RUNNER_TEMP/listing" || { echo "$file has no $name package" >&2; exit 1; }
           done
+          # Decision #750: no agent to install on the platform itself.
+          if grep -q "^openvibes-appliance-update/repo/openvibes-agent-[0-9]" "$RUNNER_TEMP/listing"; then
+            echo "$file carries the agent package" >&2; exit 1
+          fi
           ls -l "$file"
       - name: Keep the update file (for the appliance's update tests, #674)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -795,7 +796,7 @@ jobs:
 
   setup-lifecycle:
     name: Setup life cycle under systemd (install, repair, update, uninstall)
-    needs: [almalinux, agent-rpm]
+    needs: [almalinux]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -810,12 +811,6 @@ jobs:
           name: rpms-el10
           path: dist
 
-      - name: Download the agent RPM
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: agent-rpm
-          path: dist
-
       - name: Download lower-version RPMs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -823,6 +818,4 @@ jobs:
           path: dist-old
 
       - name: Life cycle
-        run: |
-          cp dist/openvibes-agent-*.rpm dist-old/
-          bash scripts/setup-lifecycle-e2e.sh dist-old dist
+        run: bash scripts/setup-lifecycle-e2e.sh dist-old dist

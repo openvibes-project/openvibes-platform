@@ -56,7 +56,10 @@ fn a_pfx_asks_its_password_then_fills_both_rows() {
     answer(&app, Ok(IMPORTED.into()));
     type_text(&mut app, PASSWORD);
     app.key(Key::Enter);
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(2)));
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::CERTS))
+    );
     assert!(
         app.install.locked.is_none(),
         "the file's bytes are forgotten"
@@ -122,7 +125,10 @@ fn a_key_file_is_accepted_in_the_key_row() {
     assert!(text.contains("The private key, from ours.key"), "{text}");
     assert!(text.contains("✓ An EC P-256 key"), "{text}");
     app.key(Key::Enter);
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(2)));
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::CERTS))
+    );
     assert!(screen(&app).contains("✓ added · matches the certificate"));
 }
 

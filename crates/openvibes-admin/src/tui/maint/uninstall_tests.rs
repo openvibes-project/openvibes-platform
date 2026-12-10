@@ -8,7 +8,7 @@ use crate::tui::{
     status::{Fix, Item},
 };
 
-const ALL: &str = "--components ingest,console,distribution,vulns,rules,agent --remember-choice";
+const ALL: &str = "--components ingest,console,distribution,vulns,rules --remember-choice";
 
 fn mark(app: &crate::tui::app::App<crate::tui::script_host::SetupHost>, text: &str) {
     let dir = app.root.join("run/openvibes-admin");

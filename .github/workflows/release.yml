@@ -195,15 +195,12 @@ jobs:
         with:
           name: appliance-rpms
           path: el10
-      # Setup's optional packages (#558): openvibes-fetch, and the released
-      # agent for "Agent on this host" (signed with the same key).
+      # Setup's optional package (#558): openvibes-fetch. No agent: never on
+      # the platform itself (Decision #750).
       - name: Gather Setup's optional packages
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir kit/extra
           cp el10/openvibes-fetch-[0-9]*.rpm kit/extra/
-          gh release download --repo openvibes-project/openvibes-agent --pattern 'openvibes-agent-*.x86_64.rpm' --dir kit/extra
           docker run --rm -v "$PWD:/src:ro" -v "$PWD/kit/extra:/extra:ro" almalinux:10 \
             bash /src/scripts/sign-rpms.sh --check-only /extra /src/packaging/rpm/openvibes-packages.gpg
       - name: Build the ISO
@@ -260,14 +257,11 @@ jobs:
         with:
           name: appliance-rpms
           path: el10
-      # The same optional packages as the ISO's, so both carry one source.
+      # The same optional package as the ISO's, so both carry one source.
       - name: Gather Setup's optional packages
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir kit/extra
           cp el10/openvibes-fetch-[0-9]*.rpm kit/extra/
-          gh release download --repo openvibes-project/openvibes-agent --pattern 'openvibes-agent-*.x86_64.rpm' --dir kit/extra
           docker run --rm -v "$PWD:/src:ro" -v "$PWD/kit/extra:/extra:ro" almalinux:10 \
             bash /src/scripts/sign-rpms.sh --check-only /extra /src/packaging/rpm/openvibes-packages.gpg
       - name: Build the update file

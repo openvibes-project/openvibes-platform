@@ -71,48 +71,23 @@ pub(super) fn folder(name: &str) -> Folder {
 
 #[test]
 fn steps_line_marks_done_current_to_come() {
-    let text = screen(&steps(2));
+    let text = screen(&steps(super::steps::CERTS));
     assert!(text.contains("· Install › Certificates"), "{text}");
     assert!(
-        text.contains("✓ Optional  ✓ Names  ● Certificates  ○ Ports  ○ Review"),
+        text.contains("✓ Names  ● Certificates  ○ Ports  ○ Review"),
         "{text}"
     );
-    let text = screen(&steps(0));
-    assert!(text.contains("· Install › Optional"), "{text}");
+    let text = screen(&steps(super::steps::NAMES));
+    assert!(text.contains("· Install › Names"), "{text}");
     assert!(
-        text.contains("● Optional  ○ Names  ○ Certificates  ○ Ports  ○ Review"),
+        text.contains("● Names  ○ Certificates  ○ Ports  ○ Review"),
         "{text}"
     );
-}
-
-#[test]
-fn optional_has_agent_on_and_next() {
-    let mut app = steps(0);
-    let text = screen(&app);
-    for row in [
-        "[x] Agent on this host",
-        "watch this host too",
-        "Next",
-        "names",
-        "Untick only if this server must not run an agent.",
-        "Space  Select/deselect",
-    ] {
-        assert!(text.contains(row), "{row}\n{text}");
-    }
-    app.key(Key::Down);
-    let text = screen(&app);
-    assert!(
-        text.contains("Go on to the names this host is reached by."),
-        "{text}"
-    );
-    assert!(text.contains("Enter  Next"), "{text}");
-    app.key(Key::Enter);
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(1)));
 }
 
 #[test]
 fn names_edits_in_place_and_flags_a_bad_name() {
-    let mut app = steps(1);
+    let mut app = steps(super::steps::NAMES);
     let text = screen(&app);
     for row in ["Host name", "limebox.lan", "Other names", "certificates"] {
         assert!(text.contains(row), "{row}\n{text}");
@@ -148,12 +123,15 @@ fn names_edits_in_place_and_flags_a_bad_name() {
     // Next is refused while a name is flagged.
     down(&mut app, 2);
     app.key(Key::Enter);
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(1)));
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::NAMES))
+    );
 }
 
 #[test]
 fn ports_flags_taken_and_proposes() {
-    let mut app = at(app_taken(false, vec![], vec![443]), 3);
+    let mut app = at(app_taken(false, vec![], vec![443]), super::steps::PORTS);
     assert_eq!(app.install.console_port, "8443");
     let text = screen(&app);
     for row in [
@@ -181,12 +159,15 @@ fn ports_flags_taken_and_proposes() {
     assert!(text.contains("Go on to the review."), "{text}");
     assert!(text.contains("Enter  Next"), "{text}");
     app.key(Key::Enter);
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(4)));
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::REVIEW))
+    );
 }
 
 #[test]
 fn ports_accept_typed_port() {
-    let mut app = steps(3);
+    let mut app = steps(super::steps::PORTS);
     app.key(Key::Enter);
     assert!(screen(&app).contains("443█"));
     app.key(Key::ClearLine);
@@ -213,7 +194,7 @@ fn ports_accept_typed_port() {
 
 #[test]
 fn review_lists_every_choice_enter_jumps_to_step() {
-    let mut app = steps(4);
+    let mut app = steps(super::steps::REVIEW);
     app.install.sans = "192.168.1.10".into();
     app.install.ca = Ca::OpenVibes;
     app.install.root_key_out = "/home/u/openvibes-root-ca.key".into();
@@ -221,7 +202,6 @@ fn review_lists_every_choice_enter_jumps_to_step() {
     let text = screen(&app);
     for row in [
         "· Install › Review",
-        "agent on this host",
         "limebox.lan, 192.168.1.10",
         "OpenVIBES makes one · ~/openvibes-root-ca.key",
         "8443, 18423, 18424, 514/udp",
@@ -241,14 +221,20 @@ fn review_lists_every_choice_enter_jumps_to_step() {
         "{text}"
     );
     app.key(Key::Enter);
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(0)));
-    let mut app = steps(4);
-    down(&mut app, 2);
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::NAMES))
+    );
+    let mut app = steps(super::steps::REVIEW);
+    down(&mut app, 1);
     app.key(Key::Enter);
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(2)));
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::CERTS))
+    );
     // Your own CA before both certificates are added: Install says why.
-    let mut app = steps(4);
-    down(&mut app, 4);
+    let mut app = steps(super::steps::REVIEW);
+    down(&mut app, 3);
     let text = screen(&app);
     assert!(
         text.contains("✗ Certificates: add both certificates first."),
@@ -259,12 +245,12 @@ fn review_lists_every_choice_enter_jumps_to_step() {
 #[test]
 fn review_install_asks_password_in_bar_once() {
     // Your own CA without both certificates added: Install is refused.
-    let mut app = steps(4);
+    let mut app = steps(super::steps::REVIEW);
     down(&mut app, 4);
     app.key(Key::Enter);
     assert!(app.asking.is_none());
     assert!(calls(&app).is_empty());
-    let mut app = steps(4);
+    let mut app = steps(super::steps::REVIEW);
     app.install.ca = Ca::OpenVibes;
     let dir = folder("review");
     app.install.root_key_out = format!("{dir}/openvibes-root-ca.key");
@@ -280,11 +266,17 @@ fn review_install_asks_password_in_bar_once() {
     assert!(text.contains("Your password (sudo):"), "{text}");
     assert!(text.contains("Enter  Install"), "{text}");
     // Asked over Review (full_advanced.py 12); Esc on it stays there.
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(4)));
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::REVIEW))
+    );
     assert!(text.contains("· Install › Review"), "{text}");
     app.key(Key::Esc);
     assert!(app.asking.is_none());
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(4)));
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::REVIEW))
+    );
     app.key(Key::Enter);
     type_text(&mut app, "pw");
     app.key(Key::Enter);
@@ -298,8 +290,8 @@ fn review_install_asks_password_in_bar_once() {
 
 #[test]
 fn esc_walks_back_a_step() {
-    let mut app = steps(4);
-    for step in [3, 2, 1, 0] {
+    let mut app = steps(super::steps::REVIEW);
+    for step in [2, 1, 0] {
         app.key(Key::Esc);
         assert_eq!(app.nav.screen, Screen::Install(Stage::Step(step)));
     }
@@ -307,11 +299,14 @@ fn esc_walks_back_a_step() {
 
 #[test]
 fn esc_on_step_one_goes_welcome_or_home() {
-    let mut app = steps(0);
+    let mut app = steps(super::steps::NAMES);
     app.key(Key::Esc);
     assert_eq!(app.nav.screen, Screen::Install(Stage::Welcome));
     let mut app = app_with_plan(&format!("{PLAN}# no ca\n"), vec![]);
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(0)));
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::NAMES))
+    );
     app.key(Key::Esc);
     assert_eq!(app.nav.screen, Screen::Home);
 }
@@ -324,19 +319,19 @@ fn issue_87_opens_step_one_filled_from_plan() {
         .replace("ca = \"quick\"", "ca = \"careful\"")
         .replace("console_port = 443", "console_port = 8443");
     let app = app_with_plan(&plan, vec![]);
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(0)));
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::NAMES))
+    );
     let install = &app.install;
     assert_eq!(install.hostname, "planned.example.com");
     assert_eq!(install.sans, "10.0.0.5");
     assert_eq!(install.ca, Ca::Own);
-    assert!(install.agent);
     assert_eq!(install.console_port, "8443");
     assert_eq!(
         install.root_key_out,
         super::fields::default_root_key(install.home.as_deref())
     );
-    let text = screen(&app);
-    assert!(text.contains("[x] Agent on this host"), "{text}");
 }
 
 /// #87: a plan that does not read keeps the defaults and says why on
@@ -345,7 +340,10 @@ fn issue_87_opens_step_one_filled_from_plan() {
 #[test]
 fn issue_87_says_a_bad_plan_and_moves_a_taken_port() {
     let app = app_with_plan("components = 3\n# no ca\n", vec![]);
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(0)));
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::NAMES))
+    );
     let error = app.install.error.clone().expect("the parse error");
     let first: String = error.chars().take(30).collect();
     assert!(screen(&app).contains(&first), "{error}");
@@ -393,7 +391,7 @@ fn esc_after_a_failed_install_goes_back_where_it_began() {
     app.key(Key::Esc);
     assert_eq!(app.nav.screen, Screen::Install(Stage::Quick));
     // From the steps: back to Review.
-    let mut app = steps(4);
+    let mut app = steps(super::steps::REVIEW);
     app.install.ca = Ca::OpenVibes;
     let dir = folder("steps");
     app.install.root_key_out = format!("{dir}/openvibes-root-ca.key");
@@ -405,5 +403,8 @@ fn esc_after_a_failed_install_goes_back_where_it_began() {
     type_text(&mut app, "pw");
     app.key(Key::Enter);
     app.key(Key::Esc);
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(4)));
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::REVIEW))
+    );
 }

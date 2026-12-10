@@ -35,12 +35,12 @@ pkgs=$(sed -n '/^%packages/,/^%end/p' "$ROOT/packaging/appliance/openvibes-appli
 # Anaconda installs more than %packages: the bootloader, the storage tools
 # and kdump for the disk and machine it finds. Their current versions go in
 # too, or the minimal ISO's older ones clash again (dracut-network, #546).
-# Setup's optional packages (#558): not installed by the kickstart, but on
-# the disk, so Setup adds them with no network: openvibes-fetch (internet
-# lookups) and the agent ("Agent on this host").
+# Setup's optional package (#558): not installed by the kickstart, but on
+# the disk, so Setup adds it with no network: openvibes-fetch (internet
+# lookups). The agent is never on the appliance (Decision #750).
 extra=()
 mkdir "$work/extra"
-for name in openvibes-fetch openvibes-agent; do
+for name in openvibes-fetch; do
     found=$(find "${extra_dir:-/nonexistent}" -maxdepth 1 -name "$name-[0-9]*.x86_64.rpm" 2>/dev/null | sort -V | tail -n 1 || true)
     if [[ -n $found ]]; then
         cp "$found" "$work/extra/"
@@ -63,7 +63,7 @@ dnf -y -q --installroot="$work/root" --releasever=10 --setopt=reposdir=/etc/yum.
 createrepo_c -q "$work/repo"
 echo "installer repository: $(find "$work/repo" -name '*.rpm' | wc -l) packages"
 # The keys the appliance's package source is checked with (#558): the
-# kit's (CI signs with a throwaway one), the project's (the agent), PGDG's.
+# kit's (CI signs with a throwaway one), the project's, PGDG's.
 mkdir "$work/keys"
 cp "$work/kit/openvibes-offline/openvibes.gpg" "$work/keys/RPM-GPG-KEY-openvibes-appliance"
 cp "$ROOT/packaging/rpm/openvibes-packages.gpg" "$work/keys/RPM-GPG-KEY-openvibes-appliance-packages"

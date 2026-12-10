@@ -2,7 +2,7 @@
 //! screens, the checks on the three typed fields, and the plan Install
 //! starts.
 
-use super::{Install, Stage};
+use super::Stage;
 use crate::tui::{
     app::{App, Key},
     nav::Screen,
@@ -62,7 +62,10 @@ fn fresh_host_opens_welcome_on_choose_what_to_install() {
 fn welcome_enter_opens_the_steps_and_quick_install() {
     let mut app = fresh_app();
     app.key(Key::Enter);
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(0)));
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::NAMES))
+    );
     let mut app = fresh_app();
     app.key(Key::Down);
     app.key(Key::Enter);
@@ -93,8 +96,6 @@ fn quick_install_rows_and_help() {
         "Host name",
         "Other names",
         "Root key file",
-        "[x] Agent on this host",
-        "watch this host too",
         "Install",
         "everything else uses the defaults",
     ] {
@@ -110,28 +111,13 @@ fn quick_install_rows_and_help() {
             "Other names or addresses agents may use, comma-separated.",
         ),
         (2, "The CA's root key: written once here, move it offline."),
-        (3, "Untick only if this server must not run an agent."),
-        (4, "Starts the install; it asks for your password once."),
+        (3, "Starts the install; it asks for your password once."),
     ] {
         app.key(Key::Down);
         let text = screen(&app);
         assert!(text.contains(help), "row {n}\n{text}");
     }
     assert!(screen(&app).contains("Enter  Install"));
-}
-
-#[test]
-fn quick_agent_row_space_unticks() {
-    let mut app = quick();
-    down(&mut app, 3);
-    let text = screen(&app);
-    assert!(text.contains("Space"), "{text}");
-    assert!(text.contains("Select/deselect"), "{text}");
-    app.key(Key::Char(' '));
-    assert!(!app.install.agent);
-    assert!(screen(&app).contains("[ ] Agent on this host"));
-    app.key(Key::Char(' '));
-    assert!(app.install.agent);
 }
 
 #[test]
@@ -227,7 +213,7 @@ fn quick_install_starts_with_quick_ca_and_core_components() {
     assert_eq!(
         calls(&app)[0],
         format!(
-            "setup-plan --components ingest,console,distribution,vulns,rules,signer,agent \
+            "setup-plan --components ingest,console,distribution,vulns,rules,signer \
              --hostname limebox.lan --san 192.168.1.10 --ca quick --root-key-out {key} \
              --console-port 443 --ingest-port 18423 --distribution-port 18424"
         )
@@ -256,11 +242,6 @@ fn esc_on_quick_goes_to_welcome() {
     assert_eq!(app.nav.screen, Screen::Install(Stage::Welcome));
 }
 
-#[test]
-fn install_defaults_keep_the_agent_on() {
-    assert!(Install::new("h".into(), None).agent);
-}
-
 /// A paste outside the paste box presses no keys: q on Welcome does not
 /// quit, its line end on Review's Install row starts nothing (as root, no
 /// password asked first).
@@ -270,13 +251,16 @@ fn a_stray_paste_presses_no_keys() {
     app.key(Key::Paste("q\n".into()));
     assert!(!app.quit);
     assert_eq!(app.nav.screen, Screen::Install(Stage::Welcome));
-    let mut app = super::steps_tests::steps(4);
+    let mut app = super::steps_tests::steps(super::steps::REVIEW);
     app.host.root = true;
-    app.nav.row = 4;
+    app.nav.row = 3;
     app.key(Key::Paste("some text\n".into()));
     assert!(calls(&app).is_empty(), "{:?}", calls(&app));
     assert!(app.run.is_none() && app.asking.is_none());
-    assert_eq!(app.nav.screen, Screen::Install(Stage::Step(4)));
+    assert_eq!(
+        app.nav.screen,
+        Screen::Install(Stage::Step(super::steps::REVIEW))
+    );
 }
 
 /// A field being typed takes a paste's characters, never its line end.
@@ -297,18 +281,18 @@ fn a_paste_into_a_field_types_it_without_the_line_end() {
 fn install_says_no_password_when_none_is_asked() {
     let mut app = quick();
     app.host.root = true;
-    app.nav.row = 4;
+    app.nav.row = 3;
     let text = screen(&app);
     assert!(text.contains("Starts the install."), "{text}");
     assert!(!text.contains("password"), "{text}");
-    let mut app = super::steps_tests::steps(4);
+    let mut app = super::steps_tests::steps(super::steps::REVIEW);
     app.host.root = true;
     app.install.ca = super::Ca::OpenVibes;
     app.install.root_key_out = std::env::temp_dir()
         .join(format!("ov-review-as-root-{}.key", std::process::id()))
         .display()
         .to_string();
-    app.nav.row = 4;
+    app.nav.row = 3;
     let text = screen(&app);
     assert!(text.contains("install now"), "{text}");
     assert!(text.contains("Starts the install."), "{text}");

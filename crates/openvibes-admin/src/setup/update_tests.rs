@@ -57,21 +57,11 @@ fn a_disabled_stopped_unit_stays_stopped() {
         0,
         "",
     );
-    fake.answer(
-        &[
-            "/usr/bin/systemctl",
-            "is-active",
-            "--quiet",
-            "openvibes-agent.service",
-        ],
-        0,
-        "",
-    );
     fake.answer(&["/usr/bin/systemctl", "is-active"], 3, "");
     fake.answer(&["/usr/bin/systemctl", "is-enabled"], 1, "");
     fake.answer(&["/usr/bin/systemctl", "stop"], 0, "");
     fake.answer(&["/usr/bin/systemctl", "start"], 0, "");
-    let plan = plan(&[Ingest, Distribution, Agent]);
+    let plan = plan(&[Ingest, Distribution]);
     let ctx = fake.ctx(&plan);
     assert!(matches!(
         run(&ctx, UpdateStep::Stop, &UpdateArgs::default()),
@@ -79,12 +69,7 @@ fn a_disabled_stopped_unit_stays_stopped() {
     ));
     assert_eq!(
         fake.call(&["/usr/bin/systemctl", "stop"]),
-        [
-            "/usr/bin/systemctl",
-            "stop",
-            "openvibes-ingest.service",
-            "openvibes-agent.service"
-        ]
+        ["/usr/bin/systemctl", "stop", "openvibes-ingest.service"]
     );
     assert!(matches!(
         run(&ctx, UpdateStep::Start, &UpdateArgs::default()),
@@ -93,26 +78,9 @@ fn a_disabled_stopped_unit_stays_stopped() {
     assert_eq!(
         fake.call(&["/usr/bin/systemctl", "start"]),
         ["/usr/bin/systemctl", "start", "openvibes-ingest.service"],
-        "distribution was stopped before and stays stopped; the agent waits"
+        "distribution was stopped before and stays stopped"
     );
     assert!(!fake.root.join("run/openvibes-admin/update-active").exists());
-
-    // Board #111: the agent starts only once the platform answers.
-    fake.answer(&["/usr/bin/curl"], 0, "");
-    let ready = run(&ctx, UpdateStep::Ready, &UpdateArgs::default());
-    assert!(ready.detail().contains("agent started"), "{ready:?}");
-    let starts: Vec<Vec<String>> = fake
-        .calls
-        .borrow()
-        .iter()
-        .filter(|call| call.get(1).is_some_and(|verb| verb == "start"))
-        .cloned()
-        .collect();
-    assert_eq!(
-        starts.last().unwrap(),
-        &["/usr/bin/systemctl", "start", "openvibes-agent.service"]
-    );
-    assert!(!fake.root.join("run/openvibes-admin/update-agent").exists());
 }
 
 #[test]
@@ -121,10 +89,10 @@ fn exactly_the_installed_packages_are_upgraded() {
     fake.answer(
         &["/usr/bin/rpm", "-qa"],
         0,
-        "openvibes-ingest\nopenvibes-admin\nopenvibes-agent\nopenvibes-ingest-debuginfo\n",
+        "openvibes-ingest\nopenvibes-admin\nopenvibes-ingest-debuginfo\n",
     );
     fake.answer(&["/usr/bin/dnf", "upgrade"], 0, "");
-    let plan = plan(&[Ingest, Agent]);
+    let plan = plan(&[Ingest]);
     assert!(matches!(
         run(
             &fake.ctx(&plan),
@@ -141,7 +109,6 @@ fn exactly_the_installed_packages_are_upgraded() {
             "-y",
             "--setopt=openvibes.metadata_expire=0",
             "openvibes-admin",
-            "openvibes-agent",
             "openvibes-ingest"
         ]
     );
@@ -319,7 +286,7 @@ fn a_half_done_update_blocks_other_setup_runs() {
 }
 
 /// Review of Task 6: after a failed Upgrade the TUI runs Start, then
-/// Ready; the agent is running again and the half-done mark is gone.
+/// Ready; the platform runs again and the half-done mark is gone.
 #[test]
 fn a_rescue_of_start_then_ready_leaves_nothing_stopped_or_half_done() {
     let fake = Fake::new("update-rescue-ready");
@@ -328,7 +295,7 @@ fn a_rescue_of_start_then_ready_leaves_nothing_stopped_or_half_done() {
             "/usr/bin/systemctl",
             "is-active",
             "--quiet",
-            "openvibes-agent.service",
+            "openvibes-ingest.service",
         ],
         0,
         "",
@@ -337,7 +304,7 @@ fn a_rescue_of_start_then_ready_leaves_nothing_stopped_or_half_done() {
     fake.answer(&["/usr/bin/systemctl", "stop"], 0, "");
     fake.answer(&["/usr/bin/systemctl", "start"], 0, "");
     fake.answer(&["/usr/bin/curl"], 0, "");
-    let plan = plan(&[Ingest, Agent]);
+    let plan = plan(&[Ingest]);
     let ctx = fake.ctx(&plan);
     let args = UpdateArgs::default();
     assert!(matches!(
@@ -356,52 +323,12 @@ fn a_rescue_of_start_then_ready_leaves_nothing_stopped_or_half_done() {
         run(&ctx, UpdateStep::Start, &args),
         StepState::Done(_)
     ));
-    assert!(!fake.called(&["/usr/bin/systemctl", "start", "openvibes-agent.service"]));
+    assert!(fake.called(&["/usr/bin/systemctl", "start", "openvibes-ingest.service"]));
     assert!(matches!(
         run(&ctx, UpdateStep::Ready, &args),
         StepState::Done(_)
     ));
-    assert!(fake.called(&["/usr/bin/systemctl", "start", "openvibes-agent.service"]));
     assert!(crate::setup::system::job_guard(&fake.root, "setup").is_ok());
-}
-
-/// Reviewer on #157: a failed Start must not leave the agent stopped,
-/// and an Update quit before Ready is made good by the next run.
-#[test]
-fn the_agent_is_never_left_stopped() {
-    let fake = Fake::new("update-agent-left");
-    fake.file(
-        "/run/openvibes-admin/update-active",
-        "openvibes-ingest.service\nopenvibes-agent.service\n",
-    );
-    fake.answer(
-        &["/usr/bin/systemctl", "start", "openvibes-agent.service"],
-        0,
-        "",
-    );
-    fake.answer(&["/usr/bin/systemctl", "start"], 1, "");
-    let plan = plan(&[Ingest, Agent]);
-    let ctx = fake.ctx(&plan);
-    let state = run(&ctx, UpdateStep::Start, &UpdateArgs::default());
-    assert!(matches!(state, StepState::Failed(_)), "{state:?}");
-    assert!(
-        fake.called(&["/usr/bin/systemctl", "start", "openvibes-agent.service"]),
-        "the agent is started even though ingest failed"
-    );
-
-    // Quit between Start and Ready: the next run starts the agent first.
-    let later = Fake::new("update-agent-resumed");
-    later.file("/run/openvibes-admin/update-agent", "\n");
-    later.answer(
-        &["/usr/bin/systemctl", "start", "openvibes-agent.service"],
-        0,
-        "",
-    );
-    later.answer(&["/usr/bin/systemctl", "is-active"], 3, "");
-    let ctx = later.ctx(&plan);
-    let _ = run(&ctx, UpdateStep::Stop, &UpdateArgs::default());
-    assert!(later.called(&["/usr/bin/systemctl", "start", "openvibes-agent.service"]));
-    assert!(!later.root.join("run/openvibes-admin/update-agent").exists());
 }
 
 pub(super) const RPM_Q: &[&str] = &["/usr/bin/rpm", "-q", "--quiet", "postgresql-server"];

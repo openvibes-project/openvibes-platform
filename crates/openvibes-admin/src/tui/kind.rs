@@ -64,12 +64,6 @@ pub enum Kind {
     Ca {
         accept: bool,
     },
-    /// Optional parts added or removed; `what` is the title.
-    Parts {
-        what: String,
-        /// The result line, without how long it took.
-        done: String,
-    },
     /// Ports moved; `what` is the title.
     Ports {
         what: String,
@@ -135,7 +129,6 @@ impl Kind {
             Kind::Install => "Installing".into(),
             Kind::Ca { accept: false } => "Making the request".into(),
             Kind::Ca { accept: true } => "Adding the certificates".into(),
-            Kind::Parts { what, .. } => what.clone(),
             Kind::Ports { what, .. } => what.clone(),
             Kind::Names { what, .. } => what.clone(),
             Kind::Replace { .. } => "Replacing the intermediate".into(),
@@ -180,7 +173,6 @@ impl Kind {
             Kind::Install => "OpenVIBES is installed".into(),
             Kind::Ca { accept: false } => "Request made".into(),
             Kind::Ca { accept: true } => "Certificates added".into(),
-            Kind::Parts { done, .. } => done.clone(),
             Kind::Ports { done, .. } => done.clone(),
             Kind::Names { done, .. } => done.clone(),
             Kind::Replace { done } | Kind::ConsoleCert { done, .. } => done.clone(),
@@ -219,7 +211,6 @@ impl Kind {
             Kind::Install => "The install stopped".into(),
             Kind::Ca { accept: false } => "The request failed".into(),
             Kind::Ca { accept: true } => "The certificates were refused".into(),
-            Kind::Parts { .. } => "The change stopped".into(),
             Kind::Ports { .. } => "The move stopped".into(),
             Kind::Names { .. } => "The change stopped".into(),
             Kind::Replace { .. } => "The replacement stopped".into(),
@@ -265,7 +256,7 @@ impl Kind {
             Kind::Install => "Install",
             Kind::Ca { accept: false } => "Continue",
             Kind::Ca { accept: true } => "Add",
-            Kind::Parts { .. } | Kind::Ports { .. } | Kind::Names { .. } => "Apply",
+            Kind::Ports { .. } | Kind::Names { .. } => "Apply",
             Kind::Replace { .. } => "Replace",
             Kind::ConsoleCert { set: true, .. } => "Use it",
             Kind::ConsoleCert { set: false, .. } => "Go back",
