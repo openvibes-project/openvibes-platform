@@ -100,7 +100,7 @@ impl SignIn {
     }
 }
 
-/// "The console: https://HOST · SSH: ACCOUNT@ADDRESS", either part when known.
+/// "The console: https://HOST · SSH: ADDRESS", either part when known.
 pub fn reach(console: Option<String>, ssh: Option<String>) -> String {
     let parts: Vec<String> = [
         console.map(|url| format!("The console: {url}")),
@@ -201,23 +201,20 @@ fn address() -> Option<String> {
         .map(str::to_owned)
 }
 
-/// Where the console and SSH are, from the plan and the first account.
+/// Where the console and SSH are, from the plan; never an account name
+/// (#739): whoever stands at the screen sees the address only.
 fn reach_here() -> String {
     let plan = crate::setup::plan::Plan::load(std::path::Path::new("/")).ok();
     let console = plan.as_ref().map(|plan| match plan.console_port {
         443 => format!("https://{}", plan.hostname),
         port => format!("https://{}:{port}", plan.hostname),
     });
-    let first = std::fs::read_to_string(format!("/{}", platform_host::ssh::FIRST_ACCOUNT))
-        .ok()
-        .map(|name| name.trim().to_owned());
     let port = plan.map_or(22, |plan| plan.ssh_port);
     let ssh = address().map(|ip| {
-        let at = first.map_or(ip.clone(), |name| format!("{name}@{ip}"));
         if port == 22 {
-            at
+            ip
         } else {
-            format!("{at} port {port}")
+            format!("{ip} port {port}")
         }
     });
     reach(console, ssh)

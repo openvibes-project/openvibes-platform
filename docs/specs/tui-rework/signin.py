@@ -13,7 +13,7 @@ gen.VERSION = "v0.3.2"
 HOME = [("Status", "health, services, logs"),
         ("Maintenance", "updates, repair, ports, certificates, backup"),
         ("System", "network, time, login, restart"), ("Log out", "")]
-WHERE = "    {d}The console: https://openvibes-va.lime.lab · SSH: lime@192.168.1.50{/}"
+WHERE = "    {d}The console: https://openvibes-va.lime.lab · SSH: 192.168.1.50{/}"
 
 
 def signin(account, password, at, note="", red=False):

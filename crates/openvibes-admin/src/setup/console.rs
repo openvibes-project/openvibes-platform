@@ -1,7 +1,6 @@
 //! Step 8: the console's public origin and the first admin account
 //! (packaging.md "Console RPM setup"). The TLS files come from step 7.
 
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use platform_host::{
     Service, StepState,
     runner::{
@@ -9,7 +8,6 @@ use platform_host::{
         Runner,
     },
 };
-use ring::rand::{SecureRandom, SystemRandom};
 use zeroize::Zeroizing;
 
 use super::{Ctx, plan::Component};
@@ -156,15 +154,6 @@ pub fn console_check<R: Runner>(ctx: &Ctx<R>) -> Result<StepState, String> {
     )
 }
 
-/// 24 characters, base64url of 18 random bytes.
-fn generated_password() -> Result<Zeroizing<String>, String> {
-    let mut bytes = Zeroizing::new([0_u8; 18]);
-    SystemRandom::new()
-        .fill(&mut *bytes)
-        .map_err(|_| "could not generate a password".to_owned())?;
-    Ok(Zeroizing::new(URL_SAFE_NO_PAD.encode(*bytes)))
-}
-
 pub fn console_apply<R: Runner>(ctx: &Ctx<R>) -> Result<StepState, String> {
     if !ctx.plan.has(Component::Console) {
         return console_check(ctx);
@@ -210,7 +199,7 @@ pub fn console_apply<R: Runner>(ctx: &Ctx<R>) -> Result<StepState, String> {
                     false,
                 )
             }
-            None => (generated_password()?, true),
+            None => (super::admin_reset::readable_password()?, true),
         };
         let input = Zeroizing::new(format!("{}\n", *password));
         ctx.as_admin_with_input(
@@ -224,12 +213,17 @@ pub fn console_apply<R: Runner>(ctx: &Ctx<R>) -> Result<StepState, String> {
                 "--role",
                 "admin",
                 "--password-stdin",
-            ],
+            ]
+            .into_iter()
+            // Generated: one-time, typed off the screen (#740), so the
+            // console asks for the admin's own at the first sign-in.
+            .chain(generated.then_some("--must-change"))
+            .collect::<Vec<_>>(),
             input.as_bytes(),
         )?;
         if generated {
             shown = format!(
-                "console admin: admin, password {} (shown only now; change it after logging in)",
+                "console admin: admin, password {} (shown only now; the console asks for a new one at the first sign-in)",
                 *password
             );
         }
@@ -312,11 +306,19 @@ mod tests {
                 "Administrator",
                 "--role",
                 "admin",
-                "--password-stdin"
-            ]
+                "--password-stdin",
+                "--must-change"
+            ],
+            "generated: one-time (#740)"
         );
         let password = fake.inputs.borrow()[0].trim_end().to_owned();
-        assert_eq!(password.len(), 24);
+        assert_eq!(password.len(), 19, "readable: 4 groups of 4 (#740)");
+        assert!(
+            password
+                .split('-')
+                .all(|group| group.len() == 4 && !group.contains(['0', 'O', '1', 'l', 'I'])),
+            "{password}"
+        );
         assert!(
             state.detail().contains(&password),
             "the generated password is shown once"
@@ -333,6 +335,11 @@ mod tests {
         let state = run_step(&fake.ctx(&plan), Step::Console);
         assert_eq!(fake.inputs.borrow()[0], "correct horse battery staple\n");
         assert!(!state.detail().contains("correct horse"), "{state:?}");
+        let create = fake.call(&[&ADMIN[..], &["user", "create"]].concat());
+        assert!(
+            !create.iter().any(|arg| arg == "--must-change"),
+            "a chosen password is kept"
+        );
     }
 
     #[test]

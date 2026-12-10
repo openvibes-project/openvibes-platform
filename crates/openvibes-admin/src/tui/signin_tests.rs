@@ -33,7 +33,7 @@ fn the_screen_is_the_mockups() {
     let mut sign_in = SignIn {
         reach: reach(
             Some("https://openvibes-va.lime.lab".into()),
-            Some("lime@192.168.1.50".into()),
+            Some("192.168.1.50".into()),
         ),
         ..SignIn::default()
     };
@@ -45,7 +45,7 @@ fn the_screen_is_the_mockups() {
         "Password",
         "Sign in            opens the menu",
         "The account made when the appliance was installed, or another one.",
-        "The console: https://openvibes-va.lime.lab · SSH: lime@192.168.1.50",
+        "The console: https://openvibes-va.lime.lab · SSH: 192.168.1.50",
         "Enter  Next",
     ] {
         assert!(text.contains(line), "{line}\n{text}");
