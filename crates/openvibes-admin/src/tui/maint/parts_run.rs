@@ -1,15 +1,13 @@
-//! The run screen of Maintenance › Optional parts: the step rows (the
-//! model's as a note), then the result or what failed. Split from
+//! The run screen of Maintenance › Optional parts: the step rows, then the
+//! result or what failed. Split from
 //! `parts.rs` (size).
-
-use std::path::Path;
 
 use platform_host::{Host, StepState};
 use ratatui::{Frame, text::Line, widgets::Paragraph};
 
 use super::{
     failure,
-    parts::{MODEL, Part, SAVE, cap},
+    parts::{Part, SAVE, cap},
 };
 use crate::tui::{
     app::App,
@@ -17,31 +15,8 @@ use crate::tui::{
     ui::{bar::Bar, frame, logo::Header, steps},
 };
 
-/// `(done, total)` bytes from the root helper's progress file (total 0 when
-/// unknown); `None` when it is absent or unreadable.
-pub(super) fn model_progress(root: &Path) -> Option<(u64, u64)> {
-    let text = std::fs::read_to_string(root.join("run/openvibes-admin/model-progress")).ok()?;
-    let mut numbers = text.split_whitespace().map(|n| n.parse::<u64>().ok());
-    Some((numbers.next()??, numbers.next()??))
-}
-
-/// `title` and the model download's progress: "Assistant  1.2 of 2.7 GB"
-/// (Installing's Assistant row, Optional parts' Download the model).
-pub(in crate::tui) fn with_progress(root: &Path, title: &str) -> String {
-    format!("{title}  {}", progress_text(model_progress(root)))
-}
-
-fn progress_text(progress: Option<(u64, u64)>) -> String {
-    let gb = |n: u64| format!("{:.1}", n as f64 / 1e9);
-    match progress {
-        Some((done, 0)) => format!("{} GB downloaded", gb(done)),
-        Some((done, total)) => format!("{} of {} GB", gb(done.min(total)), gb(total)),
-        None => "about 2.7 GB".into(),
-    }
-}
-
-/// The result line (without the time) for these changes: "Assistant
-/// installed · ask it in the console".
+/// The result line (without the time) for these changes: "Agent
+/// installed · this host reports to the console".
 pub(super) fn done_text(said: &[(Part, bool)]) -> String {
     let heads: Vec<String> = said
         .iter()
@@ -56,7 +31,6 @@ pub(super) fn done_text(said: &[(Part, bool)]) -> String {
         })
         .collect();
     let tail = match said {
-        [(Part::Assistant, true)] => " · ask it in the console",
         [(Part::Agent, true)] => " · this host reports to the console",
         [(_, false)] => " · nothing of it is left on this host",
         _ => "",
@@ -71,33 +45,7 @@ pub(super) fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>, run:
     let running = run
         .current()
         .and_then(|c| run.work.labels.iter().position(|(_, r)| r.contains(&c)));
-    // The optional model never stops the run: its own row shows its
-    // state as a note (label_states keeps it out of the other rows).
-    let states: Vec<Option<StepState>> = label_states(run)
-        .into_iter()
-        .zip(&titles)
-        .map(|(state, title)| match state {
-            Some(s) if title == MODEL && !s.finished() => {
-                let why = if s.detail().is_empty() {
-                    s.label()
-                } else {
-                    s.detail()
-                };
-                Some(StepState::Skipped(why.to_owned()))
-            }
-            other => other,
-        })
-        .collect();
-    let titles: Vec<String> = titles
-        .into_iter()
-        .map(|t| {
-            if t == MODEL && running.is_some_and(|i| run.work.labels[i].0 == MODEL) {
-                with_progress(&app.root, &t)
-            } else {
-                t
-            }
-        })
-        .collect();
+    let states: Vec<Option<StepState>> = label_states(run);
     let bar = match running {
         Some(i) => Bar::Busy {
             text: format!("Step {} of {}: {}", i + 1, titles.len(), titles[i]),

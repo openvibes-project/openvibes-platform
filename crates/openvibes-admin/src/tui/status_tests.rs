@@ -1,6 +1,5 @@
 //! Status against the fake host (`tests::FakeHost`: ingest active and
-//! ready, distribution not installed, vulns failed, llm inactive,
-//! maintenance active).
+//! ready, distribution not installed, vulns failed, maintenance active).
 
 use platform_host::Unit;
 
@@ -12,18 +11,13 @@ use super::{
 };
 
 #[test]
-fn a_stopped_service_is_a_problem_first_and_llm_idling_is_not() {
+fn a_stopped_service_is_a_problem_first() {
     let app = app(false);
     let items = app.status_items();
     assert!(
         matches!(&items[0], Item::Problem { text, fix: Some(Fix::Start(Unit::Vulns)), .. } if text.contains("vulns is stopped")),
         "{:?}",
         items[0]
-    );
-    assert!(
-        !items
-            .iter()
-            .any(|i| matches!(i, Item::Problem { text, .. } if text.contains("llm")))
     );
     assert!(
         items

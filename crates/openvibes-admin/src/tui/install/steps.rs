@@ -62,7 +62,6 @@ pub(super) struct Step<'a> {
 pub(super) fn draw_step<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>, step: Step) {
     let t = &app.theme;
     let area = frame::draw(frame, t, head, None, &app.bar(step.bar));
-    // Four lines: the Assistant's licence link is longer than one.
     let help = wrap(step.help, 76, 4);
     // The help line follows the list (advanced.py `step`), which takes no
     // more than its rows and the two hint lines.
@@ -145,7 +144,6 @@ impl Install {
     pub(super) fn fill_from(&mut self, text: &str) -> Result<(), String> {
         let plan = toml::from_str::<crate::setup::plan::Plan>(text).map_err(|e| e.to_string())?;
         self.agent = plan.components.contains(&Component::Agent);
-        self.assistant = plan.components.contains(&Component::Assistant);
         self.hostname = plan.hostname;
         self.sans = plan.sans.join(", ");
         self.ca_chosen = true;
@@ -180,26 +178,10 @@ fn draw_optional<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
     let t = &app.theme;
     let install = &app.install;
     let row = app.nav.row;
-    // The model's licence shows with the Assistant, as the old model
-    // question showed it. The link is longer than a line, so it breaks
-    // after the last `/` that fits rather than mid-name.
-    let licence = crate::model_fetch::pin_or_embedded().map_or_else(
-        |_| String::new(),
-        |pin| {
-            let url = pin.license_url;
-            let fits = url.get(..76 - "Licence: ".len()).unwrap_or(&url);
-            let cut = fits.rfind('/').map_or(url.len(), |i| i + 1);
-            format!(" Licence: {} {}", &url[..cut], &url[cut..])
-        },
-    );
-    let assistant = format!(
-        "Answers questions about your findings, on this host, no cloud. Needs 4 GB.{licence}"
-    );
     let help = [
         "Untick only if this server must not run an agent.",
-        &assistant,
         "Go on to the names this host is reached by.",
-    ][row.min(2)];
+    ][row.min(1)];
     let step = Step {
         at: 0,
         rows: vec![
@@ -209,18 +191,12 @@ fn draw_optional<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
                 "Agent on this host",
                 "watch this host too",
             ),
-            check_row(
-                t,
-                install.assistant,
-                "Assistant",
-                "early beta · local AI · 2.7 GB download",
-            ),
             Row::entry("Next", "names"),
         ],
         // A #87 plan that did not read says why here.
         help: install.error.as_deref().unwrap_or(help),
         red: install.error.is_some(),
-        bar: if row == 2 {
+        bar: if row == 1 {
             Bar::keys(&[("Enter", "Next")])
         } else {
             Bar::keys(&[("Space", "Select/deselect"), ("Enter", "Confirm")])
@@ -285,7 +261,8 @@ impl<H: Host> App<H> {
         // The appliance's Ports has SSH under Network devices (#561).
         let ssh = at == 3 && self.host.is_appliance();
         let count = match at {
-            0..3 => 3,
+            0 => 2,
+            1 | 2 => 3,
             _ if ssh => 6,
             _ => 5,
         };
@@ -307,8 +284,7 @@ impl<H: Host> App<H> {
         match (at, key, row) {
             (_, Key::Esc, _) => self.step_back(at),
             (0, Key::Char(' '), 0) => self.install.agent = !self.install.agent,
-            (0, Key::Char(' '), 1) => self.install.assistant = !self.install.assistant,
-            (0, Key::Enter, 0 | 1) => self.nav.row = 2,
+            (0, Key::Enter, 0) => self.nav.row = 1,
             (1, Key::Enter, 0 | 1) => self.edit(at),
             (1, Key::Enter, 2)
                 if fields::check_names(&self.install.hostname, &self.install.sans).is_ok() =>

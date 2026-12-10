@@ -29,7 +29,7 @@ pub const DISTRIBUTION_DEFAULT: u16 = 18424;
 /// The platform's fixed loopback ports, never a chosen one: the assistant's
 /// model server and the health listeners of ingest, distribution, console
 /// vulns and netlog.
-pub const RESERVED: [u16; 6] = [18430, 18480, 18481, 18482, 18483, 18484];
+pub const RESERVED: [u16; 5] = [18480, 18481, 18482, 18483, 18484];
 
 /// One of the three listen ports.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -93,9 +93,9 @@ pub fn check_ports(console: u16, ingest: u16, distribution: u16) -> Result<(), S
     };
     Err(match problem {
         Problem::Zero => format!("{what} port 0 is not a port"),
-        Problem::Reserved => format!(
-            "{what} port {port} is not allowed (18430 and 18480-18484 are the platform's own)"
-        ),
+        Problem::Reserved => {
+            format!("{what} port {port} is not allowed (18480-18484 are the platform's own)")
+        }
         Problem::Below1024 => format!("{what} port {port} must be 1024 or higher"),
         Problem::Same(_) => "the console, ingest and distribution ports must differ".into(),
     })

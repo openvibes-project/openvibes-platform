@@ -86,7 +86,6 @@ pub enum Stage {
 /// What the operator chose; the core is always installed.
 pub struct Install {
     pub agent: bool,
-    pub assistant: bool,
     pub hostname: String,
     /// Other names, comma separated.
     pub sans: String,
@@ -160,7 +159,6 @@ impl Install {
     pub fn new(hostname: String, home: Option<String>) -> Install {
         Install {
             agent: true,
-            assistant: false,
             hostname,
             sans: String::new(),
             ca: Ca::Own,
@@ -210,9 +208,6 @@ impl Install {
         if self.agent {
             parts.push(Component::Agent);
         }
-        if self.assistant {
-            parts.push(Component::Assistant);
-        }
         let names: Vec<&str> = parts.iter().map(|c| c.name()).collect();
         let mut args = vec![
             "--components".into(),
@@ -237,9 +232,6 @@ impl Install {
         if self.ca == Ca::OpenVibes && !self.root_key_out.trim().is_empty() {
             args.extend(["--root-key-out".into(), self.root_key_out.trim().into()]);
         }
-        if self.assistant {
-            args.extend(["--model".into(), "fetch".into()]);
-        }
         args.extend([
             "--console-port".into(),
             self.console_port.trim().into(),
@@ -255,7 +247,7 @@ impl Install {
     }
 
     /// The install as rows: the plan first (inside Packages), then the
-    /// steps, the agent and the assistant only when ticked.
+    /// steps, the agent only when ticked.
     pub fn work(&self) -> Work {
         let one = |title: &str, steps: &[Step]| {
             (
@@ -280,9 +272,6 @@ impl Install {
             rows.push(one("Agent on this host", &[Step::Agent]));
         }
         rows.push(one("Ready", &[Step::Ready]));
-        if self.assistant {
-            rows.push(one("Assistant", &[Step::AssistantModel]));
-        }
         Work::grouped(Kind::Install, rows)
     }
 }

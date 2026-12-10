@@ -16,9 +16,8 @@ rpm_dir=$(realpath "$1") out=$(realpath -m "$2") target=$3
 # Work in a temp directory: the containers mount it relabelled (SELinux),
 # which must not touch the checkout.
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
-mkdir -p "$work/src/scripts" "$work/src/packaging/llm" "$work/src/packaging/rpm" "$work/out/rpms"
+mkdir -p "$work/src/scripts" "$work/src/packaging/rpm" "$work/out/rpms"
 cp -r "$ROOT/packaging/offline" "$work/src/packaging/"
-cp "$ROOT/packaging/llm/model.pin" "$work/src/packaging/llm/"
 cp "$ROOT/packaging/rpm/openvibes-packages.gpg" "$work/src/packaging/rpm/"
 cp "$ROOT"/scripts/build-offline-kit.sh "$ROOT"/scripts/sign-rpms.sh "$work/src/scripts/"
 cp "$rpm_dir"/openvibes-*.rpm "$work/out/rpms/"

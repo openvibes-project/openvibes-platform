@@ -119,34 +119,13 @@ they build EL10 packages (#613).
     AlmaLinux's current
     repositories (#546), with Setup's optional packages added (#558);
   - puts the package keys in `/openvibes-keys`;
-  - adds the kickstart and the screens, and edits both boot menus;
-  - with `OPENVIBES_ISO_MODEL`, adds the assistant's model as
-    `/openvibes-model/<file>` (see below).
-
-## Two ISOs
-
-The appliance ships as two ISOs, chosen when downloading (#553, #559):
-**OpenVIBES appliance**, and **OpenVIBES appliance with assistant**, which
-also carries the assistant's model (about 2.7 GB more). Both come from the
-same build script. The one with the assistant needs
-`OPENVIBES_ISO_MODEL=<the pinned model file>`.
-
-On that ISO, the kickstart copies the model into `/var/lib/openvibes-offline/`
-(0444 root), the same place the offline kit stages it. When the assistant
-is turned on, Setup's Assistant model step installs it from there,
-checked against the pin, with no download. Then it removes the staged
-copy. If the assistant is declined, the copy stays until it is turned on.
-The plain ISO stages nothing, and Setup downloads the model when the
-assistant is turned on.
+  - adds the kickstart and the screens, and edits both boot menus.
 
 ## Configuration
 
 - `OPENVIBES_ISO_TEST=1` builds the CI test variant. The boot line gets
   `openvibes.unattended` (the screens are skipped, and `test-install.ks`
   supplies the disk, a user and a boot check) and a serial console.
-- `OPENVIBES_ISO_MODEL=FILE` builds the ISO with the assistant. FILE must be
-  the file `packaging/llm/model.pin` names, with its SHA-256. Anything else
-  stops the build.
 - `OPENVIBES_KEY_FINGERPRINT` is the kit's package key, which CI's test kit
   uses.
 

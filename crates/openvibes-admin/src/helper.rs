@@ -64,37 +64,6 @@ pub enum HelperCommand {
         #[command(flatten)]
         args: crate::setup::remove::RemoveArgs,
     },
-    /// Points the console's assistant at the bundled openvibes-llm model
-    /// server and starts it.
-    AssistantSetup {
-        /// Replace an assistant backend that is already configured.
-        #[arg(long)]
-        force: bool,
-        /// Fail instead of downloading the pinned model when it is missing.
-        #[arg(long)]
-        no_download: bool,
-    },
-    /// Measures the pinned model server and tunes it for this host.
-    AssistantTune {
-        /// Tune for the CPU (the only mode so far).
-        #[arg(long)]
-        cpu: bool,
-        /// Accepted for the GPU plan; does nothing yet.
-        #[arg(long)]
-        no_install: bool,
-        /// Print tune.json instead of the summary line.
-        #[arg(long)]
-        json: bool,
-        /// Run by the package after an upgrade: tune only a host with the
-        /// assistant on the pinned model that is not tuned yet; one log
-        /// line, exit 0 whatever happens.
-        #[arg(long)]
-        auto: bool,
-        /// Tests only: a directory standing in for `/`.
-        #[cfg(debug_assertions)]
-        #[arg(long, hide = true)]
-        root: Option<std::path::PathBuf>,
-    },
     /// Publishes the installed rules package like Update does (run by the
     /// package after it installs or upgrades rules); one log line, exit 0.
     RulesApply,
@@ -209,12 +178,6 @@ enum Verb {
     UpdateStep(UpdateStep, crate::setup::update::UpdateArgs),
     RemoveStep(RemoveStep, crate::setup::remove::RemoveArgs),
     UnitFile(Unit, bool),
-    AssistantSetup(bool, bool),
-    AssistantTune(
-        crate::tune_run::TuneOptions,
-        Option<std::path::PathBuf>,
-        bool,
-    ),
     RulesApply,
     UpgradeMigrate,
     AgentConfigUpgrade,
@@ -282,40 +245,6 @@ fn verb(command: &HelperCommand) -> Result<Verb, String> {
                 args.clone(),
             )
         }
-        HelperCommand::AssistantSetup { force, no_download } => {
-            Verb::AssistantSetup(*force, *no_download)
-        }
-        #[cfg(debug_assertions)]
-        HelperCommand::AssistantTune {
-            cpu,
-            no_install,
-            json,
-            auto,
-            root,
-        } => Verb::AssistantTune(
-            crate::tune_run::TuneOptions {
-                cpu: *cpu,
-                no_install: *no_install,
-                json: *json,
-            },
-            root.clone(),
-            *auto,
-        ),
-        #[cfg(not(debug_assertions))]
-        HelperCommand::AssistantTune {
-            cpu,
-            no_install,
-            json,
-            auto,
-        } => Verb::AssistantTune(
-            crate::tune_run::TuneOptions {
-                cpu: *cpu,
-                no_install: *no_install,
-                json: *json,
-            },
-            None,
-            *auto,
-        ),
         HelperCommand::RulesApply => Verb::RulesApply,
         HelperCommand::UpgradeMigrate => Verb::UpgradeMigrate,
         HelperCommand::AgentConfigUpgrade => Verb::AgentConfigUpgrade,
@@ -373,21 +302,6 @@ pub(crate) fn effective_uid() -> Option<String> {
     ids.split_whitespace().nth(1).map(str::to_owned)
 }
 
-/// Debug builds under a test root leave the host's services alone.
-#[cfg(debug_assertions)]
-fn restarter(root: &Path) -> Box<dyn crate::tune_run::Restarter> {
-    if root == Path::new("/") {
-        Box::new(crate::tune_run::Systemd)
-    } else {
-        Box::new(crate::tune_run::NoRestart::default())
-    }
-}
-
-#[cfg(not(debug_assertions))]
-fn restarter(_: &Path) -> Box<dyn crate::tune_run::Restarter> {
-    Box::new(crate::tune_run::Systemd)
-}
-
 fn refuse(reason: &str) -> ExitCode {
     eprintln!("openvibes-admin helper: not allowed: {reason}");
     ExitCode::from(2)
@@ -398,16 +312,7 @@ pub fn run(command: &HelperCommand) -> ExitCode {
         Ok(verb) => verb,
         Err(reason) => return refuse(&reason),
     };
-    // Debug builds only: a test tree stands in for `/`, no root needed.
-    let test_root = match &verb {
-        Verb::AssistantTune(_, Some(root), _)
-            if cfg!(debug_assertions) && root != Path::new("/") =>
-        {
-            Some(root.clone())
-        }
-        _ => None,
-    };
-    if test_root.is_none() && effective_uid().as_deref() != Some("0") {
+    if effective_uid().as_deref() != Some("0") {
         eprintln!("openvibes-admin: helper must run as root (through sudo)");
         return ExitCode::from(1);
     }
@@ -442,15 +347,6 @@ pub fn run(command: &HelperCommand) -> ExitCode {
                 Ok(out) if out.status == 0 => ExitCode::SUCCESS,
                 Ok(out) => failed(out.stderr.trim()),
                 Err(error) => failed(&error.to_string()),
-            }
-        }
-        Verb::AssistantSetup(force, no_download) => {
-            match crate::assistant_setup::run(force, no_download) {
-                Ok(text) => {
-                    print!("{text}");
-                    ExitCode::SUCCESS
-                }
-                Err(error) => failed(&error),
             }
         }
         Verb::RulesApply => crate::setup::rules_apply(),
@@ -522,25 +418,6 @@ pub fn run(command: &HelperCommand) -> ExitCode {
             println!("done\topened");
             ExitCode::SUCCESS
         }
-        Verb::AssistantTune(opts, _, true) => {
-            let root = test_root.unwrap_or_else(|| "/".into());
-            println!(
-                "{}",
-                crate::tune_run::auto(&opts, &root, restarter(&root).as_ref())
-            );
-            ExitCode::SUCCESS
-        }
-        Verb::AssistantTune(opts, _, false) => {
-            let root = test_root.unwrap_or_else(|| "/".into());
-            let result = crate::tune_run::run(&opts, &root, restarter(&root).as_ref());
-            match result {
-                Ok(text) => {
-                    print!("{text}");
-                    ExitCode::SUCCESS
-                }
-                Err(error) => failed(&error),
-            }
-        }
         Verb::Logs(unit, lines) => logs(unit, lines),
         Verb::ConfigRead(service) => match config_file::read(dir, service) {
             Ok(text) => {
@@ -571,11 +448,6 @@ fn failed(error: &str) -> ExitCode {
 /// their services say why.
 fn journal_units(unit: Unit) -> Vec<&'static str> {
     match unit {
-        Unit::Llm => vec![
-            unit.name(),
-            "openvibes-llm.service",
-            "openvibes-llm-proxy.service",
-        ],
         Unit::Maintenance => vec![unit.name(), "openvibes-maintenance.service"],
         Unit::Certificates => vec![unit.name(), "openvibes-certificates.service"],
         _ => vec![unit.name()],
@@ -628,6 +500,5 @@ mod journal_tests {
             super::journal_units(Unit::Ingest),
             ["openvibes-ingest.service"]
         );
-        assert_eq!(super::journal_units(Unit::Llm).len(), 3);
     }
 }

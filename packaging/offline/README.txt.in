@@ -6,8 +6,8 @@ the platform packages, the rule sets, and every @OS@ package they need
 
 Install
 
-  1. Download openvibes-platform-@VERSION@-offline-@LABEL@.tar, and optionally the model from the Hugging Face link (below), in any browser.
-  2. Copy both to the server, into the same folder.
+  1. Download openvibes-platform-@VERSION@-offline-@LABEL@.tar in any browser.
+  2. Copy it to the server.
   3. Run `tar xf openvibes-platform-@VERSION@-offline-@LABEL@.tar && sudo ./openvibes-offline/install`.
 
 The installer first checks that the host is @OS@ on x86_64 and that
@@ -15,19 +15,6 @@ the kit is genuine, then installs from the kit only. Nothing changes if a
 check fails. The OpenVIBES package key is added to the host's rpm keys, as
 with an online install. Run it again with a newer kit to update. It then opens
 Setup (to open it later: sudo openvibes-admin).
-
-The assistant's model (optional)
-
-  File:    @MODEL_FILE@
-  Link:    @MODEL_URL@
-  SHA-256: @MODEL_SHA256@
-  Licence: @MODEL_LICENSE_URL@
-
-Put the file in the folder that holds the kit (or give its path to the
-installer with --model FILE). The installer checks it against the SHA-256
-above, refuses any other file, and stages it; open Setup (sudo openvibes-admin)
-and turn on the assistant to install it. Without it the platform works as usual and
-the assistant stays off.
 
 Checking the kit by hand
 
@@ -42,4 +29,4 @@ Distribution sources
   distribution-packages.txt lists each package with its licence and source RPM;
   sources for any of them are at @SOURCES_URL@/<name>
   and in the distribution's source repositories. The OpenVIBES packages are Apache-2.0
-  licensed (openvibes-llm also carries llama.cpp, MIT); their sources are at https://github.com/openvibes-project.
+  licensed; their sources are at https://github.com/openvibes-project.

@@ -4,7 +4,7 @@
 # RPMs run as their dedicated users. The agent enrolls, fetches signed rules,
 # and delivers findings and inventory.
 # Usage: scripts/systemd-e2e.sh RPM_DIR SIGN_BIN [CONSOLE_OLD_RPM CONSOLE_RPM]
-#   RPM_DIR  the openvibes-{ingest,distribution,vulns,admin,llm,signer,fetch} RPMs and one
+#   RPM_DIR  the openvibes-{ingest,distribution,vulns,admin,signer,fetch,feed} RPMs and one
 #            openvibes-agent RPM (built from the pinned agent revision)
 #   SIGN_BIN the agent repository's sign_bundle example, built
 #   CONSOLE_OLD_RPM optional prior-version console RPM for upgrade validation
@@ -30,7 +30,7 @@ wait_for() {
 cleanup() {
     local status=$?
     if ((status != 0)); then
-        for unit in openvibes-feed openvibes-ingest openvibes-distribution openvibes-vulns openvibes-agent openvibes-console openvibes-llm openvibes-llm-proxy openvibes-signer openvibes-fetch.socket "openvibes-fetch@*" openvibes-picture.socket "openvibes-picture@*"; do
+        for unit in openvibes-feed openvibes-ingest openvibes-distribution openvibes-vulns openvibes-agent openvibes-console openvibes-signer openvibes-fetch.socket "openvibes-fetch@*" openvibes-picture.socket "openvibes-picture@*"; do
             echo "--- $unit"
             "$PODMAN" exec "$C" journalctl -u "$unit" --no-pager -n 15 2>/dev/null || true
         done
@@ -41,7 +41,7 @@ cleanup() {
 trap cleanup EXIT
 
 rm -rf "$W"; mkdir -p "$W"
-cp "$1"/openvibes-{ingest,distribution,vulns,admin,llm,agent,signer,fetch,feed}-[0-9]*.rpm "$W/"
+cp "$1"/openvibes-{ingest,distribution,vulns,admin,agent,signer,fetch,feed}-[0-9]*.rpm "$W/"
 (($(ls "$W"/openvibes-agent-*.rpm | wc -l) == 1)) || fail "want exactly one agent RPM in $1"
 cp "$2" "$W/sign_bundle"
 KEY=$("$W/sign_bundle" keygen "$W/signing.key" | tail -1)
@@ -530,7 +530,7 @@ in_c 'runuser -u bob -- systemctl --no-ask-password restart openvibes-vulns.serv
     fail "a non-operator restarted a unit"
 in_c 'runuser -u alice -- systemctl --no-ask-password restart systemd-journald.service' >/dev/null 2>&1 &&
     fail "an operator restarted a unit outside the allow-list"
-in_c 'runuser -u alice -- systemctl --no-ask-password enable openvibes-llm.service' >/dev/null 2>&1 &&
+in_c 'runuser -u alice -- systemctl --no-ask-password enable openvibes-vulns.service' >/dev/null 2>&1 &&
     fail "an operator enabled a unit without a password"
 # sudo's rules are checked as root with `sudo -l -U USER COMMAND` (exit 0
 # only if the policy allows it without a password): on the CI runner's
@@ -550,7 +550,7 @@ allowed alice '/usr/bin/openvibes-admin helper config-read vulns' ||
     fail "operators may not read configs through the helper"
 allowed alice '/usr/bin/openvibes-admin helper config-write vulns' &&
     fail "operators may save configs through the helper (the verb is gone)"
-allowed alice '/usr/bin/openvibes-admin helper enable openvibes-llm.service' &&
+allowed alice '/usr/bin/openvibes-admin helper enable openvibes-vulns.service' &&
     fail "operators may run helper verbs beyond logs and configs"
 in_c '/usr/bin/openvibes-admin helper logs openvibes-vulns.service 5' | grep -q . ||
     fail "the helper, as root, reads a unit's log"
@@ -563,7 +563,6 @@ in_c 'runuser -u alice -- systemctl --no-ask-password restart openvibes-vulns.se
 wait_for "vulns ready after the restart" 30 'curl -fsS http://127.0.0.1:18483/ready'
 ok "operators restart units through polkit; sudo lets them read logs and configs and use the admin CLI; others cannot"
 
-# openvibes-llm is not tested here: it is being discontinued (#734).
 # An agent from the platform alone (#391, decision #706): the console's
 # install line fetches the installer this platform release carries from the
 # distribution service with a token, checks its pinned SHA-256, and the

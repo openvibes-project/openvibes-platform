@@ -61,16 +61,15 @@ fn installing_keeps_the_empty_line_under_the_heading() {
 }
 
 #[test]
-fn a_failure_with_twelve_rows_keeps_its_whole_reason_at_80x24() {
+fn a_failure_with_eleven_rows_keeps_its_whole_reason_at_80x24() {
     let mut app = fresh(vec![
         ok(),
         ok(),
         Ok("failed\tport 443 is in use by nginx".into()),
     ]);
-    app.install.assistant = true;
     go(&mut app);
     let text = screen(&app);
-    assert_eq!(app.install.work().labels.len(), 12);
+    assert_eq!(app.install.work().labels.len(), 11);
     assert!(text.contains("✗ PostgreSQL"), "{text}");
     assert!(text.contains("port 443 is in use by nginx"), "{text}");
     assert!(text.contains("Try again goes on from this step."), "{text}");
@@ -97,24 +96,21 @@ fn install_rows_group_the_steps() {
         ]
     );
     install.agent = true;
-    install.assistant = true;
     let all = titles(&install);
-    assert_eq!(all.len(), 12);
+    assert_eq!(all.len(), 11);
     assert_eq!(all[9], "Agent on this host");
-    assert_eq!(all[11], "Assistant");
 }
 
 #[test]
 fn install_runs_plan_then_every_step() {
     let mut app = fresh(vec![]);
-    app.install.assistant = true;
     go(&mut app);
     let calls = calls(&app);
     assert!(calls[0].starts_with("setup-plan --components ingest,console"));
-    assert!(calls[0].contains("--model fetch"));
+    assert!(!calls[0].contains("--model"));
     assert_eq!(calls[1], "setup-step packages");
     assert!(calls.iter().all(|c| !c.contains("--repair")));
-    assert_eq!(calls.last().unwrap(), "setup-step assistant-model");
+    assert_eq!(calls.last().unwrap(), "setup-step ready");
     let steps: Vec<&str> = calls[1..]
         .iter()
         .map(|c| c.strip_prefix("setup-step ").unwrap())
@@ -137,27 +133,6 @@ fn installing_shows_current_row_and_step_count() {
     let text = screen(&app);
     assert!(text.contains("Installing"), "{text}");
     assert!(text.contains("Step 2 of 10: PostgreSQL"), "{text}");
-}
-
-/// The Assistant row says the download's size as Optional parts' does.
-#[test]
-fn installing_shows_the_assistant_download_progress() {
-    let mut app = fresh(vec![]);
-    app.install.assistant = true;
-    let mut run = crate::tui::run::Run::new(app.install.work(), std::time::Instant::now());
-    let last = run.states.len() - 1;
-    for state in &mut run.states[..last] {
-        *state = Some(StepState::Done(String::new()));
-    }
-    app.nav.screen = Screen::Install(Stage::Running);
-    app.run = Some(run);
-    let text = screen(&app);
-    assert!(text.contains("Assistant  about 2.7 GB"), "{text}");
-    let file = app.root.join("run/openvibes-admin/model-progress");
-    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-    std::fs::write(&file, "1200000000 2700000000\n").unwrap();
-    let text = screen(&app);
-    assert!(text.contains("Assistant  1.2 of 2.7 GB"), "{text}");
 }
 
 fn fail_at_postgres() -> App<SetupHost> {

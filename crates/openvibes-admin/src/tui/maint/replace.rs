@@ -111,8 +111,7 @@ fn draw_run<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>, run: &Run) 
     let all = &STEPS[usize::from(!app.maint.certs.quick())..];
     // One helper call does every step (an import's `ca-import` comes
     // first). Done: the lines it printed; until then, or when it failed,
-    // the progress file it writes as it goes (as the model download's,
-    // `parts_run::model_progress`), once it started.
+    // the progress file it writes as it goes, once it started.
     let last = run.states.len() - 1;
     let said = match &run.states[last] {
         Some(StepState::Done(out)) => out.clone(),

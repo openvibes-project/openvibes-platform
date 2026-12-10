@@ -169,19 +169,11 @@ pub(super) fn draw_review<H: Host>(frame: &mut Frame, head: &Header, app: &App<H
     let t = &app.theme;
     let install = &app.install;
     let row = app.nav.row;
-    let optional = [
-        if install.agent {
-            "agent on this host"
-        } else {
-            "no agent on this host"
-        },
-        if install.assistant {
-            "assistant (early beta)"
-        } else {
-            "no assistant"
-        },
-    ]
-    .join(" · ");
+    let optional = if install.agent {
+        "agent on this host"
+    } else {
+        "no agent on this host"
+    };
     let names: Vec<&str> = std::iter::once(install.hostname.trim())
         .chain(install.sans.split(',').map(str::trim))
         .filter(|s| !s.is_empty())
@@ -221,7 +213,7 @@ pub(super) fn draw_review<H: Host>(frame: &mut Frame, head: &Header, app: &App<H
         ports.push_str(&format!(", SSH {}", install.ssh_port.trim()));
     }
     let rows = vec![
-        Row::entry("Optional", &optional),
+        Row::entry("Optional", optional),
         Row::entry("Names", &names.join(", ")),
         Row::Entry {
             name: vec![Span::raw("Certificates")],

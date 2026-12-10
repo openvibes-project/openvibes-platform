@@ -102,7 +102,7 @@ shape and the fixed notes), shared by the console and the evaluation.
   (SearXNG on loopback, Test connection, a search refused as `blocked`)
   gave no AVC denial (`ausearch -m avc,user_avc,selinux_err` empty). Each
   request runs as `system_u:system_r:unconfined_service_t:s0` (like the
-  console and `llama-server`); the socket is `var_run_t`. So the fetch
+  console); the socket is `var_run_t`. So the fetch
   service needs no SELinux module of its own; it is no more confined
   than the console.
 - Hardening beyond the signer's: `ProtectProc=invisible`, `ProcSubset=pid`,

@@ -63,7 +63,7 @@ fn chosen_ports_are_real_ours_to_take_and_different() {
         "console port 0 is not a port"
     );
     for (c, i, d) in [
-        (18430, 18423, 18424),
+        (18480, 18423, 18424),
         (443, 18480, 18424),
         (443, 18423, 18483),
         (18484, 18423, 18424),
@@ -71,7 +71,7 @@ fn chosen_ports_are_real_ours_to_take_and_different() {
         assert!(
             check_ports(c, i, d)
                 .unwrap_err()
-                .contains("18430 and 18480-18484"),
+                .contains("18480-18484 are the platform"),
             "{c} {i} {d}"
         );
     }

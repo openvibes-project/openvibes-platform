@@ -84,7 +84,7 @@ pub(crate) fn removed_by_everything(path: &Path) -> Option<&'static str> {
 }
 
 /// Data directories Remove everything deletes (fixed; never from input).
-const DATA: [&str; 12] = [
+const DATA: [&str; 11] = [
     "/etc/openvibes",
     // An import staged but not installed (its key included).
     "/run/openvibes-import",
@@ -95,19 +95,17 @@ const DATA: [&str; 12] = [
     "/var/lib/openvibes-vulns",
     "/var/lib/openvibes-feed",
     "/var/lib/openvibes-console",
-    "/var/lib/openvibes-llm",
     "/var/lib/openvibes-agent",
     // The site rule-signing key and version state (own rules).
     "/var/lib/openvibes-signer",
 ];
 /// Service accounts (user and group of the same name) it deletes.
-const ACCOUNTS: [&str; 11] = [
+const ACCOUNTS: [&str; 10] = [
     "openvibes-ingest",
     "openvibes-netlog",
     "openvibes-distribution",
     "openvibes-vulns",
     "openvibes-console",
-    "openvibes-llm",
     "openvibes-signer",
     "openvibes-fetch",
     "openvibes-feed",
@@ -153,13 +151,6 @@ fn stop<R: Runner>(ctx: &Ctx<R>, args: &RemoveArgs) -> Result<StepState, String>
             }
             if *component == Component::Console && installed(ctx, "openvibes-fetch") {
                 units.push("openvibes-fetch.socket");
-            }
-            if *component == Component::Assistant {
-                units.extend([
-                    "openvibes-llm.socket",
-                    "openvibes-llm-proxy.service",
-                    "openvibes-llm.service",
-                ]);
             }
         }
     }

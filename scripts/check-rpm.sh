@@ -1,20 +1,14 @@
 #!/usr/bin/env bash
-# Verifies installed openvibes-ingest, -distribution, -vulns, -admin, -signer, -fetch, -feed and -llm (run as root).
+# Verifies installed openvibes-ingest, -distribution, -vulns, -admin, -signer, -fetch and -feed (run as root).
 set -euo pipefail
 fail() { echo "FAIL: $*" >&2; exit 1; }
 expect_stat() { # PATH MODE OWNER:GROUP
     [[ "$(stat -c '%a %U:%G' "$1")" == "$2 $3" ]] || fail "$1 is $(stat -c '%a %U:%G' "$1"), want $2 $3"
 }
-# Built packages (OV_CHECK_BUILT=1, after build-rpm.sh): the model is not
-# packaged, and openvibes-llm-model keeps owning its path so upgrades from
-# 0.2.5 (which shipped it) leave the user's model alone.
+# Built packages (OV_CHECK_BUILT=1, after build-rpm.sh).
 if [[ ${OV_CHECK_BUILT:-0} == 1 ]]; then
     rpms=${OV_RPM_TOPDIR:-target/rpm}/RPMS/x86_64
-    . packaging/llm/model.pin
     for f in "$rpms"/openvibes-*.rpm; do
-        # A %ghost model path (the bridge) lists the name but has no bytes.
-        list=$(rpm -qp --qf '[%{FILESIZES} %{FILEFLAGS:fflags} %{FILENAMES}\n]' "$f")
-        [[ -z "$(awk '$3 ~ /\.(gguf|part0|part1)$/ && ($1 > 0 || $2 !~ /g/)' <<<"$list")" ]] || fail "$f contains model bytes"
         # Its license folder is the package's own, so removing it leaves nothing.
         rpm -qpl "$f" | grep -qx '/usr/share/licenses/[^/]*' || fail "$f does not own its license folder"
     done
@@ -29,23 +23,6 @@ if [[ ${OV_CHECK_BUILT:-0} == 1 ]]; then
     rpm -qp --qf '[%{FILEDIGESTS} %{FILENAMES}\n]' "$dist" |
         grep -qx "$sums /usr/share/openvibes/agent-packages/$agent/SHA256SUMS" ||
         fail "openvibes-distribution carries another SHA256SUMS than the pinned one"
-    ! ls "$rpms"/openvibes-llm-model-part*.rpm >/dev/null 2>&1 || fail "a model part package was built"
-    meta=$(ls "$rpms"/openvibes-llm-model-[0-9]*.rpm)
-    # The pinned path and every earlier one (#264: an upgrade never deletes
-    # the model in use), all %ghost, and model.conf.
-    want=$( { echo /var/lib/openvibes-llm/model.conf; echo "/var/lib/openvibes-llm/models/$LLM_MODEL_FILE"
-        grep -v '^#' packaging/llm/past-models | sed '/^$/d; s|^|/var/lib/openvibes-llm/models/|'; } | sort)
-    [[ "$(rpm -qlp "$meta" | grep -v '^/usr/share/licenses/')" == "$want" ]] ||
-        fail "openvibes-llm-model lists other files than model.conf and the model paths"
-    rpm -qp --obsoletes "$meta" | grep -q '^openvibes-llm-model-part1 <' || fail "no Obsoletes part1"
-    rpm -qp --obsoletes "$meta" | grep -q '^openvibes-llm-model-part2 <' || fail "no Obsoletes part2"
-    rpm -qp --requires "$meta" | grep -q '^openvibes-llm = ' || fail "bridge does not require openvibes-llm"
-    rpm -qlp "$rpms"/openvibes-llm-[0-9]*.rpm | grep -qx /usr/share/openvibes-llm/model.pin || fail "openvibes-llm lacks model.pin"
-    rpm -qp --recommends "$rpms"/openvibes-llm-[0-9]*.rpm | grep -q '^openvibes-llm-model = ' || fail "openvibes-llm does not recommend the bridge"
-    # model.conf is written by %post on a fresh install, never by an upgrade.
-    rpm -qp --qf '[%{FILEFLAGS:fflags} %{FILENAMES}\n]' "$meta" | grep -qx 'cng /var/lib/openvibes-llm/model.conf' ||
-        fail "model.conf is not a %ghost %config(noreplace) file"
-    rpm -qp --scripts "$meta" | grep -q 'OPENVIBES_LLM_MODEL_SHA256=%s' || fail "%post does not write model.conf"
     echo "check-rpm (built): ok"
     exit 0
 fi
@@ -141,64 +118,10 @@ grep -q '^Wants=.*openvibes-netlog.service' /usr/lib/systemd/system/openvibes-in
 out=$(/usr/bin/openvibes-netlog --config /nonexistent 2>&1) && fail "netlog started without config"
 [[ "$out" == *"invalid netlog configuration"* ]] || fail "netlog error: $out"
 
-# openvibes-llm: files, the generated API key, the unit, and the pre-start
-# check (which refuses root and a missing model).
-getent passwd openvibes-llm >/dev/null || fail "no user openvibes-llm"
-expect_stat /etc/openvibes/llm.conf 644 root:root
-expect_stat /etc/openvibes/llm-api-key 600 root:root
-[[ "$(cat /etc/openvibes/llm-api-key)" =~ ^[0-9a-f]{64}$ ]] || fail "llm-api-key is not 64 hex characters"
-expect_stat /var/lib/openvibes-llm 775 root:openvibes-admin
-expect_stat /var/lib/openvibes-llm/models 775 root:openvibes-admin
-rpm -qc openvibes-llm | grep -qx /etc/openvibes/llm.conf || fail "llm.conf not %config"
-systemd-analyze verify /usr/lib/systemd/system/openvibes-llm.{socket,service} \
-    /usr/lib/systemd/system/openvibes-llm-proxy.service || fail "llm unit verification"
-# The assistant tunes itself after an upgrade: a file trigger starts the unit.
-systemd-analyze verify /usr/lib/systemd/system/openvibes-llm-tune.service || fail "llm-tune unit verification"
-grep -qx 'ExecStart=/usr/bin/openvibes-admin helper assistant-tune --auto' /usr/lib/systemd/system/openvibes-llm-tune.service \
-    || fail "openvibes-llm-tune.service does not run assistant-tune --auto"
-! grep -q '^\[Install\]' /usr/lib/systemd/system/openvibes-llm-tune.service || fail "llm-tune has an [Install]"
-rpm -q --filetriggers openvibes-llm | grep -q 'systemctl start --no-block openvibes-llm-tune.service' \
-    || fail "openvibes-llm lacks the file trigger that starts openvibes-llm-tune.service"
-# Idle unloading stops the process; llama-server's own idle sleep has a
-# use-after-free (CVE-2026-43631).
-# The Vulkan drop-in (openvibes-llm-vulkan) has its own ExecStart; without
-# it the directory is absent, so only files that exist are listed. Comments
-# name the flag (to say it is never passed): only other lines count. One
-# grep, no pipeline, so set -e/pipefail cannot hide a match.
-llm_units=(/usr/lib/systemd/system/openvibes-llm.service)
-for f in /usr/lib/systemd/system/openvibes-llm.service.d/*.conf; do
-    [[ -f "$f" ]] && llm_units+=("$f")
-done
-if grep -qE '^[[:space:]]*[^[:space:]#].*--sleep-idle-seconds' "${llm_units[@]}"; then
-    fail "llm unit passes --sleep-idle-seconds"
-fi
-# Qwen3 thinks by default and reasoning eats the whole output budget.
-for f in "${llm_units[@]}"; do
-    grep -qE '^[[:space:]]*[^[:space:]#].*--jinja --reasoning off' "$f" || fail "$f lacks --reasoning off"
-done
-grep -qx 'FlushPending=yes' /usr/lib/systemd/system/openvibes-llm.socket ||
-    fail "llm socket lacks FlushPending=yes"
-for line in 'IPAddressDeny=any' 'PrivateNetwork=yes' 'RestrictAddressFamilies=AF_UNIX' \
-    'CapabilityBoundingSet=' 'NoExecPaths=/' 'Restart=no' \
-    'LoadCredential=api-key:/etc/openvibes/llm-api-key' 'ExecStartPre=/usr/libexec/openvibes-llm/openvibes-llm-check'; do
-    grep -qx "$line" /usr/lib/systemd/system/openvibes-llm.service || fail "llm unit lacks $line"
-done
-/usr/libexec/openvibes-llm/llama-server --help 2>&1 | grep -q -- '--api-key-file' || fail "llama-server does not run"
-out=$(/usr/libexec/openvibes-llm/openvibes-llm-check 2>&1) && fail "llm check ran as root"
-[[ "$out" == *"must not run as root"* ]] || fail "llm check as root: $out"
-out=$(runuser -u openvibes-llm -- env -i $(grep -E '^OPENVIBES_LLM_' /etc/openvibes/llm.conf) \
-    /usr/libexec/openvibes-llm/openvibes-llm-check 2>&1) && fail "llm check passed without a model"
-[[ "$out" == *"OPENVIBES_LLM_MODEL is not set"* ]] || fail "llm check without a model: $out"
-# The SELinux module compiles against Fedora's policy (an unknown type or
+# The SELinux modules compile against the policy (an unknown type or
 # permission fails). -n: build the store only; it works with SELinux
 # disabled, as in this container. Needs selinux-policy-targeted.
-llm_cil=/usr/share/selinux/packages/targeted/openvibes-llm.cil
-[[ -f "$llm_cil" ]] || fail "no $llm_cil"
-rpm -q --scripts openvibes-llm | grep -q "semodule -n -s targeted -X 200 -i $llm_cil" || fail "openvibes-llm does not load its SELinux module"
-rpm -q selinux-policy-targeted >/dev/null || fail "install selinux-policy-targeted to check the SELinux module"
-semodule -n -X 200 -i "$llm_cil" || fail "the SELinux module does not compile"
-semodule -l | grep -qx openvibes-llm || fail "the SELinux module is not in the store"
-semodule -n -X 200 -r openvibes-llm || fail "the SELinux module does not remove"
+rpm -q selinux-policy-targeted >/dev/null || fail "install selinux-policy-targeted to check the SELinux modules"
 # The appliance's console sign-in module (#728): shipped by openvibes-admin,
 # loaded on an appliance only (not here: no /etc/openvibes/appliance).
 signin_cil=/usr/share/selinux/packages/targeted/openvibes-signin.cil

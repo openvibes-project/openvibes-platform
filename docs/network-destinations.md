@@ -20,7 +20,7 @@ platform host makes outbound calls, and only the ones below. All use HTTPS
 | 5 | CVSS, weakness, description, affected ranges | `openvibes-vulns` | `services.nvd.nist.gov` | per-CVE and windowed requests, paced 6 s apart (0.6 s with an API key); first fill of Fedora 44 about 95 min | `nvd_url`, `nvd_api_key_file` |
 | 6 | Exploited list | `openvibes-vulns` | `euvdservices.enisa.europa.eu` | about 18 pages | `euvd_url` |
 | 7 | "Newer release available" on About | `openvibes-console` | `api.github.com` (platform and agent `releases/latest`) | two requests, cached 6 h (15 min after a failure), 4 s timeout; a failure is shown as "unavailable", nothing else is affected | none yet |
-| 8 | Remote assistant backend (opt in; default is the local `openvibes-llm`) | console | the host in `assistant.backend.url`, HTTPS only, needs `allow_remote = true` | each assistant question sends its prompt there | `assistant.backend.proxy_url`; never uses the environment |
+| 8 | Remote assistant backend (opt in) | console | the host in `assistant.backend.url`, HTTPS only, needs `allow_remote = true` | each assistant question sends its prompt there | `assistant.backend.proxy_url`; never uses the environment |
 | 9 | Reference lookups (opt in, off by default) | `openvibes-fetch` | `api.osv.dev`, `bodhi.fedoraproject.org`, and the admin's own SearXNG if level 2 is on | one request per assistant question | Settings › Assistant › Internet lookups; `proxy_url` in `fetch.toml` |
 
 Rows 1 to 6 use `proxy_url` from `vulns.toml` (or the console setting) when it
@@ -47,8 +47,6 @@ read by a development script.
 | `install.sh`, the OpenVIBES dnf repository and its key | `openvibes-project.github.io` |
 | Package files and release notes | `github.com` (release assets and pages), `api.github.com` |
 | Fedora packages (PostgreSQL and dependencies) and OS updates | Fedora's repositories through the same metalink mirrors as row 1 (`mirrors.fedoraproject.org` and the mirror it names); your own dnf configuration decides |
-| The assistant's model (optional, 2.7 GB), at install and again after an upgrade that changes the pinned model (`openvibes-llm-model-fetch.service`, up to 2 h) | `huggingface.co` (and the CDN it redirects to) |
-| llama.cpp for the assistant | built into the `openvibes-llm` package, nothing fetched on the host |
 
 An install with **no** network at all uses the offline kit
 ([offline-kit.md](components/offline-kit.md)): one signed tar of about 95 MB
@@ -92,11 +90,6 @@ sections 1 and 2 that apply, with these sizes in mind:
 - first Ubuntu sync about 760 MB, first EPSS download about 40 MB;
 - no request needs any other port than 443 (HTTP only if the metalink lists a
   plain-HTTP mirror and the proxy allows it);
-
-The automatic model download after an upgrade runs `curl` and has no proxy
-setting; it reads only `https_proxy` from its unit's environment (a drop-in
-for `openvibes-llm-model-fetch.service`). Without a route it fails and the
-model in use keeps serving.
 
 To turn a source off instead of allowing it, set its URL to `""` in the same
 place (rows 2 to 6; the same line in `vulns.toml` documents this for KEV and

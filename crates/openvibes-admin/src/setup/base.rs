@@ -491,15 +491,14 @@ mod tests {
         for file in [
             "openvibes-ingest-0.1.0-1.fc44.x86_64.rpm",
             "openvibes-admin-0.1.0-1.fc44.x86_64.rpm",
-            "openvibes-llm-0.1.0-1.fc44.x86_64.rpm",
-            "openvibes-llm-vulkan-0.1.0-1.fc44.x86_64.rpm",
+            "openvibes-ingest-debuginfo-0.1.0-1.fc44.x86_64.rpm",
             "openvibes-ingest-0.1.0-1.fc44.src.rpm",
         ] {
             fake.file(&format!("/srv/rpms/{file}"), "");
         }
         fake.answer(&["/usr/bin/rpm"], 1, "");
         fake.answer(&["/usr/bin/dnf", "install"], 0, "");
-        let mut plan = plan(&[Ingest, Assistant]);
+        let mut plan = plan(&[Ingest]);
         plan.repo_dir = Some("/srv/rpms".into());
         assert!(matches!(
             run_step(&fake.ctx(&plan), Step::Packages),
@@ -513,8 +512,7 @@ mod tests {
                 "-y",
                 "--setopt=localpkg_gpgcheck=1",
                 "/srv/rpms/openvibes-ingest-0.1.0-1.fc44.x86_64.rpm",
-                "/srv/rpms/openvibes-admin-0.1.0-1.fc44.x86_64.rpm",
-                "/srv/rpms/openvibes-llm-0.1.0-1.fc44.x86_64.rpm"
+                "/srv/rpms/openvibes-admin-0.1.0-1.fc44.x86_64.rpm"
             ]
         );
 

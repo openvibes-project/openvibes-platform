@@ -6,7 +6,6 @@
 
 mod agent;
 mod assistant;
-mod assistant_setup;
 mod ca;
 mod config_file;
 mod configs;
@@ -15,10 +14,6 @@ mod files;
 mod helper;
 mod helper_ca;
 mod import;
-mod model;
-mod model_fetch;
-mod model_progress;
-mod model_upgrade;
 mod rules;
 mod rules_sign;
 mod rules_site;
@@ -29,8 +24,6 @@ mod setup;
 mod sso;
 mod token;
 mod tui;
-mod tune;
-mod tune_run;
 mod two_step;
 mod user;
 mod vulns;
@@ -339,9 +332,7 @@ async fn main() -> ExitCode {
     // Backend check and evaluation read only the console's configuration and
     // its owner-only API key, so they run as `openvibes-console` (or root):
     // no admin config, no database, no audit row.
-    if let Command::Assistant { command } = command
-        && command.is_offline()
-    {
+    if let Command::Assistant { command } = command {
         return match assistant::run(command).await.0 {
             Ok(output) => {
                 print!("{output}");
@@ -455,10 +446,6 @@ async fn main() -> ExitCode {
             paths,
         } => match require_current_schema(&client).await {
             Ok(()) => import::run(paths, *retention_days, &mut client).await,
-            Err(error) => (Err(error), None),
-        },
-        Command::Assistant { command } => match require_current_schema(&client).await {
-            Ok(()) => assistant::run(command).await,
             Err(error) => (Err(error), None),
         },
         other => (run(other, &mut client).await, None),

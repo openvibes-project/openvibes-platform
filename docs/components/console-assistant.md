@@ -73,10 +73,8 @@ The `[assistant]` section is disabled when omitted. To enable it, set
 URLs may use HTTP. A network backend must use HTTPS, an explicit CA file, and
 a private literal IP address; third-party endpoints and DNS names are
 refused. The optional API key is read from an owner-only file. Configuration
-validation fails closed. With the `openvibes-llm` package, `sudo openvibes-admin helper
-assistant-setup` writes this section for the bundled llama.cpp and model
-([openvibes-llm.md](openvibes-llm.md)). Another local service such as Ollama
-is run separately and configured by hand.
+validation fails closed. The model server is your own (llama.cpp's server,
+Ollama, vLLM…), run separately; OpenVIBES ships none (#734).
 
 ### Settings from the console
 
@@ -141,8 +139,8 @@ The console probes the model at start; while the model server cannot be
 reached or times out (still loading) it probes again every 10 seconds for the
 first minute. After that, a refused connection (nothing listening) is probed
 every minute, since it costs nothing; anything else every 15 minutes until it
-passes: longer than `openvibes-llm`'s 5-minute idle time, since each probe
-through its socket loads the model. A browser sees an assistant that came up
+passes: longer than the usual 5-minute idle time of a backend that loads
+its model on demand, since each probe loads the model. A browser sees an assistant that came up
 later on its next page load.
 Backend errors, invalid model output,
 rate capacity, and timeouts return fixed problem codes without upstream

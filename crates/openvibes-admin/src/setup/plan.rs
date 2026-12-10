@@ -24,7 +24,6 @@ pub enum Component {
     Console,
     Distribution,
     Vulns,
-    Assistant,
     Rules,
     Agent,
     Signer,
@@ -32,12 +31,11 @@ pub enum Component {
 
 impl Component {
     #[cfg(test)]
-    pub const ALL: [Component; 8] = [
+    pub const ALL: [Component; 7] = [
         Component::Ingest,
         Component::Console,
         Component::Distribution,
         Component::Vulns,
-        Component::Assistant,
         Component::Rules,
         Component::Agent,
         Component::Signer,
@@ -50,7 +48,6 @@ impl Component {
             Component::Console => "console",
             Component::Distribution => "distribution",
             Component::Vulns => "vulns",
-            Component::Assistant => "assistant",
             Component::Rules => "rules",
             Component::Agent => "agent",
             Component::Signer => "signer",
@@ -64,15 +61,13 @@ impl Component {
             Component::Console => &["openvibes-console", "openvibes-fetch"],
             Component::Distribution => &["openvibes-distribution"],
             Component::Vulns => &["openvibes-vulns"],
-            Component::Assistant => &["openvibes-llm"],
             Component::Rules => &["openvibes-rules-baseline"],
             Component::Agent => &["openvibes-agent"],
             Component::Signer => &["openvibes-signer"],
         }
     }
 
-    /// The units Setup enables and starts for it. The assistant's model
-    /// server is left stopped: it refuses to start without a model.
+    /// The units Setup enables and starts for it.
     pub fn units(self) -> &'static [Unit] {
         match self {
             Component::Ingest => &[
@@ -85,7 +80,7 @@ impl Component {
             Component::Distribution => &[Unit::Distribution],
             Component::Vulns => &[Unit::Vulns],
             Component::Signer => &[Unit::Signer],
-            Component::Assistant | Component::Rules | Component::Agent => &[],
+            Component::Rules | Component::Agent => &[],
         }
     }
 }
@@ -100,17 +95,6 @@ pub enum CaMode {
     Careful,
     /// A finished intermediate and its key from your PKI (`helper ca-import`).
     Import,
-}
-
-/// Whether Setup downloads the assistant's model.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize, ValueEnum)]
-#[serde(rename_all = "kebab-case")]
-pub enum ModelChoice {
-    /// Download the pinned model unless it is installed.
-    Fetch,
-    /// Leave the assistant off until its model is installed.
-    #[default]
-    Skip,
 }
 
 /// `setup.toml`.
@@ -142,9 +126,6 @@ pub struct Plan {
     /// Distribution's port for agents (plans from before board #48: 18424).
     #[serde(default = "distribution_default")]
     pub distribution_port: u16,
-    /// Download the assistant's model (plans from before: skip).
-    #[serde(default)]
-    pub model: ModelChoice,
     /// The SSH port, used on the appliance only (#561).
     #[serde(default = "ssh_default")]
     pub ssh_port: u16,
@@ -316,7 +297,7 @@ pub fn lacks_ports(text: &str) -> bool {
 #[derive(clap::Args, Clone, Debug)]
 pub struct PlanArgs {
     /// Components, comma-separated: ingest (required), console,
-    /// distribution, vulns, assistant, rules, agent, signer.
+    /// distribution, vulns, rules, agent, signer.
     #[arg(long, value_delimiter = ',', value_enum)]
     pub components: Vec<Component>,
     /// This host's DNS name, put in the server certificates.
@@ -352,10 +333,6 @@ pub struct PlanArgs {
     /// Distribution's port for agents (18424). With --repair: move it there.
     #[arg(long)]
     pub distribution_port: Option<u16>,
-    /// With the assistant: download its model (default) or leave the
-    /// assistant off until the model is installed.
-    #[arg(long, value_enum)]
-    pub model: Option<ModelChoice>,
     /// On the appliance: the port SSH listens on (22). Elsewhere unused.
     #[arg(long)]
     pub ssh_port: Option<u16>,
@@ -426,7 +403,6 @@ impl PlanArgs {
         {
             return Err("the signer needs console and distribution (it signs the console's rules for agents to fetch)".into());
         }
-        let assistant = components.contains(&Component::Assistant);
         // Names are stored lowercase (DNS ignores case; approved.md 52).
         let hostname = self.hostname.to_ascii_lowercase();
         let mut sans: Vec<String> = Vec::new();
@@ -477,11 +453,6 @@ impl PlanArgs {
             ingest_port,
             distribution_port,
             ssh_port,
-            model: self.model.unwrap_or(if assistant {
-                ModelChoice::Fetch
-            } else {
-                ModelChoice::Skip
-            }),
         })
     }
 }

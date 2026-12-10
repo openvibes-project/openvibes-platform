@@ -45,8 +45,6 @@ openvibes-ingest
 openvibes-distribution
 openvibes-vulns
 openvibes-signer
-openvibes-llm
-openvibes-llm-model
 openvibes-rules-*
 postgresql17-server
 %end
@@ -87,15 +85,6 @@ gpgcheck=1
 gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-AlmaLinux-10 file:///etc/pki/rpm-gpg/RPM-GPG-KEY-openvibes-appliance file:///etc/pki/rpm-gpg/RPM-GPG-KEY-openvibes-appliance-packages file:///etc/pki/rpm-gpg/RPM-GPG-KEY-openvibes-appliance-pgdg
 REPO
 chmod 0644 /mnt/sysimage/etc/yum.repos.d/openvibes-appliance.repo
-# "OpenVIBES appliance with assistant" (#559) carries the pinned model:
-# staged where the offline kit stages it, so Setup's Assistant model step
-# installs it (checked against the pin) with no download, then removes it.
-if [ -d /run/install/repo/openvibes-model ]; then
-    install -d -m 0755 /mnt/sysimage/var/lib/openvibes-offline
-    for model in /run/install/repo/openvibes-model/*; do
-        install -m 0444 "$model" "/mnt/sysimage/var/lib/openvibes-offline/${model##*/}"
-    done
-fi
 %end
 
 %post --erroronfail

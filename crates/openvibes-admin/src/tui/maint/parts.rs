@@ -1,5 +1,6 @@
 //! Maintenance › Optional parts (spec §6; maint2.py, maint2b.py): tick the
-//! agent and the assistant, Apply shows what it will do and asks. The
+//! agent, Apply shows what it will do and asks. (The assistant's local
+//! model server was the other part, discontinued in #734.) The
 //! plan is saved whole first, then each removed part is stopped, removed
 //! and purged (`remove-step`), then the added ones are installed by the
 //! repair steps. Removing a part leaves nothing of it behind; a removal
@@ -19,7 +20,7 @@ use super::{
     read_plan,
 };
 use crate::{
-    setup::plan::{Component, ModelChoice, Plan},
+    setup::plan::{Component, Plan},
     tui::{
         app::{App, Key, Question},
         run::{Call, Kind, Run, Work},
@@ -32,7 +33,6 @@ use crate::{
     },
 };
 
-pub(super) const MODEL: &str = "Download the model";
 pub(super) const SAVE: &str = "Save the choice";
 
 /// The page's choices: what is ticked, from the saved plan.
@@ -41,7 +41,6 @@ pub struct Parts {
     plan: Option<Plan>,
     error: Option<String>,
     agent: bool,
-    assistant: bool,
     /// Not in the plan, but its package or data folder is still here: a
     /// removal that did not finish.
     leftover: Vec<Part>,
@@ -50,14 +49,12 @@ pub struct Parts {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Part {
     Agent,
-    Assistant,
 }
 
 impl Part {
     fn component(self) -> Component {
         match self {
             Part::Agent => Component::Agent,
-            Part::Assistant => Component::Assistant,
         }
     }
     pub(super) fn name(self) -> &'static str {
@@ -67,12 +64,11 @@ impl Part {
     fn data(self) -> &'static str {
         match self {
             Part::Agent => "var/lib/openvibes-agent",
-            Part::Assistant => "var/lib/openvibes-llm",
         }
     }
 }
 
-/// "the agent", "the agent and the assistant".
+/// "the agent".
 fn names(parts: &[Part]) -> String {
     let all: Vec<String> = parts.iter().map(|p| format!("the {}", p.name())).collect();
     all.join(" and ")
@@ -89,7 +85,6 @@ impl Parts {
     fn ticked(&self, part: Part) -> bool {
         match part {
             Part::Agent => self.agent,
-            Part::Assistant => self.assistant,
         }
     }
 
@@ -105,13 +100,12 @@ impl Parts {
     /// (parts to install, parts to remove or to finish removing).
     fn changes(&self) -> (Vec<Part>, Vec<Part>) {
         let (mut add, mut remove) = (Vec::new(), Vec::new());
-        for part in [Part::Agent, Part::Assistant] {
-            match (self.ticked(part), self.installed(part)) {
-                (true, false) => add.push(part),
-                (false, true) => remove.push(part),
-                _ if self.finishing(part) => remove.push(part),
-                _ => {}
-            }
+        let part = Part::Agent;
+        match (self.ticked(part), self.installed(part)) {
+            (true, false) => add.push(part),
+            (false, true) => remove.push(part),
+            _ if self.finishing(part) => remove.push(part),
+            _ => {}
         }
         (add, remove)
     }
@@ -139,17 +133,13 @@ impl Parts {
         }
     }
 
-    /// The saved plan with the ticks applied; the model is fetched when
-    /// the assistant is added.
+    /// The saved plan with the ticks applied.
     fn edited(&self) -> Option<Plan> {
         let mut plan = self.plan.clone()?;
         let (add, remove) = self.changes();
         plan.components
             .retain(|c| !remove.iter().any(|p| p.component() == *c));
         plan.components.extend(add.iter().map(|p| p.component()));
-        if add.contains(&Part::Assistant) {
-            plan.model = ModelChoice::Fetch;
-        }
         Some(plan)
     }
 
@@ -187,23 +177,17 @@ impl Parts {
                 calls([RemoveStep::Purge, RemoveStep::Admin]),
             ));
         }
-        let model = add.contains(&Part::Assistant);
         if !add.is_empty() {
             let install = Step::ALL.iter().take_while(|s| **s != Step::Ready);
             groups.push((
                 format!("Install {}", names(&add)),
                 install.map(|s| Call::Repair(*s)).collect(),
             ));
-            if model {
-                groups.push((MODEL.to_owned(), vec![Call::Repair(Step::AssistantModel)]));
-            }
         }
         let rest: Vec<Step> = if add.is_empty() {
             Step::ALL.to_vec()
-        } else if model {
-            vec![Step::Ready]
         } else {
-            vec![Step::Ready, Step::AssistantModel]
+            vec![Step::Ready]
         };
         let mut calls: Vec<Call> = rest.into_iter().map(Call::Repair).collect();
         calls.push(Call::Status);
@@ -245,7 +229,6 @@ fn row<H: Host>(app: &App<H>, part: Part) -> Row {
     };
     let (name, value) = match part {
         Part::Agent => (" Agent on this host", "watch this host too"),
-        Part::Assistant => (" Assistant", "early beta · local AI · 2.7 GB download"),
     };
     let value = if app.maint.parts.finishing(part) {
         Span::styled("removal not finished", t.yellow())
@@ -261,26 +244,18 @@ fn row<H: Host>(app: &App<H>, part: Part) -> Row {
 fn help<H: Host>(app: &App<H>) -> Line<'static> {
     let parts = &app.maint.parts;
     let text = match app.nav.row {
-        row @ (0 | 1) => {
-            let part = if row == 0 {
-                Part::Agent
-            } else {
-                Part::Assistant
-            };
-            match (parts.installed(part), parts.ticked(part), part) {
+        0 => {
+            let part = Part::Agent;
+            match (parts.installed(part), parts.ticked(part)) {
                 _ if parts.finishing(part) => format!(
                     "A removal of the {} stopped half way: Apply finishes it.",
                     part.name()
                 ),
-                (true, false, _) => format!(
+                (true, false) => format!(
                     "Removing the {} also removes its data from this host.",
                     part.name()
                 ),
-                (_, _, Part::Agent) => {
-                    "The agent reports this host's own findings and alarms.".into()
-                }
-                _ => "Answers questions about your findings, on this host, no cloud. Needs 4 GB."
-                    .into(),
+                _ => "The agent reports this host's own findings and alarms.".into(),
             }
         }
         _ => "Installs or removes what you changed above.".into(),
@@ -305,11 +280,7 @@ pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
         lines.extend(failure(t, error, "Nothing was changed."));
         return frame.render_widget(Paragraph::new(lines), area);
     }
-    let rows = vec![
-        row(app, Part::Agent),
-        row(app, Part::Assistant),
-        Row::entry("Apply", &parts.says()),
-    ];
+    let rows = vec![row(app, Part::Agent), Row::entry("Apply", &parts.says())];
     let mut scroll = app.nav.scroll.get();
     lines.extend(list::lines(t, &rows, app.nav.row, &mut scroll, 7, 26));
     app.nav.scroll.set(scroll);
@@ -332,8 +303,7 @@ impl<H: Host> App<H> {
         self.maint.parts = match read_plan(&self.host) {
             Ok(plan) => Parts {
                 agent: plan.has(Component::Agent),
-                assistant: plan.has(Component::Assistant),
-                leftover: [Part::Agent, Part::Assistant]
+                leftover: [Part::Agent]
                     .into_iter()
                     .filter(|p| !plan.has(p.component()) && self.left_behind(*p))
                     .collect(),
@@ -370,13 +340,12 @@ impl<H: Host> App<H> {
             }
             return;
         }
-        if self.maint.parts.plan.is_none() || self.move_row(&key, 3) {
+        if self.maint.parts.plan.is_none() || self.move_row(&key, 2) {
             return;
         }
         let parts = &mut self.maint.parts;
         match (self.nav.row, key) {
             (0, Key::Char(' ')) => parts.agent = !parts.agent,
-            (1, Key::Char(' ')) => parts.assistant = !parts.assistant,
             (_, Key::Enter) => self.ask_parts(),
             _ => {}
         }
@@ -405,12 +374,11 @@ impl<H: Host> App<H> {
             // Starts on No: a stray Enter removes nothing.
             (format!("Remove {}?", which(&remove)), detail, false)
         } else if !add.is_empty() {
-            let detail = if add.contains(&Part::Assistant) {
-                "2.7 GB"
-            } else {
-                "watch this host too"
-            };
-            (format!("Install {}?", which(&add)), detail, true)
+            (
+                format!("Install {}?", which(&add)),
+                "watch this host too",
+                true,
+            )
         } else {
             return;
         };
@@ -437,7 +405,7 @@ impl<H: Host> App<H> {
         else {
             return;
         };
-        let gone: Vec<&str> = [Part::Agent, Part::Assistant]
+        let gone: Vec<&str> = [Part::Agent]
             .iter()
             .filter(|p| !plan.has(p.component()))
             .flat_map(|p| p.component().packages().iter().copied())

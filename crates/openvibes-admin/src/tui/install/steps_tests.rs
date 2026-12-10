@@ -86,14 +86,12 @@ fn steps_line_marks_done_current_to_come() {
 }
 
 #[test]
-fn optional_has_agent_on_and_assistant_off_and_next() {
+fn optional_has_agent_on_and_next() {
     let mut app = steps(0);
     let text = screen(&app);
     for row in [
         "[x] Agent on this host",
         "watch this host too",
-        "[ ] Assistant",
-        "early beta · local AI · 2.7 GB download",
         "Next",
         "names",
         "Untick only if this server must not run an agent.",
@@ -101,20 +99,6 @@ fn optional_has_agent_on_and_assistant_off_and_next() {
     ] {
         assert!(text.contains(row), "{row}\n{text}");
     }
-    app.key(Key::Down);
-    let text = screen(&app);
-    assert!(
-        text.contains("Answers questions about your findings, on this host, no cloud. Needs 4 GB."),
-        "{text}"
-    );
-    // The model's licence, from the pin (the old model question showed it).
-    let url = crate::model_fetch::pin_or_embedded().unwrap().license_url;
-    let (head, tail) = url.split_at(url.rfind("/resolve/").unwrap() + "/resolve/".len());
-    assert!(text.contains(&format!("    Licence: {head}  ")), "{text}");
-    assert!(text.contains(&format!("    {tail}  ")), "{text}");
-    app.key(Key::Char(' '));
-    assert!(app.install.assistant);
-    assert!(screen(&app).contains("[x] Assistant"));
     app.key(Key::Down);
     let text = screen(&app);
     assert!(
@@ -237,7 +221,7 @@ fn review_lists_every_choice_enter_jumps_to_step() {
     let text = screen(&app);
     for row in [
         "· Install › Review",
-        "agent on this host · no assistant",
+        "agent on this host",
         "limebox.lan, 192.168.1.10",
         "OpenVIBES makes one · ~/openvibes-root-ca.key",
         "8443, 18423, 18424, 514/udp",
@@ -337,7 +321,6 @@ fn issue_87_opens_step_one_filled_from_plan() {
     let plan = format!("{PLAN}# no ca\n")
         .replace("platform.example.com", "planned.example.com")
         .replace("sans = []", "sans = [\"10.0.0.5\"]")
-        .replace("\"agent\"]", "\"agent\", \"assistant\"]")
         .replace("ca = \"quick\"", "ca = \"careful\"")
         .replace("console_port = 443", "console_port = 8443");
     let app = app_with_plan(&plan, vec![]);
@@ -346,14 +329,14 @@ fn issue_87_opens_step_one_filled_from_plan() {
     assert_eq!(install.hostname, "planned.example.com");
     assert_eq!(install.sans, "10.0.0.5");
     assert_eq!(install.ca, Ca::Own);
-    assert!(install.agent && install.assistant);
+    assert!(install.agent);
     assert_eq!(install.console_port, "8443");
     assert_eq!(
         install.root_key_out,
         super::fields::default_root_key(install.home.as_deref())
     );
     let text = screen(&app);
-    assert!(text.contains("[x] Assistant"), "{text}");
+    assert!(text.contains("[x] Agent on this host"), "{text}");
 }
 
 /// #87: a plan that does not read keeps the defaults and says why on

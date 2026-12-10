@@ -5,7 +5,12 @@
 //! one; the daily renewal drops the old one after `PREVIOUS_UNTIL`
 //! (`drop_previous`).
 
-use std::{fs, os::unix::fs::DirBuilderExt, path::Path, process::ExitCode};
+use std::{
+    fs,
+    os::unix::fs::{DirBuilderExt, PermissionsExt},
+    path::Path,
+    process::ExitCode,
+};
 
 use chrono::{DateTime, Utc};
 use platform_host::{
@@ -48,7 +53,6 @@ pub(crate) const PROGRESS: &str = "run/openvibes-admin/ca-replace-progress";
 /// Says `stage` is done: on standard output and in `PROGRESS`. The
 /// progress file is only a display: failing to write it fails nothing.
 fn finished<R: Runner>(ctx: &Ctx<R>, done: &mut String, stage: &str) {
-    use std::os::unix::fs::PermissionsExt;
     println!("{stage}");
     done.push_str(stage);
     done.push('\n');
@@ -57,7 +61,7 @@ fn finished<R: Runner>(ctx: &Ctx<R>, done: &mut String, stage: &str) {
         let _ = fs::create_dir_all(dir);
         let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o755));
     }
-    let _ = crate::model_progress::replace_file(&file, done);
+    let _ = ctx.put(&format!("/{PROGRESS}"), done.as_bytes(), None, 0o644);
 }
 
 /// The agents' certificate lifetime, `client_certificate_days` (default 30).
@@ -149,7 +153,7 @@ fn quick<R: Runner>(ctx: &Ctx<R>, root: &str, root_key: Option<&str>) -> Result<
 /// stage; the new one's expiry and the old one's end, `YYYY-MM-DD<TAB>…`.
 fn run<R: Runner>(ctx: &Ctx<R>, root_key: Option<&str>) -> Result<String, String> {
     let mut done = String::new();
-    let _ = crate::model_progress::replace_file(&ctx.path(PROGRESS), "");
+    let _ = ctx.put(&format!("/{PROGRESS}"), b"", None, 0o644);
     let root = ctx.read(ROOT_CERT)?;
     let previous = platform_pki::first_certificate(&ctx.read(INTERMEDIATE)?)
         .map_err(|error| format!("{INTERMEDIATE}: {error:?}"))?;

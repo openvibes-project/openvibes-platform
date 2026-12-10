@@ -40,27 +40,13 @@ pub enum AssistantCommand {
         #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(u8).range(0..=2))]
         internet_level: u8,
     },
-    /// Model files for the local openvibes-llm service.
-    Model {
-        #[command(subcommand)]
-        command: crate::model::ModelCommand,
-    },
 }
 
 impl AssistantCommand {
-    /// Check and evaluation need neither `admin.toml` nor the database.
-    pub fn is_offline(&self) -> bool {
-        !matches!(self, Self::Model { .. })
-    }
-
     pub fn name(&self) -> &'static str {
         match self {
             Self::Check { .. } => "assistant check",
             Self::Eval { .. } => "assistant eval",
-            Self::Model {
-                command: crate::model::ModelCommand::Fetch { .. },
-            } => "assistant model fetch",
-            Self::Model { .. } => "assistant model install",
         }
     }
 }
@@ -195,7 +181,6 @@ async fn probe_blocking(loaded: &Loaded) -> Result<ProbeReport, String> {
 pub async fn run(command: &AssistantCommand) -> (Result<String, String>, Option<String>) {
     let file = match command {
         AssistantCommand::Check { file } | AssistantCommand::Eval { file, .. } => file,
-        AssistantCommand::Model { command } => return crate::model::run(command),
     };
     let loaded = match load(file) {
         Ok(loaded) => loaded,
@@ -227,7 +212,6 @@ pub async fn run(command: &AssistantCommand) -> (Result<String, String>, Option<
     }
     match command {
         AssistantCommand::Check { .. } => (Ok(format!("{described}{}", models_text())), target),
-        AssistantCommand::Model { .. } => unreachable!("handled above"),
         AssistantCommand::Eval {
             cases,
             internet_level,
