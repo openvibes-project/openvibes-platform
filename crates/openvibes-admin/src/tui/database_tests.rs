@@ -3,7 +3,7 @@
 use chrono::{DateTime, Duration, Utc};
 use platform_host::{DiskUse, HostError, ServiceStatus, Unit};
 
-use super::database::{checks, tune_check};
+use super::database::checks;
 
 #[test]
 fn certificates_disk_and_feeds_become_problems_at_their_thresholds() {
@@ -306,16 +306,6 @@ fn fedoras_task_never_audit_rule_is_a_health_problem() {
         "#-a task,never\n-a always,exit -F key=openvibes-exec\n"
     ));
     assert!(audit_check("-a always,exit -S execve -F key=openvibes-exec\n").is_none());
-}
-
-#[test]
-fn tune_line_shows_the_summary_or_the_hint() {
-    let json = r#"{"mode":"cpu","threads":6,"model":"qwen","seconds_per_call":8.4}"#;
-    let ok = tune_check(true, Some(json.into())).unwrap();
-    assert!(!ok.problem && ok.text.contains("CPU (6 threads) · model qwen · ~8 s"));
-    let hint = tune_check(true, None).unwrap();
-    assert!(hint.text.contains("turn the assistant on in Setup again"));
-    assert!(tune_check(false, None).is_none());
 }
 
 /// The problem texts for one certificate read `days` before its end.

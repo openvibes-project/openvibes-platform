@@ -454,22 +454,12 @@ const SERVICES: &[(&[&str], ServiceInfo)] = &[
         ),
     ),
     (
-        &[
-            "openvibes-signer",
-            "openvibes-fetch",
-            "openvibes-llm",
-            "openvibes-feed",
-        ],
+        &["openvibes-signer", "openvibes-fetch", "openvibes-feed"],
         info(
             "OpenVIBES helper",
             "A platform helper service",
             Other,
-            &[
-                "openvibes-signer",
-                "openvibes-fetch",
-                "openvibes-llm",
-                "openvibes-feed",
-            ],
+            &["openvibes-signer", "openvibes-fetch", "openvibes-feed"],
         ),
     ),
     (

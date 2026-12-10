@@ -41,11 +41,14 @@ fn a_part_left_behind_says_its_removal_did_not_finish() {
     assert!(text.contains("finish removing the agent"), "{text}");
     // Its data folder alone is enough.
     let app = page(|app| {
-        std::fs::create_dir_all(app.root.join("var/lib/openvibes-llm")).unwrap();
+        std::fs::create_dir_all(app.root.join("var/lib/openvibes-agent")).unwrap();
     });
     let text = screen(&app);
-    let assistant = text.lines().find(|l| l.contains("Assistant")).unwrap();
-    assert!(assistant.contains("removal not finished"), "{text}");
+    let agent = text
+        .lines()
+        .find(|l| l.contains("Agent on this host"))
+        .unwrap();
+    assert!(agent.contains("removal not finished"), "{text}");
     // Nothing left: nothing to finish.
     let text = screen(&page(|_| {}));
     assert!(!text.contains("removal not finished"), "{text}");
@@ -55,7 +58,7 @@ fn a_part_left_behind_says_its_removal_did_not_finish() {
 #[test]
 fn apply_finishes_the_removal_without_saving_a_choice() {
     let mut app = page(agent_package);
-    app.nav.row = 2;
+    app.nav.row = 1;
     app.key(Key::Enter);
     let text = screen(&app);
     assert!(text.contains("Remove the agent?"), "{text}");

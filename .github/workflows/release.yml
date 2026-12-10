@@ -164,7 +164,7 @@ jobs:
           if-no-files-found: error
 
   # The ISO goes straight to R2; only its checksum and size travel on to the
-  # publish job. The ISO with the assistant model (#559) is on hold (#724).
+  # publish job.
   appliance-iso:
     name: Appliance ISO
     needs: [appliance-rpms, appliance-kit]

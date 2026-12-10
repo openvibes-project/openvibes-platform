@@ -15,10 +15,7 @@ fn chosen_services_are_enabled_and_started() {
     fake.answer(&["/usr/sbin/ss"], 0, "");
     fake.answer(&["/usr/bin/systemctl", "is-enabled"], 1, "");
     fake.answer(&["/usr/bin/systemctl", "enable", "--now"], 0, "");
-    let state = run_step(
-        &fake.ctx(&plan(&[Ingest, Vulns, Assistant])),
-        Step::Services,
-    );
+    let state = run_step(&fake.ctx(&plan(&[Ingest, Vulns])), Step::Services);
     assert!(
         !state.detail().contains('`'),
         "no command for users: {state:?}"

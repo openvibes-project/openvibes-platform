@@ -61,7 +61,6 @@ mod update_run;
 mod update_tests;
 
 pub use page::Page;
-pub(in crate::tui) use parts_run::with_progress;
 pub use update::half_done as update_half_done;
 
 use platform_host::Host;
@@ -235,14 +234,11 @@ fn value<H: Host>(app: &App<H>, entry: Entry) -> String {
         Entry::Page(Page::Parts) => plan_of_host(app).map_or_else(
             || "cannot be read".into(),
             |plan| {
-                let parts: Vec<&str> = [
-                    (Component::Agent, "agent on this host"),
-                    (Component::Assistant, "assistant"),
-                ]
-                .iter()
-                .filter(|(c, _)| plan.has(*c))
-                .map(|(_, n)| *n)
-                .collect();
+                let parts: Vec<&str> = [(Component::Agent, "agent on this host")]
+                    .iter()
+                    .filter(|(c, _)| plan.has(*c))
+                    .map(|(_, n)| *n)
+                    .collect();
                 if parts.is_empty() {
                     "none".into()
                 } else {

@@ -31,9 +31,7 @@ ignore is still needed.
    and the pinned Node.js version.
 4. The agent revision of `openvibes-core`, `openvibes-rules` and
    `openvibes-transport`.
-5. llama.cpp (`packaging/llm/llama-cpp.pin`), and a check for a newer model
-   (`packaging/llm/model.pin`).
-6. CI: the commit pins of the GitHub Actions, `cargo-audit`, and the
+5. CI: the commit pins of the GitHub Actions, `cargo-audit`, and the
    container images.
 
 A dependency may stay behind only with the reason written next to it on
@@ -45,7 +43,7 @@ counts and the date.
 ### Rust crates compiled into the programs
 
 The programs are `openvibes-ingest`, `-admin`, `-distribution`, `-signer`,
-`-fetch`, `-vulns`, `-netlog`, `-console` and `openvibes-llm-check`. They
+`-fetch`, `-vulns`, `-netlog` and `-console`. They
 compile in the 56 crates below and **334 indirect crates** (390 in all), plus
 20 crates used only by build scripts (proc-macro and `build.rs` helpers, not
 in the programs).
@@ -127,8 +125,6 @@ They pull in 1 indirect package (`scheduler`, MIT).
 
 | What | Version | Licence | Package | Used for |
 |---|---|---|---|---|
-| llama.cpp (`llama-server`) | v1.1.1, pinned by checksum in `packaging/llm/llama-cpp.pin` | MIT | openvibes-llm (CPU), openvibes-llm-vulkan (GPU) | Runs the assistant's model |
-| Qwen3.5-4B, Q4_K_M GGUF | pinned in `packaging/llm/model.pin` | Apache-2.0 | openvibes-llm-model | The assistant's model (2.7 GB) |
 
 ### What the packages require from the operating system
 
@@ -139,7 +135,6 @@ Fedora packages the RPMs name with `Requires`:
 | systemd, shadow-utils, procps-ng | every service package | Units, the service users, stopping old processes on upgrade |
 | sudo, polkit | openvibes-admin | Admin helper runs as root from the TUI |
 | curl, iproute | openvibes-admin | Health checks; `ss` and `ip` for ports and addresses |
-| policycoreutils | openvibes-llm | Loading its SELinux policy |
 
 Weak dependency: openvibes-console recommends openvibes-fetch.
 
@@ -177,11 +172,9 @@ Nothing below ships.
 | Rust | 1.100.1 (`rust-toolchain.toml`, with clippy and rustfmt), edition 2024 | Building and checking every crate |
 | Node.js and npm | 22.23.5 (release build); 22.12+ and npm 10+ for development | The console interface. **Stays on 22** (26 LTS is out; 22 has maintenance until 2027-04): with TypeScript 7 and Vite 8 after 0.3.0 |
 | PostgreSQL server binaries (`initdb`, `pg_ctl`, `psql`) | 17 or later | The tests' throwaway database (`scripts/test-db.sh`) |
-| gcc, gcc-c++, cmake | Fedora's | Building `llama-server` |
-| glslc and the Vulkan headers | Fedora's | Building the Vulkan `llama-server` |
 | rpm-build, systemd-rpm-macros, rpm-sign, gnupg2, cpio, createrepo_c | Fedora's | Building, signing and checking the RPMs and repository |
 | ImageMagick | Fedora's | Console brand images |
-| Python 3 | standard library only | `scripts/tiny-gguf.py`, `scripts/attack-data.py` |
+| Python 3 | standard library only | `scripts/attack-data.py` |
 
 ### Rust crates used only in tests and tools
 

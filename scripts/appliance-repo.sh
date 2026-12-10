@@ -30,10 +30,8 @@ tar -C "$work/kit" -xf "$kit_tar"
 # empty root against AlmaLinux's current repositories and the kit, and the
 # whole result is the repository: every update comes with its companions,
 # and the appliance starts fully updated.
-# (dnf names an environment @name in an installroot, not @^name; the CI kit
-# has no model package, as below.)
+# (dnf names an environment @name in an installroot, not @^name.)
 pkgs=$(sed -n '/^%packages/,/^%end/p' "$ROOT/packaging/appliance/openvibes-appliance.ks" | grep -vE '^(%|#|$)' | sed 's/^@\^/@/')
-[[ -z ${OPENVIBES_ISO_TEST:-} ]] || pkgs=$(grep -vx openvibes-llm-model <<<"$pkgs")
 # Anaconda installs more than %packages: the bootloader, the storage tools
 # and kdump for the disk and machine it finds. Their current versions go in
 # too, or the minimal ISO's older ones clash again (dracut-network, #546).

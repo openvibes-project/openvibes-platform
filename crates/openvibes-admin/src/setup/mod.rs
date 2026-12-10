@@ -6,7 +6,6 @@
 pub(crate) mod admin_reset;
 mod appliance_fw;
 pub(crate) mod appliance_update;
-mod assistant;
 mod auto_agent;
 mod auto_migrate;
 mod auto_rules;
@@ -225,7 +224,6 @@ pub fn check<R: Runner>(ctx: &Ctx<R>, step: Step) -> StepState {
         Step::Firewall => run::firewall_check(ctx),
         Step::Rules => fleet::rules_check(ctx),
         Step::Agent => fleet::agent_check(ctx),
-        Step::AssistantModel => assistant::check(ctx),
         Step::Ready => run::ready_check(ctx),
     };
     result.unwrap_or_else(StepState::Failed)
@@ -246,7 +244,6 @@ pub fn apply<R: Runner>(ctx: &Ctx<R>, step: Step) -> StepState {
         Step::Firewall => run::firewall_apply(ctx),
         Step::Rules => fleet::rules_apply(ctx),
         Step::Agent => fleet::agent_apply(ctx),
-        Step::AssistantModel => assistant::apply(ctx),
         Step::Ready => run::ready_apply(ctx),
     };
     result.unwrap_or_else(StepState::Failed)
@@ -516,11 +513,10 @@ pub fn repair_all(
         .collect();
     // Old ports close only once every step worked: until then the services
     // may still listen there.
-    // The optional assistant model (a download that may fail) does not hold
-    // the ports open.
-    if states.iter().all(|(step, state)| {
-        *step == Step::AssistantModel || matches!(state, StepState::Done(_) | StepState::Skipped(_))
-    }) {
+    if states
+        .iter()
+        .all(|(_, state)| matches!(state, StepState::Done(_) | StepState::Skipped(_)))
+    {
         match ports::close_old(&ctx, &old) {
             Ok((closed, kept)) => {
                 if !closed.is_empty() {

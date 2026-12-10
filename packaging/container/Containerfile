@@ -14,7 +14,7 @@ RUN set -eu; \
     groupadd -r -g 960 openvibes-operators; \
     groupadd -r -g 961 openvibes-signer-clients; \
     n=970; \
-    for u in admin console distribution feed fetch ingest llm netlog signer vulns; do \
+    for u in admin console distribution feed fetch ingest netlog signer vulns; do \
         groupadd -r -g $n openvibes-$u; \
         useradd -r -u $n -g $n -d / -s /sbin/nologin -c "OpenVIBES $u" openvibes-$u; \
         n=$((n + 1)); \
@@ -29,7 +29,6 @@ RUN set -eu; \
 COPY rpms/ /tmp/openvibes-rpms/
 COPY openvibes-container-start /usr/libexec/
 COPY openvibes-container-start.service /usr/lib/systemd/system/
-COPY model.pin /usr/share/openvibes-llm/model.pin
 RUN set -eu; \
     dnf -q -y install /tmp/openvibes-rpms/*.rpm; \
     rm -rf /tmp/openvibes-rpms; \
@@ -48,8 +47,7 @@ RUN set -eu; \
 VOLUME ["/etc/openvibes", "/var/lib/pgsql", "/var/lib/openvibes-admin", \
         "/var/lib/openvibes-console", "/var/lib/openvibes-feed", \
         "/var/lib/openvibes-ingest", "/var/lib/openvibes-signer", \
-        "/var/lib/openvibes-vulns", "/var/lib/openvibes-assistant-key", \
-        "/var/backups/openvibes"]
+        "/var/lib/openvibes-vulns", "/var/backups/openvibes"]
 
 # Console, agents, rule distribution, network devices.
 EXPOSE 443/tcp 18423/tcp 18424/tcp 514/udp

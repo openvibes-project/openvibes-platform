@@ -2,9 +2,7 @@
 # OpenVIBES offline installer: installs the platform from this kit only, with
 # no network access.
 #   tar xf openvibes-platform-@VERSION@-offline-@TARGET@.tar && sudo ./openvibes-offline/install
-# Options: --model FILE   the assistant's model file (default: the pinned file
-#                         next to the kit, if there is one)
-#          --no-setup     do not open Setup afterwards
+# Options: --no-setup     do not open Setup afterwards
 #          --check        only check the host and the kit; change nothing
 # Running it again with a newer kit upgrades. Stops at the first failure and
 # says what it did.
@@ -19,11 +17,9 @@ KEY_FINGERPRINT=${OPENVIBES_KEY_FINGERPRINT:-$KEY_FINGERPRINT}
 KIT_VERSION=@VERSION@
 # The kit's target: el10 (AlmaLinux 10).
 KIT_TARGET=@TARGET@
-PIN=/usr/share/openvibes-llm/model.pin
 
 done_so_far="nothing changed"
 tmp=''
-stage_part=''
 
 die() {
     printf 'openvibes offline install: %s (%s)\n' "$1" "$done_so_far" >&2
@@ -33,17 +29,16 @@ say() { printf 'openvibes offline install: %s\n' "$1"; }
 # gpg starts agents that keep the temporary keyring busy: stop them first.
 cleanup() {
     [ -z "${GNUPGHOME:-}" ] || gpgconf --homedir "$GNUPGHOME" --kill all >/dev/null 2>&1 || true
-    rm -rf "${tmp:-}" "${stage_part:-}"
+    rm -rf "${tmp:-}"
 }
 usage() {
-    echo 'usage: install [--model FILE] [--no-setup] [--check]' >&2
+    echo 'usage: install [--no-setup] [--check]' >&2
     exit 2
 }
 
-model='' setup=1 check=0
+setup=1 check=0
 while [ $# -gt 0 ]; do
     case $1 in
-        --model) [ $# -ge 2 ] || usage; model=$2; shift ;;
         --no-setup) setup=0 ;;
         --check) check=1 ;;
         *) usage ;;
@@ -119,12 +114,12 @@ kit_dnf() {
 }
 say "installing the platform from the kit (a few minutes, no network)"
 set -f   # the rules pattern is for dnf, not for this shell
-set -- openvibes-admin openvibes-console openvibes-ingest openvibes-distribution openvibes-vulns openvibes-signer openvibes-llm openvibes-llm-model openvibes-rules-* "$pg_server"
+set -- openvibes-admin openvibes-console openvibes-ingest openvibes-distribution openvibes-vulns openvibes-signer openvibes-rules-* "$pg_server"
 kit_dnf install "$@" >"$tmp/dnf.log" 2>&1 || {
     tail -n 25 "$tmp/dnf.log" >&2
     die "dnf could not install the packages from the kit"
 }
-done_so_far="the platform packages are installed, the assistant's model is not"
+done_so_far="the platform packages are installed"
 # install leaves installed packages alone: a newer kit upgrades them (and the
 # distribution packages they need), from the kit only. Named, so nothing else moves.
 kit_dnf upgrade "$@" >>"$tmp/dnf.log" 2>&1 || {
@@ -133,48 +128,7 @@ kit_dnf upgrade "$@" >>"$tmp/dnf.log" 2>&1 || {
 }
 set +f
 
-# 4. The model.
-[ -f "$PIN" ] || die "$PIN is missing after the install"
-# shellcheck source=/dev/null
-. "$PIN"
-case $LLM_MODEL_FILE in ''|*[!A-Za-z0-9._-]*|.*|*/*) die "$PIN: LLM_MODEL_FILE is not a plain file name" ;; esac
-case $LLM_MODEL_SHA256 in ''|*[!0-9a-f]*) die "$PIN: LLM_MODEL_SHA256 is not a SHA-256" ;; esac
-[ "${#LLM_MODEL_SHA256}" = 64 ] || die "$PIN: LLM_MODEL_SHA256 is not a SHA-256"
-case $LLM_MODEL_URL in https://*) ;; *) die "$PIN: LLM_MODEL_URL is not an https address" ;; esac
-if [ -z "$model" ] && [ -f "$kit/../$LLM_MODEL_FILE" ]; then
-    model=$kit/../$LLM_MODEL_FILE
-fi
-if [ -f "/var/lib/openvibes-llm/models/$LLM_MODEL_FILE" ]; then
-    say "the assistant's model is already installed; the model file was not copied."
-elif [ -n "$model" ]; then
-    [ -f "$model" ] || die "--model: $model is not a file"
-    # Stage it for Setup, which installs it as openvibes-admin (the model
-    # install needs the database Setup creates, and refuses root). Checked
-    # against the pin right away; a wrong file is not left behind.
-    stage=/var/lib/openvibes-offline
-    need=$(stat -c %s "$model")
-    free=$(df -B1 --output=avail /var/lib | tail -n 1 | tr -d ' ')
-    [ "$free" -gt $((need + 268435456)) ] ||
-        die "not enough free space in /var/lib for the model file ($((need / 1000000000 + 1)) GB needed)"
-    install -d -m 0755 -o root -g root "$stage"
-    stage_part=$stage/.$LLM_MODEL_FILE.part
-    rm -f "$stage_part"
-    (umask 077 && cp "$model" "$stage_part") || die "could not copy the model file into $stage"
-    got=$(sha256sum "$stage_part" | cut -d ' ' -f 1)
-    if [ "$got" != "$LLM_MODEL_SHA256" ]; then
-        rm -f "$stage_part"
-        die "the platform packages are installed, but the model file does not match the pinned SHA-256 $LLM_MODEL_SHA256 (it must be $LLM_MODEL_FILE from $LLM_MODEL_URL)"
-    fi
-    chmod 0444 "$stage_part"
-    mv -fT "$stage_part" "$stage/$LLM_MODEL_FILE"
-    done_so_far="the platform packages are installed and the model is staged for Setup"
-    say "the assistant's model is checked and staged; open Setup (\`sudo openvibes-admin\`) and turn on the assistant to install it."
-else
-    say "the platform is installed. The assistant has no model yet: open Setup (\`sudo openvibes-admin\`) and turn on the assistant (it downloads the model)."
-    say "With no network: download $LLM_MODEL_URL (SHA-256 $LLM_MODEL_SHA256) into the folder that holds this kit and run this installer again."
-fi
-
-# 5. Setup, as after an online install.
+# 4. Setup, as after an online install.
 user=${SUDO_USER:-}
 if [ "$setup" = 1 ] && [ -n "$user" ] && [ "$user" != root ] && [ -t 0 ]; then
     say "opening the administration TUI (Setup)"

@@ -11,7 +11,7 @@ themselves and other deployments (pods, Kubernetes) can plug in later
 
 - `Unit`: the allow-list: `openvibes-ingest.service`,
   `openvibes-distribution.service`, `openvibes-vulns.service`,
-  `openvibes-console.service`, `openvibes-llm.service`,
+  `openvibes-console.service`,
   `openvibes-maintenance.timer`. An enum; `Unit::parse` accepts only these
   exact names.
 - `Service`: the configuration files the TUI edits,
@@ -32,8 +32,8 @@ themselves and other deployments (pods, Kubernetes) can plug in later
     certificate timer's `last_run_failed` is set (its own state stays as
     systemd reports it); readiness by
     `curl --silent --fail --max-time 1` on the default loopback endpoints
-    (ingest 18480, distribution 18481, vulns 18483, console 18482 `/ready`,
-    llm 18430 `/health`), only for active units;
+    (ingest 18480, distribution 18481, vulns 18483, console 18482 `/ready`),
+    only for active units;
   - actions: `systemctl --no-ask-password --no-block VERB UNIT` (queued, so
     the screen stays responsive; the next refresh shows the outcome), allowed for
     `openvibes-operators` by the RPM's polkit rule; each is written to the

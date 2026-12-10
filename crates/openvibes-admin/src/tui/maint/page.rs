@@ -67,9 +67,7 @@ impl Page {
             Page::Repair => {
                 "It checks every step first; Fix N problems repairs, then checks again."
             }
-            Page::Parts => {
-                "Space ticks the agent or the assistant; Apply installs or removes what changed."
-            }
+            Page::Parts => "Space ticks the agent; Apply installs or removes what changed.",
             Page::Ports => {
                 "Enter on a port types a new one; Apply moves it and opens the new port."
             }

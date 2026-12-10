@@ -13,13 +13,12 @@ a README from when it was a product of its own; nothing runs them now, and
 | Path | What |
 |---|---|
 | `install` | the POSIX sh installer (`packaging/offline/install`, version and target filled in at build time; unused, #733) |
-| `README.txt` | the steps, the model's link, SHA-256 and licence, the key fingerprint, a note on sources (`packaging/offline/README.txt.in`; unused, #733) |
+| `README.txt` | the steps, the key fingerprint, a note on sources (`packaging/offline/README.txt.in`; unused, #733) |
 | `openvibes.gpg` | the OpenVIBES package key (`packaging/rpm/openvibes-packages.gpg`) |
-| `packages/` | the signed OpenVIBES packages (admin, console, ingest, distribution, vulns, signer, llm, llm-model), the `openvibes-rules-*` packages, PostgreSQL 17 from the PostgreSQL project (`postgresql17-server`, with its key as `pgdg.gpg`; AlmaLinux 10 carries 16), and the full `--alldeps` closure of AlmaLinux packages (base-image packages included, so an older point release gets the newer libraries it needs); `repodata/` from `createrepo_c` |
+| `packages/` | the signed OpenVIBES packages (admin, console, ingest, distribution, vulns, signer), the `openvibes-rules-*` packages, PostgreSQL 17 from the PostgreSQL project (`postgresql17-server`, with its key as `pgdg.gpg`; AlmaLinux 10 carries 16), and the full `--alldeps` closure of AlmaLinux packages (base-image packages included, so an older point release gets the newer libraries it needs); `repodata/` from `createrepo_c` |
 | `SHA256SUMS`, `SHA256SUMS.asc` | every file in the kit; a detached signature by the package key |
 | `LICENSES/distribution-packages.txt` | name, licence, source RPM and the distribution's source address (`https://git.almalinux.org/rpms/<source>`) of each bundled package (GPL source offer) |
 
-The model is not in the kit (2.7 GB, a Hugging Face link in `README.txt`).
 Size: about 95 MB.
 
 ## Building
@@ -35,7 +34,7 @@ the ISO; the kit is not published on its own.
 
 ## The installer
 
-`install [--model FILE] [--no-setup] [--check]`, as root (`--check` needs no
+`install [--no-setup] [--check]`, as root (`--check` needs no
 root):
 
 1. The host must be AlmaLinux 10 on x86_64.
@@ -53,17 +52,7 @@ root):
    rpm keys, as with an online install), AlmaLinux's against the host's
    `/etc/pki/rpm-gpg/RPM-GPG-KEY-AlmaLinux-10` and PostgreSQL's against the
    kit's `pgdg.gpg` (missing: one-line failure).
-4. The model: `--model FILE` or `<kit>/../<LLM_MODEL_FILE>` is **staged**, not
-   installed. The installer checks free space, copies the file as root to
-   `/var/lib/openvibes-offline/<LLM_MODEL_FILE>` (directory 0755, file 0444,
-   root:root; skipped with a message if the pinned model is already installed) and verifies its SHA-256 against `/usr/share/openvibes-llm/model.pin`
-   at once (the sourced pin values are validated first); on a mismatch it deletes the copy and stops ("the platform packages
-   are installed, but the model file does not match the pinned SHA-256"). Setup
-   installs the staged file (see [openvibes-admin.md](openvibes-admin.md)), because
-   `assistant model install` refuses root and needs the database that Setup creates.
-   With no file it says the assistant can be turned on in Setup, or the model
-   added later (link and SHA-256). The original file is never changed.
-5. Unless `--no-setup`, and when a person ran it under sudo on a terminal,
+4. Unless `--no-setup`, and when a person ran it under sudo on a terminal,
    Setup opens. The messages point to Setup (`sudo openvibes-admin`).
 
 Errors are one line, `openvibes offline install: <what failed> (<what has
@@ -77,7 +66,6 @@ newer kit upgrades (the update path for an offline host).
 | Another system or architecture | refused; nothing changed |
 | Altered key, signature, checksum, extra or special files | refused before anything changes |
 | dnf cannot install | dnf's last lines and "nothing changed" or what did |
-| Model file does not match the pin | the packages stay installed, nothing is staged, the message says so |
 
 ## Testing
 

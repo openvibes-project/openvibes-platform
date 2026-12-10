@@ -18,9 +18,9 @@ fn changed(page: Page) -> App<SetupHost> {
     app.open_page(page);
     match page {
         Page::Parts => {
-            app.nav.row = 1;
+            app.nav.row = 0;
             app.key(Key::Char(' '));
-            app.nav.row = 2;
+            app.nav.row = 1;
         }
         Page::Ports => {
             app.nav.row = 1;

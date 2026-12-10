@@ -24,8 +24,5 @@ trap 'rm -rf "$ctx"' EXIT
 mkdir "$ctx/rpms"
 cp "$rpms"/openvibes-*.rpm "$ctx/rpms/"
 cp packaging/container/openvibes-container-start packaging/container/openvibes-container-start.service "$ctx/"
-# The pin names the model the assistant container serves (#652); the model
-# server itself is that container's (#643), not this image's.
-cp packaging/llm/model.pin "$ctx/"
-rm -f "$ctx"/rpms/*-debuginfo-* "$ctx"/rpms/*-debugsource-* "$ctx"/rpms/openvibes-agent-* "$ctx"/rpms/openvibes-llm-*
+rm -f "$ctx"/rpms/*-debuginfo-* "$ctx"/rpms/*-debugsource-* "$ctx"/rpms/openvibes-agent-*
 "$engine" build -f packaging/container/Containerfile -t "$image" "$ctx"

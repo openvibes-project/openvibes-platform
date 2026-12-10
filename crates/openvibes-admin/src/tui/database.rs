@@ -220,33 +220,6 @@ pub fn chain_check(
     crate::setup::pki_import::lost(ours.as_ref().ok()?, &root).map(|text| check(true, text))
 }
 
-/// Health's line about the assistant's tuning (`tune.json`), when a bundled
-/// model is installed.
-pub fn tune_check(model_installed: bool, tune_json: Option<String>) -> Option<Check> {
-    match tune_json {
-        Some(text) => {
-            let v: serde_json::Value = serde_json::from_str(&text).ok()?;
-            if let Some(line) = v["summary"].as_str() {
-                return Some(check(false, line.to_owned()));
-            }
-            let line = crate::tune::summary(
-                &format!("CPU ({} threads)", v["threads"].as_u64()?),
-                v["model"].as_str()?,
-                v["seconds_per_call"].as_f64()?,
-                None,
-            );
-            Some(check(false, line))
-        }
-        None => model_installed.then(|| {
-            check(
-                false,
-                "assistant: not tuned for this host; turn the assistant on in Setup again to tune it"
-                    .into(),
-            )
-        }),
-    }
-}
-
 /// Health's line for [`audit_off`](crate::setup::audit_off), when it applies.
 pub fn audit_check(rules: &str) -> Option<Check> {
     crate::setup::audit_off(rules).then(|| {
@@ -436,10 +409,6 @@ pub fn health_checks<H: Host>(host: &H) -> Vec<Check> {
     {
         health.extend(audit_check(&rules));
     }
-    health.extend(tune_check(
-        Path::new("/var/lib/openvibes-llm/model.conf").exists(),
-        std::fs::read_to_string("/var/lib/openvibes-llm/tune.json").ok(),
-    ));
     health.sort_by_key(|check| !check.problem);
     health
 }

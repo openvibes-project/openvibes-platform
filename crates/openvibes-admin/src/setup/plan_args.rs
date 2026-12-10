@@ -1,6 +1,6 @@
 //! A plan as `helper setup-plan` arguments, and the round trip's tests.
 
-use super::plan::{CaMode, ModelChoice, Plan};
+use super::plan::{CaMode, Plan};
 
 impl Plan {
     /// The arguments that rebuild this plan: `setup-plan` replaces the
@@ -45,12 +45,6 @@ impl Plan {
             self.ingest_port.to_string(),
             "--distribution-port".into(),
             self.distribution_port.to_string(),
-            "--model".into(),
-            match self.model {
-                ModelChoice::Fetch => "fetch",
-                ModelChoice::Skip => "skip",
-            }
-            .into(),
         ]);
         if self.ssh_port != 22 {
             args.extend(["--ssh-port".into(), self.ssh_port.to_string()]);
@@ -63,7 +57,7 @@ impl Plan {
 mod tests {
     use clap::Parser;
 
-    use super::super::plan::{CaMode, Component, ModelChoice, Plan, PlanArgs};
+    use super::super::plan::{CaMode, Component, Plan, PlanArgs};
 
     #[derive(Parser)]
     struct Cli {
@@ -73,7 +67,7 @@ mod tests {
 
     fn full() -> Plan {
         Plan {
-            components: vec![Component::Ingest, Component::Console, Component::Assistant],
+            components: vec![Component::Ingest, Component::Console],
             hostname: "limebox.lan".into(),
             sans: vec!["10.0.0.5".into(), "box.lan".into()],
             ca: CaMode::Quick,
@@ -86,7 +80,6 @@ mod tests {
             ingest_port: 18500,
             distribution_port: 18501,
             ssh_port: 2222,
-            model: ModelChoice::Fetch,
         }
     }
 

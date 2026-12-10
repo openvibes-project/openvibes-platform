@@ -90,7 +90,7 @@ pub fn port_note<H: Host>(
         return Err(match problem {
             Problem::Zero => "✗ a port is a number from 1 to 65535.".to_owned(),
             Problem::Reserved => format!(
-                "✗ {} is not allowed for {}: 18430 and 18480-18484 are the platform's own.",
+                "✗ {} is not allowed for {}: 18480-18484 are the platform's own.",
                 at.of(&asked),
                 at.name()
             ),
@@ -213,10 +213,7 @@ impl Ports {
                 "Close the old port".to_owned(),
                 vec![Call::Repair(Step::Ready)],
             ),
-            (
-                "Ready".to_owned(),
-                vec![Call::Repair(Step::AssistantModel), Call::Status],
-            ),
+            ("Ready".to_owned(), vec![Call::Status]),
         ];
         Some(Work::grouped(
             Kind::Ports {

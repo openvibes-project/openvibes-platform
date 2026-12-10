@@ -48,10 +48,10 @@ pub enum Item {
     Check(String),
 }
 
-/// Idle by design while stopped: the model server starts on use, the
-/// maintenance and certificate timers' services between runs.
+/// Idle by design while stopped: the maintenance and certificate timers'
+/// services between runs.
 fn idles(unit: Unit) -> bool {
-    matches!(unit, Unit::Llm | Unit::Maintenance | Unit::Certificates)
+    matches!(unit, Unit::Maintenance | Unit::Certificates)
 }
 
 /// Unit problems, then health problems, then the installed services, then

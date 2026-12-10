@@ -24,7 +24,7 @@ cat > "$T/bin/getent" <<'FAKE'
 grep -qx "$2" "$STATE/users" 2>/dev/null
 FAKE
 chmod +x "$T/bin/getent"
-printf '%s\n' openvibes-ingest openvibes-vulns openvibes-llm openvibes-admin > "$T/users"
+printf '%s\n' openvibes-ingest openvibes-vulns openvibes-signer openvibes-admin > "$T/users"
 export PATH=$T/bin:$PATH STATE=$T
 run() { : > "$T/log"; bash "$SCRIPT" "$@" 2> "$T/err" || { cat "$T/err" >&2; return 1; }; }
 
@@ -79,7 +79,7 @@ run post ingest "$cfg"
 cmp -s "$cfg" "$T/kept" || fail "config rewritten although the OS user was not renamed"
 grep -q ALTER "$T/log" && fail "role renamed although the OS user was not renamed"
 grep -q 'openvibes_ingest was not renamed' "$T/err" || fail "no message when the OS rename is missing: $(cat "$T/err")"
-printf '%s\n' openvibes-ingest openvibes-vulns openvibes-llm > "$T/users"
+printf '%s\n' openvibes-ingest openvibes-vulns openvibes-signer > "$T/users"
 
 # Roles in an unexpected state: both names, or neither: warn with the statement.
 printf '%s\n' openvibes_ingest openvibes-ingest > "$T/roles"
@@ -90,7 +90,7 @@ grep -q 'both openvibes_ingest and openvibes-ingest exist' "$T/err" || fail "no 
 run post ingest
 grep -q 'neither openvibes_ingest nor openvibes-ingest' "$T/err" || fail "no warning with neither role: $(cat "$T/err")"
 
-# llm has no database role: no psql at all.
-run post llm
-[[ ! -s $T/log ]] || fail "llm touched the database"
+# signer has no database role: no psql at all.
+run post signer
+[[ ! -s $T/log ]] || fail "signer touched the database"
 echo "ok: rename-account"

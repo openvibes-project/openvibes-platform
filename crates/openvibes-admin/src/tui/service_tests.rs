@@ -217,7 +217,6 @@ fn every_question_fits_the_bar_at_80_columns_without_a_cut() {
         Unit::Vulns,
         Unit::Netlog,
         Unit::Console,
-        Unit::Llm,
         Unit::Maintenance,
         Unit::Signer,
     ];

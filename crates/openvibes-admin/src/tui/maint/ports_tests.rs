@@ -116,8 +116,8 @@ fn a_port_another_row_uses_is_refused() {
 #[test]
 fn a_reserved_port_is_refused() {
     let mut app = page();
-    type_agent_port(&mut app, "18430");
-    assert!(screen(&app).contains("✗ 18430 is not allowed for Agent connections"));
+    type_agent_port(&mut app, "18480");
+    assert!(screen(&app).contains("✗ 18480 is not allowed for Agent connections"));
 }
 
 #[test]
@@ -224,9 +224,9 @@ fn a_port_below_1024_is_for_the_console_only() {
 #[test]
 fn refusals_name_the_row_and_a_swap_waits_for_apply() {
     let mut app = page();
-    type_agent_port(&mut app, "18430");
+    type_agent_port(&mut app, "18480");
     assert!(
-        screen(&app).contains("✗ 18430 is not allowed for Agent connections"),
+        screen(&app).contains("✗ 18480 is not allowed for Agent connections"),
         "{}",
         screen(&app)
     );
@@ -250,7 +250,7 @@ fn refusals_name_the_row_and_a_swap_waits_for_apply() {
 fn the_page_and_check_ports_agree() {
     use crate::setup::ports::check_ports;
     // (typed in Agent connections, console, distribution)
-    for typed in ["18430", "80", "18424", "0"] {
+    for typed in ["18480", "80", "18424", "0"] {
         let mut app = page();
         type_agent_port(&mut app, typed);
         let refused = check_ports(443, typed.parse().unwrap(), 18424).is_err();

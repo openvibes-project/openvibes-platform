@@ -93,10 +93,10 @@ impl AssistantRuntime {
 /// first minute. Refused after that (nothing listens, as while the
 /// assistant container is not running, #653): every minute, since such a
 /// probe costs nothing, so an assistant started later shows within a
-/// minute. Otherwise: a probe is costly and, through openvibes-llm's
-/// socket, loads the model (or retries a model that cannot start), so wait
-/// longer than its idle time (5 min by default): the probe alone never
-/// keeps it loaded.
+/// minute. Otherwise: a probe is costly and, on a backend that loads its
+/// model on demand (llama.cpp's server, Ollama), loads the model (or
+/// retries one that cannot start), so wait longer than a typical idle time
+/// (5 min): the probe alone never keeps it loaded.
 fn probe_retry(models_error: Option<BackendError>, attempt: u32) -> Duration {
     let starting = matches!(
         models_error,
@@ -153,7 +153,7 @@ mod tests {
 
     #[test]
     fn a_failed_probe_waits_longer_than_the_model_servers_idle_time() {
-        // openvibes-llm unloads after 5 min idle by default: retrying a
+        // On-demand backends unload after about 5 min idle: retrying a
         // probe that reaches the model sooner would keep it loaded.
         use platform_assistant::BackendError as E;
         let idle = std::time::Duration::from_secs(300);

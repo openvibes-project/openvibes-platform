@@ -1,10 +1,6 @@
 # Binary packaging: scripts/build-rpm.sh builds the release binaries with
 # the pinned toolchain first; this spec only installs them.
 %global debug_package %{nil}
-# openvibes-llm: scripts/build-llama-server.sh builds llama-server first
-# (skip with --without llm); the Vulkan variant with --with vulkan.
-%bcond llm 1
-%bcond vulkan 0
 
 # Every package creates its accounts in %%pre (%%sysusers_create_compat from
 # its sysusers file), before its files are laid down: EL10's rpm leaves
@@ -119,6 +115,8 @@ Requires(postun): policycoreutils
 # stays down, so dnf must upgrade the console with it (a fresh install
 # without a console is unaffected).
 Conflicts:      openvibes-console < %{version}
+# The local model server is discontinued (#734): an update removes it; the
+# assistant uses an external backend. %%posttrans removes what rpm leaves.
 Summary:        OpenVIBES operator CLI and maintenance timer
 %{?systemd_requires}
 
@@ -151,60 +149,6 @@ Requires(pre):  shadow-utils
 Looks up public vulnerability references for the console's assistant, one
 short-lived process per request, only when an administrator turned internet
 lookups on. Listens on a Unix socket only the console can reach.
-
-%if %{with llm}
-%package -n openvibes-llm
-Requires(pre):  shadow-utils procps-ng systemd
-Summary:        OpenVIBES local model server for the console's assistant
-License:        Apache-2.0 AND MIT
-# Models are installed with openvibes-admin, whose group owns the model store.
-Requires:       openvibes-admin = %{version}-%{release}
-# The model store's group is openvibes-admin, renamed in that package's %%pre.
-Requires(pre):  openvibes-admin = %{version}-%{release}
-%{?systemd_requires}
-# The SELinux module (packaging/llm/openvibes-llm.cil) is loaded and removed
-# with semodule.
-Requires(post): policycoreutils
-Requires(postun): policycoreutils
-
-Recommends:     openvibes-llm-model = %{version}-%{release}
-
-%description -n openvibes-llm
-llama.cpp's llama-server from a pinned build (no subprocesses, RPC, TLS, or
-web UI), run on loopback as its own sandboxed user with a model file whose
-SHA-256 is pinned. Optional: the platform works without it.
-
-# No model bytes: openvibes-admin Setup downloads the model (model fetch).
-# This package only owns its path and model.conf, so upgrading from 0.2.5
-# (which shipped the model) does not delete the user's model file.
-%package -n openvibes-llm-model
-Summary:        Model selection for the OpenVIBES local model server (no model bytes)
-License:        Apache-2.0
-Requires:       openvibes-llm = %{version}-%{release}
-# %post writes into openvibes-llm's state directory: install after it, also
-# when rpm breaks a dependency loop (the appliance installer did not, #546).
-Requires(post): openvibes-llm = %{version}-%{release}
-Obsoletes:      openvibes-llm-model-part1 < %{version}-%{release}
-Obsoletes:      openvibes-llm-model-part2 < %{version}-%{release}
-
-%description -n openvibes-llm-model
-Selects the pinned model (Qwen3.5-4B Q4_K_M, packaging/llm/model.pin) for
-openvibes-llm and owns its path, so upgrades keep an installed model. The
-2.7 GB file is not packaged: openvibes-admin
-Setup downloads it when the assistant is turned on (offline: see the
-offline install guide).
-
-%if %{with vulkan}
-%package -n openvibes-llm-vulkan
-Summary:        GPU (Vulkan) build of the OpenVIBES local model server
-License:        Apache-2.0 AND MIT
-Requires:       openvibes-llm = %{version}-%{release}
-
-%description -n openvibes-llm-vulkan
-The same pinned llama-server built for Vulkan (NVIDIA, AMD, Intel GPUs), and
-a drop-in that runs openvibes-llm with it and with access to the GPU only.
-%endif
-%endif
 
 %install
 S=%{_sourcedir}
@@ -279,40 +223,6 @@ install -D -m 0644 $S/LICENSE %{buildroot}%{_licensedir}/openvibes-ingest/LICENS
 install -D -m 0644 $S/NOTICE %{buildroot}%{_licensedir}/openvibes-ingest/NOTICE
 install -D -m 0644 $S/LICENSE %{buildroot}%{_licensedir}/openvibes-admin/LICENSE
 install -D -m 0644 $S/NOTICE %{buildroot}%{_licensedir}/openvibes-admin/NOTICE
-%if %{with llm}
-install -D -m 0755 $S/target/llama/cpu/llama-server %{buildroot}%{_libexecdir}/openvibes-llm/llama-server
-install -D -m 0755 $S/target/release/openvibes-llm-check %{buildroot}%{_libexecdir}/openvibes-llm/openvibes-llm-check
-install -D -m 0644 $S/packaging/rpm/openvibes-llm.service %{buildroot}%{_unitdir}/openvibes-llm.service
-install -D -m 0644 $S/packaging/rpm/openvibes-llm.socket %{buildroot}%{_unitdir}/openvibes-llm.socket
-install -D -m 0644 $S/packaging/rpm/openvibes-llm-proxy.service %{buildroot}%{_unitdir}/openvibes-llm-proxy.service
-install -D -m 0644 $S/packaging/rpm/openvibes-llm-tune.service %{buildroot}%{_unitdir}/openvibes-llm-tune.service
-install -D -m 0644 $S/packaging/rpm/openvibes-llm-model-fetch.service %{buildroot}%{_unitdir}/openvibes-llm-model-fetch.service
-install -D -m 0644 $S/packaging/rpm/openvibes-llm.sysusers %{buildroot}%{_sysusersdir}/openvibes-llm.conf
-install -D -m 0644 $S/packaging/llm/openvibes-llm.cil %{buildroot}%{_datadir}/selinux/packages/targeted/openvibes-llm.cil
-install -D -m 0644 $S/packaging/rpm/llm.conf %{buildroot}%{_sysconfdir}/openvibes/llm.conf
-install -d -m 0755 %{buildroot}%{_sharedstatedir}/openvibes-llm/models
-touch %{buildroot}%{_sysconfdir}/openvibes/llm-api-key
-install -D -m 0644 $S/LICENSE %{buildroot}%{_licensedir}/openvibes-llm/LICENSE
-install -D -m 0644 $S/NOTICE %{buildroot}%{_licensedir}/openvibes-llm/NOTICE
-install -D -m 0644 $S/target/llama/LICENSE.llama.cpp %{buildroot}%{_licensedir}/openvibes-llm/LICENSE.llama.cpp
-. $S/packaging/llm/model.pin
-install -D -m 0644 $S/packaging/llm/model.pin %{buildroot}%{_datadir}/openvibes-llm/model.pin
-install -D -m 0644 $S/LICENSE %{buildroot}%{_licensedir}/openvibes-llm-model/LICENSE
-install -D -m 0644 $S/NOTICE %{buildroot}%{_licensedir}/openvibes-llm-model/NOTICE
-# model.conf is written by %%post on a fresh install, then only by Setup and
-# the model switch (#264): a package never rewrites it under a running model.
-touch %{buildroot}%{_sharedstatedir}/openvibes-llm/model.conf
-# The pinned file and every earlier one stay owned, so an upgrade never
-# deletes the model in use; the switch removes the old one after.
-echo "%ghost %attr(0444, root, root) %{_sharedstatedir}/openvibes-llm/models/$LLM_MODEL_FILE" > model-files.list
-grep -v '^#' $S/packaging/llm/past-models | while read -r past; do
-    [ -n "$past" ] && echo "%ghost %attr(0444, root, root) %{_sharedstatedir}/openvibes-llm/models/$past"
-done >> model-files.list
-%if %{with vulkan}
-install -D -m 0755 $S/target/llama/vulkan/llama-server %{buildroot}%{_libexecdir}/openvibes-llm/llama-server-vulkan
-install -D -m 0644 $S/packaging/rpm/openvibes-llm-vulkan.conf %{buildroot}%{_unitdir}/openvibes-llm.service.d/vulkan.conf
-%endif
-%endif
 
 %pre -n openvibes-ingest
 %rename_pre ingest openvibes-ingest.service
@@ -409,8 +319,8 @@ fi
 # The appliance's console sign-in may check a password under SELinux
 # (#728); only there: it widens agetty's domain, which other hosts keep as
 # shipped. A new appliance gets it from the kickstart, which marks it after
-# the packages are in. As openvibes-llm's module: priority 200, the targeted
-# store, loaded if SELinux is enabled.
+# the packages are in. Priority 200, the targeted store, loaded if SELinux is
+# enabled.
 if [ -f %{_sysconfdir}/openvibes/appliance ] && [ -e /etc/selinux/config ] && (. /etc/selinux/config && [ "$SELINUXTYPE" = targeted ]); then
     { semodule -n -s targeted -X 200 -i %{_datadir}/selinux/packages/targeted/openvibes-signin.cil &&
         { ! selinuxenabled || load_policy; }; } ||
@@ -461,69 +371,6 @@ systemctl start --no-block openvibes-rules-apply.service >/dev/null 2>&1 || :
 # may only now know the services collector).
 %transfiletriggerin -n openvibes-admin -- %{_bindir}/openvibes-agent
 %{_bindir}/openvibes-admin helper agent-config-upgrade || :
-
-%if %{with llm}
-%pre -n openvibes-llm
-%rename_pre llm openvibes-llm.service
-%sysusers_create_compat %{_sourcedir}/packaging/rpm/openvibes-llm.sysusers
-%post -n openvibes-llm
-# Before any unit (re)start below, in %%posttrans or in the old package's
-# %%postun: without it the socket cannot bind 18430 and the proxy cannot
-# reach the server under enforcing SELinux. Priority 200: Fedora's for
-# modules shipped by packages. As Fedora's %%selinux_modules_install: into
-# the targeted store whenever it is the configured policy, enabled or not
-# (a host that enables SELinux later has it), and loaded only if enabled.
-# Not fatal: the platform works without the assistant.
-if [ -e /etc/selinux/config ] && (. /etc/selinux/config && [ "$SELINUXTYPE" = targeted ]); then
-    { semodule -n -s targeted -X 200 -i %{_datadir}/selinux/packages/targeted/openvibes-llm.cil &&
-        { ! selinuxenabled || load_policy; }; } ||
-        echo "openvibes-llm: the SELinux module openvibes-llm could not be installed or loaded; under enforcing SELinux the assistant cannot start" >&2
-fi
-%systemd_post openvibes-llm.socket openvibes-llm-proxy.service openvibes-llm.service
-# The API key the console sends: generated once, root's only. The console
-# and openvibes-llm each receive it as a systemd credential.
-if [ ! -s %{_sysconfdir}/openvibes/llm-api-key ]; then
-    (umask 077 && head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > %{_sysconfdir}/openvibes/llm-api-key)
-fi
-%posttrans -n openvibes-llm
-# Upgrade from the always-on server, which was enabled and held 18430: the
-# socket takes over the port and the boot start, and starts the server only
-# while it is used. The new unit has no [Install], so only an old enable
-# leaves it "enabled" (not -q: a unit without [Install] is "static", exit 0):
-# this runs once. Stop the old server first so the socket can bind; what
-# %%rename_pre stopped is now started by the socket.
-if [ "$(systemctl is-enabled openvibes-llm.service 2>/dev/null)" = enabled ]; then
-    rm -f /run/openvibes-restart-openvibes-llm.service
-    systemctl daemon-reload
-    systemctl disable -q openvibes-llm.service || :
-    systemctl stop openvibes-llm.service || :
-    systemctl enable -q --now openvibes-llm.socket || :
-    systemctl is-active -q openvibes-llm.socket ||
-        echo "openvibes-llm: openvibes-llm.socket did not start, so the assistant is unavailable; the reason is in the journal (openvibes-llm.socket) and on the Health screen of openvibes-admin" >&2
-fi
-# An old server that ran but was not enabled (and whose account was renamed)
-# is started here once; with StopWhenUnneeded= and no proxy it stops again at
-# once. Accepted: it was not meant to run at boot either.
-%restart_renamed openvibes-llm.service
-# The assistant tunes itself after an install or upgrade: a file trigger
-# after the %%posttrans scriptlets and systemd's restart (see below).
-%transfiletriggerin -P 900000 -n openvibes-llm -- %{_libexecdir}/openvibes-llm
-systemctl start --no-block openvibes-llm-tune.service >/dev/null 2>&1 || :
-%preun -n openvibes-llm
-%systemd_preun openvibes-llm.socket openvibes-llm-proxy.service openvibes-llm.service
-%postun -n openvibes-llm
-# Not the socket: a running proxy holds its fd. Restarting the proxy and the
-# server (try-restart: only if running) reloads the model on the new files;
-# the socket keeps 18430 throughout. `systemctl restart openvibes-llm.socket`
-# would restart all three (PartOf=).
-%systemd_postun openvibes-llm.socket
-%systemd_postun_with_restart openvibes-llm-proxy.service openvibes-llm.service
-# Erase only: an upgrade keeps (and its %%post reloads) the module.
-if [ $1 -eq 0 ] && [ -e /etc/selinux/config ] && (. /etc/selinux/config && [ "$SELINUXTYPE" = targeted ]); then
-    semodule -n -s targeted -X 200 -r openvibes-llm >/dev/null 2>&1 || :
-    selinuxenabled && load_policy || :
-fi
-%endif
 
 %files -n openvibes-ingest
 %dir %{_licensedir}/openvibes-ingest
@@ -631,64 +478,8 @@ fi
 %{_datadir}/polkit-1/rules.d/50-openvibes-operators.rules
 %config(noreplace) %attr(0440, root, root) %{_sysconfdir}/sudoers.d/openvibes-operators
 
-%if %{with llm}
-%files -n openvibes-llm
-%dir %{_licensedir}/openvibes-llm
-%license %{_licensedir}/openvibes-llm/LICENSE
-%license %{_licensedir}/openvibes-llm/NOTICE
-%license %{_licensedir}/openvibes-llm/LICENSE.llama.cpp
-%dir %{_libexecdir}/openvibes-llm
-%{_libexecdir}/openvibes-llm/llama-server
-%{_libexecdir}/openvibes-llm/openvibes-llm-check
-%dir %{_datadir}/openvibes-llm
-%{_datadir}/openvibes-llm/model.pin
-%{_unitdir}/openvibes-llm.service
-%{_unitdir}/openvibes-llm.socket
-%{_unitdir}/openvibes-llm-proxy.service
-%{_unitdir}/openvibes-llm-tune.service
-%{_unitdir}/openvibes-llm-model-fetch.service
-%{_sysusersdir}/openvibes-llm.conf
-%{_datadir}/selinux/packages/targeted/openvibes-llm.cil
-%dir %{_sysconfdir}/openvibes
-%config(noreplace) %attr(0644, root, root) %{_sysconfdir}/openvibes/llm.conf
-%ghost %config(noreplace) %attr(0600, root, root) %{_sysconfdir}/openvibes/llm-api-key
-%dir %attr(0775, root, openvibes-admin) %{_sharedstatedir}/openvibes-llm
-%dir %attr(0775, root, openvibes-admin) %{_sharedstatedir}/openvibes-llm/models
-%ghost %attr(0644, root, root) %{_sharedstatedir}/openvibes-llm/tuning.conf
-%ghost %attr(0644, root, root) %{_sharedstatedir}/openvibes-llm/tune.json
-%ghost %attr(0600, root, root) %{_sharedstatedir}/openvibes-llm/tune.lock
-
-%files -n openvibes-llm-model -f model-files.list
-%dir %{_licensedir}/openvibes-llm-model
-%license %{_licensedir}/openvibes-llm-model/LICENSE
-%license %{_licensedir}/openvibes-llm-model/NOTICE
-%ghost %config(noreplace) %attr(0644, root, root) %{_sharedstatedir}/openvibes-llm/model.conf
-
-%post -n openvibes-llm-model
-if [ ! -e %{_sharedstatedir}/openvibes-llm/model.conf ]; then
-    . %{_datadir}/openvibes-llm/model.pin
-    printf 'OPENVIBES_LLM_MODEL=%s\nOPENVIBES_LLM_MODEL_SHA256=%s\nOPENVIBES_LLM_ALIAS=%s\n' \
-        "%{_sharedstatedir}/openvibes-llm/models/$LLM_MODEL_FILE" "$LLM_MODEL_SHA256" "$LLM_MODEL_ALIAS" \
-        > %{_sharedstatedir}/openvibes-llm/model.conf
-    chmod 0644 %{_sharedstatedir}/openvibes-llm/model.conf
-fi
-
-%posttrans -n openvibes-llm-model
-. %{_datadir}/openvibes-llm/model.pin
-[ -e %{_sharedstatedir}/openvibes-llm/models/"$LLM_MODEL_FILE" ] || echo "openvibes-llm-model: the assistant's model is not installed; turn the assistant on in openvibes-admin Setup to download it (offline: see the offline install guide)" >&2
-
-%if %{with vulkan}
-%files -n openvibes-llm-vulkan
-%{_libexecdir}/openvibes-llm/llama-server-vulkan
-%dir %{_unitdir}/openvibes-llm.service.d
-%{_unitdir}/openvibes-llm.service.d/vulkan.conf
-%endif
-%endif
-
 %changelog
 * Thu Sep 24 2026 itismelime <26064407+itismelime@users.noreply.github.com> - 0.1.0-1
-- openvibes-llm (optional): pinned llama-server for the console's assistant,
-  with openvibes-llm-vulkan for GPUs (built with --with vulkan).
 - First package: openvibes-ingest, openvibes-distribution (rule bundles for
   agents, port 18424), openvibes-vulns (vulnerability feeds and matching),
   and openvibes-admin.

@@ -14,9 +14,7 @@ asking user's scope.
 - `AssistantConfig` (the `[assistant]` TOML section, unknown keys refused) →
   `validate()` → `Assistant`, with `Backend` holding the checked URL,
   `Location` (`Local`, `OwnNetwork`, `External`), model, limits, and the
-  secrets and certificates read once at startup (`Backend::set_api_key`
-  replaces the key for a caller that reads it itself, as
-  `helper assistant-tune` does). `Profile::budget()` gives
+  secrets and certificates read once at startup. `Profile::budget()` gives
   the prompt, output, and lookup-result budget.
 - `BackendClient::new(&Backend)`; `chat(&ChatRequest, on_text)` streams one
   answer (text pieces to `on_text` as they arrive) and returns
@@ -45,8 +43,8 @@ asking user's scope.
   (`reference`, `web_search`, prefetched or requested) never count against
   that deadline (spec §6): each is cut off after `INTERNET_LOOKUP_LIMIT`
   (30 s; the console's fetch client gives up after 25 s) and the deadline
-  moves back by the time it took, because `assistant-tune` measures a call
-  without internet context (the lab's 2-vCPU host hit a tuned 74 s deadline
+  moves back by the time it took, since the deadline is set for a call
+  without internet context (the lab's 2-vCPU host hit a 74 s deadline
   with a lookup, 2026-10-10). The model's deadline is checked on every
   backend request. The hard bound on a question is `Settings::longest()`:
   the deadline plus 30 s for each lookup it can run (`max_lookups` + 3
@@ -315,7 +313,7 @@ questions_per_user_per_hour = 30 # 1–1000
 # concurrency = 1                # 1–64; default 1 local, 4 remote
 
 [assistant.backend]
-url = "http://127.0.0.1:18430/v1" # OpenAI-compatible; 18430 is openvibes-llm
+url = "https://llm.example.lan/v1" # OpenAI-compatible
 model = "qwen3.5-4b"
 # api_key_file = "/etc/openvibes/assistant.key"      # owner-only
 # ca_file = "/etc/openvibes/assistant-ca.crt"        # pinned CAs

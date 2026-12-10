@@ -7,9 +7,9 @@ use ratatui::{Frame, text::Line, widgets::Paragraph};
 use super::{Stage, finished};
 use crate::tui::{
     app::{App, Key},
-    maint::{failure, with_progress},
+    maint::failure,
     nav::{Nav, Screen},
-    run::{Kind, Run, is_model, label_states},
+    run::{Kind, Run, label_states},
     ui::{bar::Bar, frame, logo::Header, steps},
 };
 
@@ -111,27 +111,13 @@ fn draw_running<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>, run: Op
     let running = run
         .current()
         .and_then(|c| run.work.labels.iter().position(|(_, r)| r.contains(&c)));
-    // The model's row says how much is downloaded while it runs.
-    let titles: Vec<String> = (run.work.labels.iter().enumerate())
-        .map(|(i, (title, calls))| {
-            if running == Some(i) && calls.clone().all(|c| is_model(&run.work.calls[c])) {
-                with_progress(&app.root, title)
-            } else {
-                title.clone()
-            }
-        })
+    let titles: Vec<String> = run
+        .work
+        .labels
+        .iter()
+        .map(|(title, _)| title.clone())
         .collect();
-    // The assistant never stops the run: its row shows a note, not a cross.
-    let states: Vec<Option<StepState>> = label_states(run)
-        .into_iter()
-        .zip(&run.work.labels)
-        .map(|(state, (_, calls))| match state {
-            Some(s) if !s.finished() && calls.clone().all(|i| is_model(&run.work.calls[i])) => {
-                Some(StepState::Skipped(s.detail().to_owned()))
-            }
-            other => other,
-        })
-        .collect();
+    let states: Vec<Option<StepState>> = label_states(run);
     let bar = match running {
         Some(i) => Bar::Busy {
             text: format!("Step {} of {}: {}", i + 1, titles.len(), titles[i]),

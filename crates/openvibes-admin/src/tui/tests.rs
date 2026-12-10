@@ -57,7 +57,6 @@ impl Host for FakeHost {
             status(Unit::Ingest, true, "active", Some(true)),
             status(Unit::Distribution, false, "inactive", None),
             status(Unit::Vulns, true, "failed", None),
-            status(Unit::Llm, true, "inactive", None),
             status(Unit::Maintenance, true, "active", None),
         ];
         for s in &mut all {

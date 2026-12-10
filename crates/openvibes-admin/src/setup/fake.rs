@@ -196,6 +196,5 @@ pub fn plan(components: &[Component]) -> Plan {
         ingest_port: 18423,
         distribution_port: 18424,
         ssh_port: 22,
-        model: super::plan::ModelChoice::Skip,
     }
 }

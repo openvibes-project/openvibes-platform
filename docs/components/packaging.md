@@ -2,12 +2,9 @@
 
 `packaging/rpm/` builds Fedora packages from one spec,
 `openvibes-platform.spec`: **openvibes-ingest**, **openvibes-distribution**,
-**openvibes-vulns**, **openvibes-admin**, and the optional **openvibes-llm**
-(the assistant's local model server, [openvibes-llm.md](openvibes-llm.md);
-`OV_LLM=0` skips it, `OV_LLM_VULKAN=1` adds **openvibes-llm-vulkan**;
-**openvibes-llm-model** carries no model bytes: it selects the pinned model and owns its
-path so upgrades keep it; `openvibes-admin assistant model fetch` downloads the model;
-`openvibes-llm` recommends the bridge).
+**openvibes-vulns**, **openvibes-admin**, **openvibes-signer**,
+**openvibes-fetch** and **openvibes-feed** (the assistant's local model
+server, openvibes-llm, was discontinued in #734).
 `scripts/build-rpm.sh` compiles the release binaries (with
 `rust-toolchain.toml` under rustup; CI uses Fedora's own `cargo`) and wraps
 them (`rpmbuild -bb`); the spec only installs files. The RPMs are for
@@ -85,14 +82,6 @@ pinned `SHA256SUMS` and every file it lists).
 | `/usr/lib/sysusers.d/openvibes-console.conf` | user `openvibes-console` | console |
 | `/etc/openvibes/console.toml` | 0640 root:openvibes-console, `%config(noreplace)` | console |
 | `/var/lib/openvibes-console/` | 0700 openvibes-console | console |
-| `/usr/libexec/openvibes-llm/{llama-server,openvibes-llm-check}` | 0755 root | llm |
-| `/usr/lib/systemd/system/openvibes-llm.service` | 0644 root | llm |
-| `/usr/lib/sysusers.d/openvibes-llm.conf` | user `openvibes-llm` | llm |
-| `/etc/openvibes/llm.conf` | 0644 root, `%config(noreplace)` | llm |
-| `/etc/openvibes/llm-api-key` | 0600 root, generated at first install | llm |
-| `/var/lib/openvibes-llm/{,models/}` | 0775 root:openvibes-admin | llm |
-| `/var/lib/openvibes-llm/models/Qwen3.5-4B-Q4_K_M.gguf` and every earlier pinned file in `packaging/llm/past-models` (%ghost, fetched by `assistant model fetch`), `/var/lib/openvibes-llm/model.conf` (%ghost %config noreplace, written by `%post` on a fresh install) | 0444 root; 0644 root | llm-model |
-| `/usr/share/openvibes-llm/model.pin` | 0644 root | llm |
 | `/usr/bin/openvibes-picture` | 0755 root | console |
 | `/usr/lib/systemd/system/openvibes-picture.socket`, `openvibes-picture@.service` | 0644 root | console |
 | `/usr/lib/systemd/system-preset/91-openvibes-picture.preset` | 0644 root (enables the socket) | console |
@@ -201,10 +190,6 @@ directory itself, so no tmpfiles.d entry is needed.
   `collectors` line (only the exact line Setup wrote, only for an agent
   rpm reports as 0.2.2 or later) and queues a try-restart of the agent; it
   never fails the transaction.
-- `openvibes-llm-tune.service` (llm package): a oneshot as root, running
-  `openvibes-admin helper assistant-tune --auto`; no `[Install]`; the
-  llm package's `%transfiletriggerin -P 900000` on `/usr/libexec/openvibes-llm` starts it (`--no-block`, after the `%posttrans` scriptlets and the restart). It tunes only an
-  untuned host with the assistant on the pinned model.
 - `openvibes-maintenance.timer` → `openvibes-maintenance.service`: daily
   (randomized within one hour, catches up after downtime) runs
   `openvibes-admin maintenance` as `openvibes-admin`, with the same hardening.
@@ -227,11 +212,6 @@ directory itself, so no tmpfiles.d entry is needed.
   systemd sandbox. It has only `CAP_NET_BIND_SERVICE` to bind the configured
   HTTPS listener on port 443. It is disabled by the package preset until
   configuration and certificate setup are complete.
-- `openvibes-llm.service`: `llama-server` on loopback as `openvibes-llm`,
-  after `openvibes-llm-check`. It has the same hardening plus
-  `IPAddressDeny=any`/`IPAddressAllow=localhost`, `NoExecPaths=/`, the API
-  key as a credential, and resource shares
-  ([openvibes-llm.md](openvibes-llm.md)).
 
 ## First install on Fedora
 
@@ -524,7 +504,7 @@ Setup would stop at the schema step (#729). The integration job's
 
 Service accounts and their PostgreSQL roles are named with hyphens since
 the admin TUI work (`openvibes-admin`, `openvibes-ingest`,
-`openvibes-distribution`, `openvibes-vulns`, `openvibes-llm`; before:
+`openvibes-distribution`, `openvibes-vulns`; before:
 `openvibes_admin`, …). Upgrading the RPMs renames an existing install:
 
 - `%pre` stops the unit (and the maintenance timer) and renames the OS user
@@ -719,8 +699,7 @@ SPDX expression joined with `AND` (Fedora's Rust packaging guideline): the
 project's Apache-2.0 plus the licence of every crate its binaries link, and
 the console's React bundle (MIT). A dual-licensed crate stays a parenthesised
 `OR` group unless a licence it offers is already required by another crate.
-llama.cpp (MIT) is added by hand for the two model-server packages;
-packages with no binaries keep Apache-2.0.
+Packages with no binaries keep Apache-2.0.
 
 `scripts/rpm-license.py <crate>...` prints the expression for the binaries
 of the named crates (`cargo tree`, no build needed); rerun it when
@@ -752,9 +731,7 @@ that no packages, files, accounts, database or roles remain.
 
 `scripts/check-rpm.sh` (as root, after install) checks the users, modes and
 owners, the `%config(noreplace)` flags, `systemd-analyze verify` on all
-six units, the generated `llm-api-key`, the `openvibes-llm` sandbox lines
-and its pre-start check's refusals, that its SELinux module compiles
-against the policy, that the ingest, distribution, and vulns units stop with
+the units, that the sign-in SELinux module compiles against the policy, that the ingest, distribution, and vulns units stop with
 SIGINT (an actual stop is not exercised here), and that the
 binaries run and refuse a missing configuration.
 

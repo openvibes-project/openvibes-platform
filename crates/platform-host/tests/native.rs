@@ -67,7 +67,7 @@ fn services_parse_systemctl_show() {
     let show = "Id=openvibes-ingest.service\nLoadState=loaded\nActiveState=active\nUnitFileState=enabled\nActiveEnterTimestamp=Sun 2026-09-27 10:00:00 UTC\n\n\
                 Id=openvibes-distribution.service\nLoadState=not-found\nActiveState=inactive\nUnitFileState=\nActiveEnterTimestamp=\n\n\
                 Id=openvibes-vulns.service\nLoadState=loaded\nActiveState=failed\nUnitFileState=enabled\nActiveEnterTimestamp=\n\n\
-                Id=openvibes-llm.socket\nLoadState=loaded\nActiveState=active\nUnitFileState=enabled\nActiveEnterTimestamp=Sun 2026-09-27 09:00:00 UTC\n\n\
+                Id=openvibes-signer.service\nLoadState=loaded\nActiveState=active\nUnitFileState=enabled\nActiveEnterTimestamp=Sun 2026-09-27 09:00:00 UTC\n\n\
                 Id=openvibes-maintenance.timer\nLoadState=loaded\nActiveState=active\nUnitFileState=enabled\nActiveEnterTimestamp=Sun 2026-09-27 09:00:00 UTC\n";
     let host = fake(vec![
         (vec!["/usr/bin/systemctl", "show"], out(0, show, "")),
@@ -107,8 +107,8 @@ fn services_parse_systemctl_show() {
             services[3].active.as_str(),
             services[3].ready
         ),
-        (Unit::Llm, "active", None),
-        "the llm socket is listening; /health through it would load the model"
+        (Unit::Signer, "active", None),
+        "the signer has no readiness endpoint: active, not probed"
     );
     assert_eq!(services[4].ready, None, "the timer has no endpoint");
     assert_eq!(
@@ -124,8 +124,8 @@ fn services_parse_systemctl_show() {
             "--property=Id,LoadState,ActiveState,UnitFileState,ActiveEnterTimestamp"
         ]
     );
-    assert_eq!(calls[0][3..12], Unit::ALL.map(|u| u.name().to_owned()));
-    assert_eq!(calls[0][12..], ["openvibes-certificates.service"]);
+    assert_eq!(calls[0][3..11], Unit::ALL.map(|u| u.name().to_owned()));
+    assert_eq!(calls[0][11..], ["openvibes-certificates.service"]);
 }
 
 #[test]

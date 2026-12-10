@@ -166,14 +166,9 @@ The platform in detail, service by service, as of release 0.3.0. The
   agents and findings it is based on.
 - **Internet lookups (opt in):** OSV and Bodhi references and a SearXNG
   web search, each with its own risk level; off by default.
-- **Model:** runs on a local model (Qwen3.5-4B) by default. The optional
-  `openvibes-llm` package runs llama.cpp's `llama-server` from a pinned
-  build: CPU or Vulkan GPU, loopback only, sandboxed. Setup downloads the
-  model from its publisher, checked against a pinned SHA-256 (offline, it
-  comes as a file beside the kit). The model starts on the first question
-  and unloads when idle, and is tuned to the host's CPU.
-- **Replaceable:** both the runtime and the model can be swapped. Any
-  OpenAI-compatible server on your own network works.
+- **Model:** your own: any OpenAI-compatible server on your own network
+  (llama.cpp's server, Ollama, vLLM and others). OpenVIBES no longer ships
+  a model server of its own (#734).
 - **Quality gate:** a question set, including prompt-injection cases,
   that a model must pass before the assistant is enabled.
 

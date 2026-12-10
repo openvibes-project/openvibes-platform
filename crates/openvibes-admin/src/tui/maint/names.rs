@@ -165,11 +165,7 @@ impl Names {
             ),
             (
                 "Ready".to_owned(),
-                vec![
-                    Call::Repair(Step::Ready),
-                    Call::Repair(Step::AssistantModel),
-                    Call::Status,
-                ],
+                vec![Call::Repair(Step::Ready), Call::Status],
             ),
         ];
         Some(Work::grouped(

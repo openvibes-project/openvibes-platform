@@ -263,18 +263,9 @@ pub fn state_of(call: &Call, result: &Result<String, HostError>) -> StepState {
     }
 }
 
-/// The optional assistant model's call: its download failing never stops a run.
-pub fn is_model(call: &Call) -> bool {
-    matches!(
-        call,
-        Call::Repair(Step::AssistantModel) | Call::Setup(Step::AssistantModel)
-    )
-}
-
-/// Whether the run goes on. The assistant's model is optional: its
-/// download failing does not stop a repair or an install.
+/// Whether the run goes on.
 pub fn goes_on(call: &Call, result: &Result<String, HostError>) -> bool {
-    state_of(call, result).finished() || (is_model(call) && result.is_ok())
+    state_of(call, result).finished()
 }
 
 /// Runs the calls from `from` in order, reporting each; stops at the first
@@ -347,11 +338,9 @@ impl Run {
         self.ended.is_none()
     }
 
-    /// The first main call that did not finish (the optional model aside).
+    /// The first main call that did not finish.
     pub fn stopped_at(&self) -> Option<usize> {
-        (0..self.work.calls.len()).find(|&i| {
-            self.states[i].as_ref().is_some_and(|s| !s.finished()) && !is_model(&self.work.calls[i])
-        })
+        (0..self.work.calls.len()).find(|&i| self.states[i].as_ref().is_some_and(|s| !s.finished()))
     }
 
     /// The main call running now; `None` once stopped (a rescue may run).
@@ -364,10 +353,8 @@ impl Run {
 
     pub fn ok(&self) -> bool {
         !self.running()
-            && (0..self.work.calls.len()).all(|i| {
-                self.states[i].as_ref().is_some_and(|s| s.finished())
-                    || (self.states[i].is_some() && is_model(&self.work.calls[i]))
-            })
+            && (0..self.work.calls.len())
+                .all(|i| self.states[i].as_ref().is_some_and(|s| s.finished()))
     }
 
     /// The `j`th rescue call's state.
@@ -422,22 +409,13 @@ impl Run {
 
 /// Each label's state: the first call that did not finish; when all
 /// finished, Done if one call did the work (Skipped only when every call
-/// was); `None` before it is reached. The optional
-/// model's call is left out of a label that holds other calls: it never
-/// stops a run, so it must not turn them red.
+/// was); `None` before it is reached.
 pub fn label_states(run: &Run) -> Vec<Option<StepState>> {
     run.work
         .labels
         .iter()
         .map(|(_, calls)| {
-            let mut own: Vec<&Option<StepState>> = calls
-                .clone()
-                .filter(|i| !is_model(&run.work.calls[*i]))
-                .map(|i| &run.states[i])
-                .collect();
-            if own.is_empty() {
-                own = run.states[calls.clone()].iter().collect();
-            }
+            let own: Vec<&Option<StepState>> = run.states[calls.clone()].iter().collect();
             own.iter()
                 .copied()
                 .flatten()

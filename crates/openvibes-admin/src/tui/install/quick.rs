@@ -1,7 +1,6 @@
 //! Quick install (quick.py): only what OpenVIBES cannot know. The host
 //! name, other names and root key file are edited in place; everything
-//! else is the defaults (OpenVIBES's own CA, the default ports, no
-//! assistant).
+//! else is the defaults (OpenVIBES's own CA, the default ports).
 
 use platform_host::Host;
 use ratatui::{
@@ -151,7 +150,6 @@ impl<H: Host> App<H> {
             (Key::Enter, INSTALL) if self.install.problem().is_none() => {
                 self.install.ca = Ca::OpenVibes;
                 self.install.ca_chosen = true;
-                self.install.assistant = false;
                 self.start_install();
             }
             _ => {}

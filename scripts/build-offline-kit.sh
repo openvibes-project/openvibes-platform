@@ -7,8 +7,8 @@
 #        build-offline-kit.sh --pack OUT_DIR TARGET     (after signing)
 #   TARGET   el10 (AlmaLinux 10)
 #        build-offline-kit.sh --sums TREE               (SHA256SUMS again)
-#   RPM_DIR  the platform RPMs (admin console ingest distribution vulns signer
-#            llm llm-model) and the openvibes-rules-*.rpm packages
+#   RPM_DIR  the platform RPMs (admin console ingest distribution vulns signer)
+#            and the openvibes-rules-*.rpm packages
 #   OUT_DIR  receives openvibes-offline/ and
 #            openvibes-platform-<v>-offline-el10.tar
 # Signing is the caller's job: put SHA256SUMS.asc (a detached signature with
@@ -65,7 +65,7 @@ mkdir -p "$kit/packages" "$kit/LICENSES"
 rpms=()
 admins=$(find "$rpm_dir" -maxdepth 1 -name 'openvibes-admin-[0-9]*.x86_64.rpm')
 (($(grep -c . <<<"$admins") == 1)) || { echo "build-offline-kit: want exactly one openvibes-admin RPM in $rpm_dir, found: ${admins:-none}" >&2; exit 1; }
-for name in admin console ingest distribution vulns signer llm llm-model; do
+for name in admin console ingest distribution vulns signer; do
     f=$(find "$rpm_dir" -maxdepth 1 -name "openvibes-$name-[0-9]*.x86_64.rpm" | sort -V | tail -n 1)
     [[ -n $f ]] || { echo "build-offline-kit: no openvibes-$name RPM in $rpm_dir" >&2; exit 1; }
     rpms+=("$f")
@@ -111,11 +111,7 @@ createrepo_c --quiet "$kit/packages"
 sed -e "s/@VERSION@/$version/g" -e "s/@TARGET@/$target/g" "$ROOT/packaging/offline/install" > "$kit/install"
 chmod 0755 "$kit/install"
 fingerprint=$(sed -n 's/^KEY_FINGERPRINT=\([0-9A-F]*\)$/\1/p' "$ROOT/packaging/offline/install" | head -n 1)
-# shellcheck source=../packaging/llm/model.pin
-. "$ROOT/packaging/llm/model.pin"
 sed -e "s/@VERSION@/$version/g" -e "s/@OS@/$os_name/g" -e "s/@LABEL@/$(label "$target")/g" -e "s|@SOURCES_URL@|$sources_url|g" \
-    -e "s|@MODEL_FILE@|$LLM_MODEL_FILE|g" -e "s|@MODEL_URL@|$LLM_MODEL_URL|g" \
-    -e "s|@MODEL_SHA256@|$LLM_MODEL_SHA256|g" -e "s|@MODEL_LICENSE_URL@|$LLM_MODEL_LICENSE_URL|g" \
     -e "s|@KEY_FINGERPRINT@|$fingerprint|g" "$ROOT/packaging/offline/README.txt.in" > "$kit/README.txt"
 cp "${OPENVIBES_KIT_PUBKEY:-$ROOT/packaging/rpm/openvibes-packages.gpg}" "$kit/openvibes.gpg"
 if [[ $target == el10 ]]; then
