@@ -30,16 +30,17 @@ release() { # DIR → a release in DIR signed by "good"; prints its pin file
 }
 fetch() { # DIR → the fetch script's verdict on it
     OV_AGENT_PACKAGES_FROM=$1 OV_AGENT_RELEASE_PIN=$1.pin OV_PACKAGES_KEY=$T/good.pub \
-        OV_AGENT_PACKAGES_OUT=$1.out bash "$ROOT/scripts/fetch-agent-packages.sh" >/dev/null 2>&1
+        OV_AGENT_PACKAGES_OUT=$1.out bash "$ROOT/scripts/fetch-agent-packages.sh" >/dev/null 2>"$1.err"
 }
 refused() { # WHY DIR
     if fetch "$2"; then echo "FAIL: $1 was taken"; exit 1; fi
 }
 release "$T/good"
-fetch "$T/good" || { echo "FAIL: a good release was refused"; exit 1; }
+fetch "$T/good" || { echo "FAIL: a good release was refused:"; cat "$T/good.err"; exit 1; }
 cmp -s "$T/good/SHA256SUMS" "$T/good.out/9.9.9/SHA256SUMS" || { echo "FAIL: not copied out"; exit 1; }
 
-release "$T/pin"; sed -i 's/^sha256sums=./sha256sums=0/' "$T/pin.pin"
+# Another pin: a digest no release has (changing one digit can leave it as it was).
+release "$T/pin"; sed -i "s/^sha256sums=.*/sha256sums=$(printf '0%.0s' {1..64})/" "$T/pin.pin"
 refused "a release whose SHA256SUMS is not the pinned one" "$T/pin"
 release "$T/changed"; printf 'other bytes' > "$T/changed/openvibes-agent_9.9.9-1_amd64.deb"
 refused "a changed file" "$T/changed"

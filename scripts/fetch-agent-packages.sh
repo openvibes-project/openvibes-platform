@@ -68,9 +68,11 @@ for name in $names; do
         *.rpm)
             # --checksig passes an unsigned package; require a signature
             # line that checks out ("Signature, key ID" up to RPM 4,
-            # "signature, key fingerprint" from RPM 6).
+            # "signature, key fingerprint" from RPM 6). grep reads it all
+            # (no -q): stopping at the first match can kill rpmkeys with
+            # SIGPIPE, which pipefail takes for a failure.
             rpmkeys --dbpath "$work/rpmdb" --checksig -v "$file" |
-                grep -qiE 'signature, key (id|fingerprint):? *[0-9a-f]+: OK' || {
+                grep -iE 'signature, key (id|fingerprint):? *[0-9a-f]+: OK' >/dev/null || {
                 echo "fetch-agent-packages: $name is not signed" >&2
                 exit 1
             }
