@@ -1,4 +1,4 @@
-//! The Finished screen: what to keep, labelled (install.py, #744 ca1.py).
+//! The Finished screen: what to keep, labelled (install.py, #744 noca1.py).
 //! The address and password come from the console step's detail
 //! (`setup/console.rs`); the web certificate's SHA-256, to check the
 //! browser's warning against, from the certificate itself (Decision #743).

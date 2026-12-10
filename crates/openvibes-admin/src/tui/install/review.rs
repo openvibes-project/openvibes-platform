@@ -1,4 +1,4 @@
-//! Steps 2 and 3 of Choose what to install (advanced.py, #744 ca2.py):
+//! Steps 2 and 3 of Choose what to install (advanced.py, #744 noca2.py):
 //! Ports, each checked as typed and a taken default moved with its reason
 //! in yellow, and Review, every choice on one screen; Enter on a line goes
 //! back to its step, Install asks for the password once (when sudo asks one).

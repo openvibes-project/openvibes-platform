@@ -155,7 +155,7 @@ fn replace_quick_wrong_key_then_right_key_then_runs() {
     assert_eq!(body(&app), page_body(&ours(&pems, Some(&date)), true, 0));
 }
 
-/// #744 replace1.py: the root key kept on this host (Decision #743), so
+/// #744 noca3.py: the root key kept on this host (Decision #743), so
 /// Replace the agent CA picks nothing and the key is not put away after.
 #[test]
 fn replace_quick_with_the_kept_root_key_needs_no_file() {

@@ -12,7 +12,7 @@ pub enum Page {
     Ports,
     Certificates,
     Names,
-    /// Replace the agent CA (certs2.py, certs4a.py, #744 replace1.py).
+    /// Replace the agent CA (certs2.py, certs4a.py, #744 noca3.py).
     Replace,
     /// The console's certificate, once yours is in (certs4c.py #10).
     Console,
@@ -73,7 +73,7 @@ impl Page {
             }
             Page::Replace => "A new agent CA, trusted beside the old one until agents move over.",
             Page::Console => {
-                "Use a new one adds another; Go back to the platform's issues the platform's again."
+                "Use a new one adds another; Go back to self-signed makes a self-signed one again."
             }
             Page::ConsoleUse => {
                 "Paste or pick the certificate and its key, or a .p12; Use it restarts the console with them."

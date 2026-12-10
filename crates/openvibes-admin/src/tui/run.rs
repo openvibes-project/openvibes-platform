@@ -53,7 +53,7 @@ pub enum Call {
     CaImport(Bundle),
     /// `console-cert-set`: the console's own certificate and key, on stdin.
     ConsoleCertSet(Bundle),
-    /// `console-cert-reset`: back to the platform's certificate.
+    /// `console-cert-reset`: back to a self-signed certificate.
     ConsoleCertReset,
     /// `os-check`: what dnf says is waiting.
     OsCheck,

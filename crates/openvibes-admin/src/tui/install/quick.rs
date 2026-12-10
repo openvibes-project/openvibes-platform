@@ -1,4 +1,4 @@
-//! Quick install (quick.py, #744 ca1.py): only what OpenVIBES cannot know.
+//! Quick install (quick.py, #744 noca1.py): only what OpenVIBES cannot know.
 //! The host name and other names are edited in place; everything else is
 //! the defaults (OpenVIBES's own CA, never asked: Decision #743; the
 //! default ports).

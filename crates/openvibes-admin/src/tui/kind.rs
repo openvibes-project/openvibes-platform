@@ -81,7 +81,7 @@ pub enum Kind {
         /// The result line, without how long it took.
         done: String,
     },
-    /// The console's own certificate used (`set`), or the platform's again.
+    /// The console's own certificate used (`set`), or a self-signed one again.
     ConsoleCert {
         set: bool,
         /// The result line, without how long it took.
@@ -134,7 +134,7 @@ impl Kind {
             Kind::Replace { .. } => "Replacing the agent CA".into(),
             Kind::ConsoleCert { set: true, .. } => "Using your certificate".into(),
             Kind::ConsoleCert { set: false, .. } => {
-                "Going back to the platform's certificate".into()
+                "Going back to a self-signed certificate".into()
             }
             Kind::Os(OsAction::Check) => "Checking for updates".into(),
             Kind::Os(OsAction::Update { packages, .. }) => {

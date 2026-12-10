@@ -49,7 +49,7 @@ pub enum CaCommand {
     /// input, keeps it and installs it; prints `set<TAB>NAME<TAB>UNTIL`.
     #[command(name = "console-cert-set")]
     ConsoleCertSet,
-    /// Goes back to the platform's own console certificate; prints `reset`.
+    /// Goes back to a self-signed console certificate; prints `reset`.
     #[command(name = "console-cert-reset")]
     ConsoleCertReset,
 }

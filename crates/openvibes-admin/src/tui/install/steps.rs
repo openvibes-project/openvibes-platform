@@ -1,4 +1,4 @@
-//! Choose what to install (advanced.py, #744 ca2.py): the steps line and
+//! Choose what to install (advanced.py, #744 noca2.py): the steps line and
 //! its three steps, Names, Ports and Review; nothing about the CA (Decision
 //! #743). Enter on Next moves on, Esc goes back a step; fields are edited
 //! in place.

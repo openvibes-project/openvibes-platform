@@ -2,7 +2,7 @@
 //! certificate for the console, sent on stdin by the TUI (the certificates,
 //! the leaf first, then one PRIVATE KEY), checked again here and kept as
 //! `OWN_CERT` + `OWN_KEY`; the certificates step then installs it. Reset
-//! removes the pair and the step issues the platform's again. The key never
+//! removes the pair and the step makes a self-signed one again. The key never
 //! reaches argv, the journal or an error message.
 
 use std::{fs, process::ExitCode};
@@ -71,7 +71,7 @@ fn keep<R: Runner>(
     // ponytail: a crash between the writes and the removal of the copies,
     // or a second failure while putting back, can leave a stale or mixed
     // pair; the certificates step refuses it with a sentence (use your
-    // certificate again, or go back to the platform's).
+    // certificate again, or go back to self-signed).
     let mut aside: Vec<(&str, String)> = Vec::new();
     for (abs, mode) in pair() {
         if !ctx.exists(abs) {
@@ -169,7 +169,7 @@ pub fn set<R: Runner>(ctx: &Ctx<R>, bundle: &str, now: DateTime<Utc>) -> Result<
     ))
 }
 
-/// `reset` once the console has the platform's certificate again; nothing
+/// `reset` once the console has a self-signed certificate again; nothing
 /// to do (and nothing restarted) without an own pair.
 pub fn reset<R: Runner>(ctx: &Ctx<R>) -> Result<String, String> {
     put_back(ctx)?;

@@ -1,4 +1,4 @@
-//! Choose what to install (advanced.py, #744 ca2.py): the steps line,
+//! Choose what to install (advanced.py, #744 noca2.py): the steps line,
 //! Names, Ports, Review, and where Esc goes; no CA step (Decision #743).
 
 use platform_host::{HostError, StepState};

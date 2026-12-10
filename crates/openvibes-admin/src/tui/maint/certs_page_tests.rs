@@ -1,5 +1,5 @@
 //! Maintenance › Certificates as certs2.py, certs4a.py, certs4c.py and
-//! #744 replace1.py show it: automatic renewal, the agent CA, the previous
+//! #744 noca3.py show it: automatic renewal, the agent CA, the previous
 //! one while agents move over, the web certificate. Split from
 //! `certs_tests.rs` (size).
 
