@@ -17,6 +17,9 @@ use crate::PkiError;
 const ROOT_DAYS: i64 = 3652;
 const INTERMEDIATE_DAYS: i64 = 730;
 pub(crate) const SERVER_DAYS: i64 = 90;
+/// The self-signed web certificate's life: under the 398 days browsers
+/// accept, so the warning and its fingerprint change once a year.
+pub const WEB_DAYS: i64 = 397;
 
 /// A certificate and its private key, both PEM.
 #[derive(Clone)]
@@ -236,6 +239,29 @@ impl Issuer {
             key_pem: key.serialize_pem(),
         })
     }
+}
+
+/// The console's default certificate (Decision #743): self-signed for
+/// `names` (DNS names or IP addresses), valid `WEB_DAYS`, with a fresh
+/// P-256 key, and apart from the agent CA. Not a CA: it may sign nothing.
+pub fn self_signed_server(names: &[String], now: DateTime<Utc>) -> Result<KeyAndCert, PkiError> {
+    let key =
+        KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).map_err(|_| PkiError::Generation)?;
+    let mut params = CertificateParams::new(names.to_vec()).map_err(|_| PkiError::Generation)?;
+    params.distinguished_name = names
+        .first()
+        .map_or_else(DistinguishedName::new, |name| named(name));
+    params.is_ca = IsCa::ExplicitNoCa;
+    params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
+    params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
+    params.not_before = offset(now, 0)?;
+    params.not_after = offset(now, WEB_DAYS)?;
+    params.serial_number = Some(SerialNumber::from(random_serial()?.to_vec()));
+    let cert = params.self_signed(&key).map_err(|_| PkiError::Generation)?;
+    Ok(KeyAndCert {
+        cert_pem: cert.pem(),
+        key_pem: key.serialize_pem(),
+    })
 }
 
 /// Whether `cert_pem`'s first certificate is signed by `issuer_cert_pem`'s key.

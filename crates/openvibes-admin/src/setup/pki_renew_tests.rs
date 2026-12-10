@@ -7,7 +7,7 @@ use platform_host::{Step, StepState};
 use crate::setup::{
     check,
     fake::{Fake, plan},
-    pki_tests::{ADMIN, certificate, installed_certificates, with},
+    pki_tests::{ADMIN, certificate, installed_certificates, web_certificate, with},
     plan::Component::*,
     run_step,
 };
@@ -25,10 +25,25 @@ fn chmod(fake: &Fake, abs: &str, mode: u32) {
 fn installed(test: &str, days_left: i64, mode: u32) -> Fake {
     let fake = Fake::new(test);
     installed_certificates(&fake, &NAMES, days_left);
-    fake.file(CHAIN, &certificate(&NAMES, days_left));
+    fake.file(CHAIN, &web_certificate(&NAMES, days_left));
     fake.file("/etc/openvibes/tls/console-key.pem", "KEY");
     chmod(&fake, CHAIN, mode);
     fake
+}
+
+/// Before Decision #743 the web certificate came from the agent CA: the
+/// next run (the daily renewal) makes it again, self-signed.
+#[test]
+fn a_web_certificate_from_the_agent_ca_is_todo() {
+    let fake = installed("renew-web-old", 60, 0o644);
+    fake.file(CHAIN, &certificate(&NAMES, 60));
+    assert_eq!(
+        check(
+            &fake.ctx(&plan(&[Ingest, Console, Distribution])),
+            Step::Certificates
+        ),
+        StepState::Todo
+    );
 }
 
 #[test]
@@ -57,7 +72,7 @@ fn a_console_chain_not_world_readable_is_todo() {
 }
 
 #[test]
-fn renewal_writes_the_console_chain_0644_with_one_intermediate() {
+fn renewal_makes_the_web_certificate_self_signed_0644_and_agents_from_the_new_intermediate() {
     let fake = Fake::new("renew-chain");
     // The issuer file: the new intermediate, then the old one.
     let bundle = format!(
@@ -89,9 +104,14 @@ fn renewal_writes_the_console_chain_0644_with_one_intermediate() {
         Step::Certificates,
     );
     assert!(matches!(state, StepState::Done(_)), "{state:?}");
+    // Decision #743: the web certificate alone, self-signed.
     let chain = fake.text(CHAIN);
-    assert_eq!(chain.matches("BEGIN CERTIFICATE").count(), 2, "{chain}");
-    assert!(chain.ends_with(&platform_pki::first_certificate(&bundle).unwrap()));
+    assert_eq!(chain.matches("BEGIN CERTIFICATE").count(), 1, "{chain}");
+    assert!(platform_pki::verify_signed_by(&chain, &chain).is_ok());
+    // The agents' still end in the new intermediate only.
+    let ingest = fake.text("/etc/openvibes/tls/ingest.crt");
+    assert_eq!(ingest.matches("BEGIN CERTIFICATE").count(), 2, "{ingest}");
+    assert!(ingest.ends_with(&platform_pki::first_certificate(&bundle).unwrap()));
     let mode = std::fs::metadata(fake.root.join(CHAIN.trim_start_matches('/')))
         .unwrap()
         .permissions()

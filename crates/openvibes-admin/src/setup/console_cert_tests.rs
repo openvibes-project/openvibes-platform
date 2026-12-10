@@ -231,8 +231,10 @@ fn reset_reissues_the_platforms() {
     assert_eq!(reset(&fake.ctx(&plan)).unwrap(), "reset\n");
     assert!(!fake.root.join(OWN_CERT.trim_start_matches('/')).exists());
     assert!(!fake.root.join(OWN_KEY.trim_start_matches('/')).exists());
-    assert_eq!(fake.text(CHAIN), "console CERT\n");
-    assert_eq!(fake.text(KEY), "console KEY");
+    // Back on the default: self-signed (Decision #743), with its key.
+    let web = fake.text(CHAIN);
+    assert!(platform_pki::verify_signed_by(&web, &web).is_ok());
+    assert!(fake.text(KEY).contains("PRIVATE KEY"));
 }
 
 #[test]
