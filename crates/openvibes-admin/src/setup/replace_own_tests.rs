@@ -1,4 +1,4 @@
-//! Replacing the intermediate while the console uses your own certificate:
+//! Replacing the agent CA while the console uses your own certificate:
 //! only the agents' certificates come from the new intermediate.
 
 use super::{

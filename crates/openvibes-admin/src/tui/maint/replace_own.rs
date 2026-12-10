@@ -67,6 +67,6 @@ pub(super) fn page<H: Host>(app: &App<H>) -> Layout {
         (None, Some(Err(why))) => Some(Err(why.as_str())),
         _ => None,
     };
-    let note = "The same steps as at install. Nothing changes until Replace.";
+    let note = "Your CA signs the request. Nothing changes until Replace.";
     (note, rows, enter, owned(said))
 }

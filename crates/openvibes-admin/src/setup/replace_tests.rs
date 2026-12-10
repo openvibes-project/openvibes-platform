@@ -1,4 +1,4 @@
-//! Replacing the intermediate: the new one first and the old one second
+//! Replacing the agent CA: the new one first and the old one second
 //! until the agents have moved over, then the old one dropped.
 
 use std::os::unix::fs::PermissionsExt;
@@ -358,7 +358,7 @@ fn a_failed_reissue_after_the_swap_says_run_repair() {
     let progress = std::fs::read_to_string(fake.root.join(PROGRESS)).unwrap();
     assert_eq!(
         progress,
-        "Making the new intermediate\nTrusting the old and the new one\n"
+        "Making the new agent CA\nTrusting the old and the new one\n"
     );
     assert_eq!(mode(&fake, &format!("/{PROGRESS}")), 0o644);
     // Repair reissues: ingest's certificate is not from the new intermediate.

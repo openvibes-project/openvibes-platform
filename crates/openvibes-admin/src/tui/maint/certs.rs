@@ -1,11 +1,12 @@
 //! Maintenance › Certificates (certs2.py, certs4a.py, certs4b.py #10,
-//! certs4c.py #1, #9, #13): the server certificates renew themselves, so
-//! the page says when next; the console's (the platform's, or your own and
-//! when it ends); the intermediate (an imported one: from your PKI, and the
-//! CAs above it), the previous one while agents move over, and the way to
-//! the Names page, to Replace the intermediate and to the Console
-//! certificate. The dates and names are read from the certificate files,
-//! not the plan; how the CA was made is the plan's.
+//! certs4c.py #1, #9, #13, #744 replace1.py): every agent row and action
+//! says agent. The agent certificates renew themselves, so the page says
+//! when next; the agent CA (an imported one: from your PKI, and the CAs
+//! above it), the previous one while agents move over; then the web
+//! certificate (self-signed, Decision #743, or your own and when it ends).
+//! The actions open Agent names, Replace the agent CA and Web certificate.
+//! The dates and names are read from the certificate files, not the plan;
+//! how the CA was made is the plan's.
 
 use std::path::Path;
 
@@ -20,7 +21,7 @@ use ratatui::{
 use super::{Page, info};
 use crate::{
     setup::{
-        pki::{RENEW_AT_DAYS, RENEW_DAYS, ROOT_CERT},
+        pki::{RENEW_AT_DAYS, RENEW_DAYS, ROOT_CERT, ROOT_KEY},
         pki_import::{CHAIN, lost},
         plan::{CaMode, plan_of},
         replace::{PREVIOUS, PREVIOUS_UNTIL, still_trusted},
@@ -42,12 +43,11 @@ use crate::{
 };
 
 const INGEST: &str = "/etc/openvibes/tls/ingest.crt";
-/// The server certificates: renewed together, so the earliest is next.
-const SERVER: [&str; 3] = [
-    INGEST,
-    "/etc/openvibes/tls/distribution.crt",
-    "/etc/openvibes/tls/console-chain.pem",
-];
+/// The agent certificates: renewed together, so the earliest is next.
+const SERVER: [&str; 2] = [INGEST, "/etc/openvibes/tls/distribution.crt"];
+/// The web certificate the console serves (leaf first): self-signed, or
+/// your own.
+const WEB: &str = "/etc/openvibes/tls/console-chain.pem";
 const INTERMEDIATE: &str = "/etc/openvibes/pki/intermediate.crt";
 
 type Pems<'a> = &'a [(&'a str, Result<String, HostError>)];
@@ -62,6 +62,9 @@ pub struct Certs {
     refused: Option<String>,
     /// Your own console certificate (its PEM), if the console uses one.
     pub(super) own: Option<String>,
+    /// The root key is kept on this host (Decision #743): Replace needs
+    /// no key file.
+    pub(super) kept_key: bool,
 }
 
 impl Certs {
@@ -132,7 +135,7 @@ pub(super) fn previous_until(root: &Path) -> Option<Result<String, String>> {
     )
 }
 
-/// "Agents": renewed automatically, and when next; red when the
+/// "Agent certificates": renewed automatically, and when next; red when the
 /// renewal has not managed it with `RENEW_DAYS` left (Status says why).
 fn renewal(
     t: &Theme,
@@ -159,14 +162,28 @@ fn renewal(
     ]
 }
 
-/// "Console": the platform's, renewed with the agents; or your own, amber
-/// within `WARN_DAYS` of its end and red once ended.
-pub(super) fn console_row(t: &Theme, own: Option<&str>, now: DateTime<Utc>) -> Vec<Span<'static>> {
+/// "Web certificate": self-signed (`web`, renewed by itself), or still
+/// the agent CA's one until the next renewal makes it self-signed; or
+/// your own, amber within `WARN_DAYS` of its end and red once ended.
+pub(super) fn console_row(
+    t: &Theme,
+    own: Option<&str>,
+    web: Option<&str>,
+    now: DateTime<Utc>,
+) -> Vec<Span<'static>> {
     let Some(pem) = own else {
-        return vec![
-            Span::styled("from the platform", t.green()),
-            Span::raw(" · renewed with the agents"),
-        ];
+        let Some(Ok(end)) = web.map(until) else {
+            return vec![Span::styled("cannot be read", t.red())];
+        };
+        let what = if web.is_some_and(|w| platform_pki::verify_signed_by(w, w).is_ok()) {
+            "self-signed"
+        } else {
+            "from the agent CA"
+        };
+        return vec![Span::raw(format!(
+            "{what} · until {}",
+            end.format("%Y-%m-%d")
+        ))];
     };
     let Ok(end) = until(pem) else {
         return vec![Span::styled("your own · cannot be read", t.red())];
@@ -234,8 +251,10 @@ fn report(
         })
         .collect();
     if !server.is_empty() {
-        rows.push(("Agents", renewal(t, server.into_iter().collect(), now)));
-        rows.push(("Console", console_row(t, own, now)));
+        rows.push((
+            "Agent certificates",
+            renewal(t, server.into_iter().collect(), now),
+        ));
     }
     if let Some(pem) = pem_of(certs, INGEST) {
         let names = pem.as_ref().map_err(ToString::to_string).and_then(|p| {
@@ -243,7 +262,10 @@ fn report(
                 .map(|n| n.join(", "))
                 .map_err(|e| format!("cannot be read ({e:?})"))
         });
-        rows.push(("Names", names.map_or_else(red, |n| vec![Span::raw(n)])));
+        rows.push((
+            "Agent names",
+            names.map_or_else(red, |n| vec![Span::raw(n)]),
+        ));
     }
     if let Some(pem) = pem_of(certs, INTERMEDIATE) {
         let signed = pem.as_ref().map_err(ToString::to_string).and_then(|p| {
@@ -269,7 +291,7 @@ fn report(
                 vec![Span::raw("signed by "), who, Span::raw(end)]
             }
         };
-        rows.push(("Intermediate", value));
+        rows.push(("Agent CA", value));
         match above {
             Some(Ok(names)) => {
                 let mut spans = Vec::new();
@@ -288,16 +310,23 @@ fn report(
         match previous {
             Some(Ok(date)) => {
                 let text = format!("trusted until {date}, as agents move over");
-                rows.push(("Previous intermediate", vec![Span::styled(text, t.dim())]));
+                rows.push(("Previous agent CA", vec![Span::styled(text, t.dim())]));
             }
-            Some(Err(e)) => rows.push(("Previous intermediate", red(e))),
+            Some(Err(e)) => rows.push(("Previous agent CA", red(e))),
             None => {}
         }
+    }
+    let web = pem_of(certs, WEB).and_then(|pem| pem.as_ref().ok());
+    if own.is_some() || web.is_some() {
+        rows.push((
+            "Web certificate",
+            console_row(t, own, web.map(String::as_str), now),
+        ));
     }
     rows
 }
 
-const ACTIONS: [&str; 3] = ["Names", "Replace the intermediate", "Console certificate"];
+const ACTIONS: [&str; 3] = ["Agent names", "Replace the agent CA", "Web certificate"];
 
 pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
     let t = &app.theme;
@@ -319,12 +348,13 @@ pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
             .map(|(name, value)| info(name, value.clone())),
     );
     let replace = match certs.ca {
+        Some(CaMode::Quick) if certs.kept_key => "a new one, signed here",
         Some(CaMode::Quick) => "needs the offline root key file",
         Some(CaMode::Import) => "import the next one from your PKI",
         _ => "a new request for your CA",
     };
     let console = if certs.own.is_some() {
-        "use a new one, or go back to the platform's"
+        "use a new one, or go back to self-signed"
     } else {
         "use your own"
     };
@@ -368,11 +398,10 @@ impl<H: Host> App<H> {
             .and_then(|text| plan_of(&text).ok())
             .map(|plan| plan.ca);
         let mut certs = self.host.certificates();
-        // The console's file holds your own certificate then: it is not
-        // renewed with the agents'.
+        // The console's file holds your own certificate then.
         let own = self.host.own_console_cert();
         if own.is_some() {
-            certs.retain(|(path, _)| *path != SERVER[2]);
+            certs.retain(|(path, _)| *path != WEB);
         }
         let ours = pem_of(&certs, INTERMEDIATE).and_then(|pem| pem.as_ref().ok());
         let chained = self.root.join(CHAIN.trim_start_matches('/')).exists();
@@ -399,6 +428,7 @@ impl<H: Host> App<H> {
             ca,
             refused: None,
             own,
+            kept_key: self.root.join(ROOT_KEY.trim_start_matches('/')).exists(),
         };
         // Back from a replacement that ended: on Names (certs4a.py #10).
         if self

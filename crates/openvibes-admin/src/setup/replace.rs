@@ -187,7 +187,7 @@ fn run<R: Runner>(ctx: &Ctx<R>, root_key: Option<&str>) -> Result<String, String
         None
     };
     let expires = platform_pki::not_after(&new).map_err(|e| message(&e))?;
-    finished(ctx, &mut done, "Making the new intermediate");
+    finished(ctx, &mut done, "Making the new agent CA");
 
     // Recorded first: the import checks it once more before anything on
     // disk changes.

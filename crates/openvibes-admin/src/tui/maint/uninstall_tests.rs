@@ -67,11 +67,7 @@ fn help_on_every_maintenance_page_is_not_cut_at_the_edge() {
         let last = page.help().split_whitespace().last().unwrap();
         assert!(flat.contains(last), "{page:?} help is cut:\n{text}");
     }
-    assert!(
-        Page::Certificates
-            .help()
-            .contains("Replace the intermediate")
-    );
+    assert!(Page::Certificates.help().contains("Replace the agent CA"));
 }
 
 #[test]

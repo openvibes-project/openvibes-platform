@@ -10,7 +10,7 @@ use crate::tui::{
     install::{Stage, Which},
     maint::{
         Page,
-        certs_page_tests::{PLATFORM, day, framed, keys, menu, put},
+        certs_page_tests::{day, framed, keys, menu, put},
         certs_tests::{app_with, pems, plan_text},
     },
     nav::{Screen, render},
@@ -54,7 +54,7 @@ fn imported() -> App<SetupHost> {
     app
 }
 
-/// Certificates, then Replace the intermediate.
+/// Certificates, then Replace the agent CA.
 fn replace_page() -> App<SetupHost> {
     let mut app = imported();
     app.open_page(Page::Certificates);
@@ -87,14 +87,14 @@ fn both_added() -> App<SetupHost> {
 /// certs4b.py #11: the note, `rows`, then `line`.
 fn replace_body(rows: &[(&str, String)], row: usize, line: &str, bar: &str) -> String {
     let mut lines = vec![
-        "    The same screens as at install. Nothing changes until Replace.".to_owned(),
+        "    Nothing changes until Replace.".to_owned(),
         String::new(),
     ];
     lines.extend(menu(rows, row));
     if !line.is_empty() {
         lines.extend([String::new(), line.to_owned()]);
     }
-    framed("Replace the intermediate", lines, bar)
+    framed("Replace the agent CA", lines, bar)
 }
 
 fn rows(cert: &str, key: &str) -> [(&'static str, String); 3] {
@@ -112,12 +112,11 @@ fn the_page_says_from_your_pki() {
     app.key(Key::Down);
     let mut lines: Vec<String> = [
         (
-            "Agents",
+            "Agent certificates",
             format!("renewed automatically · next {}", day(50)),
         ),
-        ("Console", PLATFORM.into()),
-        ("Names", "limebox.lan, 192.168.1.10".into()),
-        ("Intermediate", "from your PKI · until 2046-01-01".into()),
+        ("Agent names", "limebox.lan, 192.168.1.10".into()),
+        ("Agent CA", "from your PKI · until 2046-01-01".into()),
         ("Signed by", "Lime Lab Issuing CA › Lime Lab Root CA".into()),
     ]
     .iter()
@@ -126,16 +125,16 @@ fn the_page_says_from_your_pki() {
     lines.push(String::new());
     lines.extend(menu(
         &[
-            ("Names", "add or remove a name agents use".into()),
+            ("Agent names", "add or remove a name agents use".into()),
             (
-                "Replace the intermediate",
+                "Replace the agent CA",
                 "import the next one from your PKI".into(),
             ),
-            ("Console certificate", "use your own".into()),
+            ("Web certificate", "use your own".into()),
         ],
         1,
     ));
-    let want = framed("Certificates", lines, &keys("Replace the intermediate"));
+    let want = framed("Certificates", lines, &keys("Replace the agent CA"));
     assert_eq!(body(&app), want);
 
     // The root is bold, the CA below it is not.
@@ -272,7 +271,7 @@ fn replace_imports_then_asks() {
     ] {
         assert!(text.contains(want), "{want}\n{text}");
     }
-    assert!(!text.contains("Making the new intermediate"), "{text}");
+    assert!(!text.contains("Making the new agent CA"), "{text}");
     assert!(!text.contains("offline"), "{text}");
 }
 
@@ -447,9 +446,12 @@ fn fixture_bytes() -> &'static [u8] {
 }
 
 #[test]
-fn with_every_row_the_console_certificate_is_still_reached() {
-    // An import's Signed by and a previous intermediate: the list scrolls.
+fn with_every_row_the_web_certificate_is_still_reached() {
+    // An import's Signed by, a previous agent CA and the web certificate:
+    // the list scrolls.
     let mut app = imported();
+    let web = pems(10).pop().unwrap();
+    app.host.pems.push(web);
     put(&app, "/etc/openvibes/pki/previous.crt", OLD);
     let until = chrono::Utc::now() + chrono::Duration::days(31);
     put(
@@ -461,7 +463,7 @@ fn with_every_row_the_console_certificate_is_still_reached() {
     app.key(Key::Down);
     app.key(Key::Down);
     let text = screen(&app);
-    assert!(text.contains("  ▸ Console certificate"), "{text}");
+    assert!(text.contains("  ▸ Web certificate"), "{text}");
     assert!(text.contains("⭡ 1 more"), "{text}");
     app.key(Key::Enter);
     assert_eq!(app.nav.screen, Screen::Maint(Page::ConsoleUse));

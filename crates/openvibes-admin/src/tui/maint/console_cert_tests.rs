@@ -1,13 +1,13 @@
-//! Maintenance › Certificates › Console certificate (certs4c.py #1-#11):
+//! Maintenance › Certificates › Web certificate (certs4c.py #1-#11):
 //! the Console row, your own certificate through 4b's rows, the question,
-//! the result line, and going back to the platform's.
+//! the result line, and going back to self-signed.
 
 use crate::tui::{
     app::{App, Key},
     install::{Stage, Which},
     maint::{
         Page,
-        certs_page_tests::{PLATFORM, framed, keys, menu, ours, page_body},
+        certs_page_tests::{framed, keys, menu, ours, page_body, web_row},
         certs_tests::{app_with, pems, plan_text},
     },
     nav::{Screen, header},
@@ -24,7 +24,7 @@ const SERVER: &str = fixture!("server.crt");
 const SERVER_KEY: &str = fixture!("server.key");
 const ISSUING: &str = fixture!("issuing.crt");
 const OTHER_KEY: &str = fixture!("ours-ec.pkcs8.pem");
-const NOTE: &str = "    For the console in the browser only; agents keep the platform's.";
+const NOTE: &str = "    For the console in the browser only; agents keep the agent CA's.";
 
 /// The screen's words, one space apart: a long line wraps.
 fn flat(text: &str) -> String {
@@ -46,14 +46,14 @@ fn host() -> App<SetupHost> {
     app
 }
 
-/// Certificates, on Console certificate.
+/// Certificates, on Web certificate.
 fn certificates(app: &mut App<SetupHost>) {
     app.open_page(Page::Certificates);
     app.key(Key::Down);
     app.key(Key::Down);
 }
 
-/// Enter on Console certificate, with no certificate of your own.
+/// Enter on Web certificate, with no certificate of your own.
 fn use_page() -> App<SetupHost> {
     let mut app = host();
     certificates(&mut app);
@@ -92,7 +92,8 @@ fn certificates_shows_the_console_row_and_the_third_action() {
     let mut app = host();
     certificates(&mut app);
     let rows = ours(&app.host.pems, None);
-    assert_eq!(rows[1], ("Console", PLATFORM.to_owned()));
+    let web = ("Web certificate", web_row(&app.host.pems));
+    assert_eq!(rows.last(), Some(&web));
     assert_eq!(body(&app), page_body(&rows, true, 2));
 }
 
@@ -299,11 +300,11 @@ fn own_page() -> App<SetupHost> {
     for line in [
         format!(
             "    {:<26} your own · *.limebox.se · until 2046-01-01",
-            "Console"
+            "Web certificate"
         ),
         format!(
-            "  ▸ {:<26} use a new one, or go back to the platform's",
-            "Console certificate"
+            "  ▸ {:<26} use a new one, or go back to self-signed",
+            "Web certificate"
         ),
     ] {
         assert!(text.contains(&line), "{line}\n{text}");
@@ -324,10 +325,7 @@ fn once_yours_is_in_the_page_offers_new_or_back() {
         lines.extend(menu(
             &[
                 ("Use a new one", "paste or pick, as before".into()),
-                (
-                    "Go back to the platform's",
-                    "renewed automatically with the agents".into(),
-                ),
+                ("Go back to self-signed", "renewed automatically".into()),
             ],
             row,
         ));
@@ -335,12 +333,12 @@ fn once_yours_is_in_the_page_offers_new_or_back() {
     };
     assert_eq!(
         body(&app),
-        framed("The console's certificate", gone(0), &keys("Use a new one"))
+        framed("The web certificate", gone(0), &keys("Use a new one"))
     );
     app.key(Key::Down);
     assert_eq!(
         body(&app),
-        framed("The console's certificate", gone(1), &keys("Go back"))
+        framed("The web certificate", gone(1), &keys("Go back"))
     );
     // Use a new one: the page of your own, empty; Esc comes back here.
     app.key(Key::Up);
@@ -395,7 +393,7 @@ fn go_back_sends_reset() {
     assert_eq!(app.nav.screen, Screen::Maint(Page::Certificates));
     let text = screen(&app);
     assert!(
-        text.contains("✓ The console uses the platform's certificate again"),
+        text.contains("✓ The console uses a self-signed certificate again"),
         "{text}"
     );
 }
@@ -430,7 +428,7 @@ fn soon_and_ended_rows_are_amber_and_red() {
     let t = &app.theme;
     let end = Utc.with_ymd_and_hms(2046, 1, 1, 0, 0, 0).unwrap();
     let text = |at| {
-        let spans = console_row(t, Some(SERVER), at);
+        let spans = console_row(t, Some(SERVER), None, at);
         spans
             .iter()
             .map(|s| s.content.to_string())
@@ -444,8 +442,8 @@ fn soon_and_ended_rows_are_amber_and_red() {
         text(end + Duration::days(1)),
         "your own · ended on 2046-01-01"
     );
-    let red = console_row(t, Some(SERVER), end + Duration::days(1));
+    let red = console_row(t, Some(SERVER), None, end + Duration::days(1));
     assert_eq!(red[0].style, t.red());
-    let amber = console_row(t, Some(SERVER), end - Duration::days(21));
+    let amber = console_row(t, Some(SERVER), None, end - Duration::days(21));
     assert_eq!(amber[0].style, t.yellow());
 }

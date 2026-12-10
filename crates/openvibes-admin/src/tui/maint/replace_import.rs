@@ -73,7 +73,7 @@ pub(super) fn page<H: Host>(app: &App<H>) -> Layout {
             None => None,
         },
     };
-    let note = "The same screens as at install. Nothing changes until Replace.";
+    let note = "Nothing changes until Replace.";
     (note, rows, enter, said)
 }
 

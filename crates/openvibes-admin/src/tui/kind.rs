@@ -131,7 +131,7 @@ impl Kind {
             Kind::Ca { accept: true } => "Adding the certificates".into(),
             Kind::Ports { what, .. } => what.clone(),
             Kind::Names { what, .. } => what.clone(),
-            Kind::Replace { .. } => "Replacing the intermediate".into(),
+            Kind::Replace { .. } => "Replacing the agent CA".into(),
             Kind::ConsoleCert { set: true, .. } => "Using your certificate".into(),
             Kind::ConsoleCert { set: false, .. } => {
                 "Going back to the platform's certificate".into()
