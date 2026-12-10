@@ -162,11 +162,9 @@ fn quick_install_starts_with_quick_ca_and_core_components() {
     app.key(Key::Enter);
     assert_eq!(
         calls(&app)[0],
-        format!(
-            "setup-plan --components ingest,console,distribution,vulns,rules,signer \
-             --hostname limebox.lan --san 192.168.1.10 --ca quick \
-             --console-port 443 --ingest-port 18423 --distribution-port 18424"
-        )
+        "setup-plan --components ingest,console,distribution,vulns,rules,signer \
+         --hostname limebox.lan --san 192.168.1.10 --ca quick \
+         --console-port 443 --ingest-port 18423 --distribution-port 18424"
     );
     assert_eq!(app.nav.screen, Screen::Install(Stage::Finished));
 }
