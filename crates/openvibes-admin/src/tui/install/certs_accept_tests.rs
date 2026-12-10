@@ -1,16 +1,17 @@
-//! Step 3 with your own CA: a refused `ca-accept`, and Esc back to the
-//! choice, forget the certificates added (the rows never claim "✓ added"
-//! for certificates the helper did not keep).
+//! Your own CA on Replace: a refused `ca-accept` forgets the certificates
+//! added (the rows never claim "✓ added" for certificates the helper did
+//! not keep). Replace forgets them too each time it opens.
 
 use platform_host::HostError;
 
 use super::{
-    Stage, Which,
+    Which,
     certs_tests::{paste, pki, requested},
-    steps_tests::{answer, calls},
+    steps_tests::answer,
 };
 use crate::tui::{
     app::Key,
+    maint::Page,
     nav::Screen,
     script_host::{screen, type_text},
 };
@@ -40,29 +41,5 @@ fn a_refused_accept_says_why_and_next_stays_disabled() {
     assert!(app.install.root_added.is_none());
     app.nav.row = 3;
     app.key(Key::Enter);
-    assert_eq!(
-        app.nav.screen,
-        Screen::Install(Stage::Step(super::steps::CERTS))
-    );
-}
-
-#[test]
-fn esc_to_the_choice_forgets_the_certificates_added() {
-    let pki = pki();
-    let mut app = requested(&pki);
-    paste(&mut app, Which::Signed, &pki.cert);
-    app.key(Key::Enter);
-    assert!(app.install.cert.is_some());
-    app.key(Key::Esc);
-    assert!(app.install.cert.is_none() && app.install.root_pem.is_none());
-    assert!(app.install.root_added.is_none());
-    // Next asks the helper again: the request, nothing added.
-    answer(&app, Ok(format!("request\n{}", pki.csr)));
-    app.nav.row = 3;
-    app.key(Key::Enter);
-    type_text(&mut app, "pw");
-    app.key(Key::Enter);
-    assert_eq!(calls(&app).len(), 2, "{:?}", calls(&app));
-    let text = screen(&app);
-    assert!(!text.contains("✓ added"), "{text}");
+    assert_eq!(app.nav.screen, Screen::Maint(Page::Replace));
 }

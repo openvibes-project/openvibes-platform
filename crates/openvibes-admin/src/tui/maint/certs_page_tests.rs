@@ -146,7 +146,7 @@ fn certificates_page_ours_matches_certs2() {
 }
 
 /// Writes `text` at `path` under the app's root.
-pub(super) fn put(app: &App<SetupHost>, path: &str, text: &str) {
+pub(in crate::tui) fn put(app: &App<SetupHost>, path: &str, text: &str) {
     let path = app.root.join(path.trim_start_matches('/'));
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, text).unwrap();

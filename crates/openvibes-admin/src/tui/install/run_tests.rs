@@ -3,7 +3,7 @@
 
 use platform_host::{HostError, Step, StepState};
 
-use super::{Ca, Install, Stage, finished::finished_rows};
+use super::{Install, Stage, finished::finished_rows};
 use crate::tui::{
     app::{App, Key},
     nav::Screen,
@@ -214,12 +214,17 @@ fn installing_hides_the_generated_password_until_the_end() {
     assert!(!text.contains("Kq7-vR2p-Xw9m"), "{text}");
 }
 
+/// The web certificate as the console serves it, and its SHA-256.
+fn web() -> (String, String) {
+    let names = ["limebox.lan".to_owned()];
+    let web = platform_pki::self_signed_server(&names, chrono::Utc::now()).unwrap();
+    let sha = crate::setup::pki::fingerprint(&web.cert_pem).unwrap();
+    (web.cert_pem, sha)
+}
+
 #[test]
-fn finished_own_root_shows_root_key_row() {
-    let s = states(
-        "root key saved to /home/a/root.key: keep it offline; root certificate x",
-        CONSOLE,
-    );
+fn finished_shows_the_address_password_and_no_root_key() {
+    let s = states("root certificate x", CONSOLE);
     let t = text(finished_rows(&s, None));
     assert!(t.contains("Open the console|https://limebox.lan\n"), "{t}");
     assert!(t.contains("Sign in as|admin"), "{t}");
@@ -227,24 +232,26 @@ fn finished_own_root_shows_root_key_row() {
         t.contains("Password|Kq7-vR2p-Xw9m   shown only now: write it down"),
         "{t}"
     );
-    assert!(t.contains("Root key|/home/a/root.key"), "{t}");
-    assert!(
-        t.contains("move it to a USB stick and keep it offline"),
-        "{t}"
-    );
-    assert!(!t.contains("Certificates"), "{t}");
+    // Decision #743: the root key stays on the host, nothing to move.
+    assert!(!t.contains("Root key") && !t.contains("SHA-256"), "{t}");
 }
 
 #[test]
-fn finished_own_ca_shows_signed_by() {
-    let s = states("root certificate /etc/x, SHA-256 AB", CONSOLE);
-    let t = text(finished_rows(&s, Some("Lime Lab Root CA")));
-    assert!(t.contains("Certificates|signed by Lime Lab Root CA"), "{t}");
+fn finished_shows_the_web_certificate_sha256() {
+    let (pem, sha) = web();
+    let t = text(finished_rows(
+        &states("root certificate x", CONSOLE),
+        Some(&pem),
+    ));
+    let (first, second) = sha.split_at(48);
     assert!(
-        t.contains("browsers that trust your CA show no warning"),
+        t.contains(&format!(
+            "Certificate SHA-256|{}",
+            first.trim_end_matches(':')
+        )),
         "{t}"
     );
-    assert!(!t.contains("Root key"), "{t}");
+    assert!(t.contains(&format!("|{second}")), "{t}");
 }
 
 #[test]
@@ -284,19 +291,11 @@ fn finished_enter_goes_home() {
 }
 
 #[test]
-fn quick_plan_carries_the_root_key_and_careful_does_not() {
-    let mut install = Install::new("limebox.lan".into(), Some("/home/alice".into()));
-    install.ca = Ca::OpenVibes;
-    assert!(
-        install
-            .plan_args()
-            .join(" ")
-            .contains("--ca quick --root-key-out /home/alice/")
-    );
-    install.ca = Ca::Own;
+fn the_plan_is_always_quick_without_a_root_key_file() {
+    let install = Install::new("limebox.lan".into(), Some("/home/alice".into()));
     let args = install.plan_args().join(" ");
     assert!(
-        args.contains("--ca careful") && !args.contains("--root-key-out"),
+        args.contains("--ca quick") && !args.contains("--root-key-out"),
         "{args}"
     );
     assert!(args.ends_with("--console-port 443 --ingest-port 18423 --distribution-port 18424"));
@@ -319,32 +318,23 @@ fn finished_screen_shows_the_password_once_and_next() {
     assert!(text.contains("Kq7-vR2p-Xw9m"), "{text}");
     assert!(text.contains("shown only now: write it down"), "{text}");
     assert!(
-        text.contains("Next: sign in, change the password, then add hosts under Enrollment."),
+        text.contains("Next: sign in, set your own password, then add hosts under Enrollment."),
         "{text}"
     );
 }
 
-/// 32 bytes, as `setup::pki::fingerprint` writes them.
-const FINGERPRINT: &str = "A9:01:02:03:04:05:06:07:08:09:0A:0B:0C:0D:0E:0F:\
-                           10:11:12:13:14:15:16:17:18:19:1A:1B:1C:1D:1E:FF";
-
 #[test]
-fn finished_shows_the_root_fingerprint_whole_at_80_columns() {
-    let ca = format!("done\troot certificate /etc/openvibes/pki/root.crt, SHA-256 {FINGERPRINT}");
-    // The plan, then each step up to the CA's.
-    let mut answers: Vec<_> = (0..6).map(|_| ok()).collect();
-    answers.push(Ok(ca));
-    let mut app = fresh(answers);
-    app.install.ca = Ca::Import;
+fn finished_shows_the_web_fingerprint_whole_at_80_columns() {
+    let (pem, sha) = web();
+    let mut app = fresh((0..=Step::ALL.len()).map(|_| ok()).collect());
+    app.host.pems = vec![("/etc/openvibes/tls/console-chain.pem", pem)];
     go(&mut app);
     assert_eq!(app.nav.screen, Screen::Install(Stage::Finished));
     let text = screen(&app);
-    let (first, second) = FINGERPRINT.split_at(48);
+    let (first, second) = sha.split_at(48);
     for line in [
-        "    Certificates        root certificate /etc/openvibes/pki/root.crt",
-        &format!("    Root CA SHA-256     {}", first.trim_end_matches(':')),
+        &format!("    Certificate SHA-256 {}", first.trim_end_matches(':')),
         &format!("                        {second}"),
-        "                        browsers that trust your CA show no warning",
     ] {
         assert!(
             text.lines().any(|l| l.trim_end() == line),

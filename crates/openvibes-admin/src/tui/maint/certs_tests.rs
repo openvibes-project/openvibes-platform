@@ -17,13 +17,13 @@ const INGEST: &str = "/etc/openvibes/tls/ingest.crt";
 const INTERMEDIATE: &str = "/etc/openvibes/pki/intermediate.crt";
 
 /// The plan of mockup #19: limebox.lan and one other name.
-pub(super) fn plan_text() -> String {
+pub(in crate::tui) fn plan_text() -> String {
     PLAN.replace("platform.example.com", "limebox.lan")
         .replace("sans = []", "sans = [\"192.168.1.10\"]")
 }
 
 /// Real certificates, the server one issued `age` days ago.
-pub(super) fn pems(age: i64) -> Vec<(&'static str, String)> {
+pub(in crate::tui) fn pems(age: i64) -> Vec<(&'static str, String)> {
     pki(age).0
 }
 
@@ -39,7 +39,7 @@ pub(super) fn pki(age: i64) -> (Vec<(&'static str, String)>, KeyAndCert) {
     (vec![(INGEST, server.cert_pem), (INTERMEDIATE, int)], root)
 }
 
-pub(super) fn app_with(pems: Vec<(&'static str, String)>) -> App<SetupHost> {
+pub(in crate::tui) fn app_with(pems: Vec<(&'static str, String)>) -> App<SetupHost> {
     let mut app = app_taken(true, vec![], vec![]);
     app.host.plan = plan_text();
     app.host.pems = pems;

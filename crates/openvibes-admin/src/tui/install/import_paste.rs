@@ -8,7 +8,7 @@ use platform_pki::{Chain, ChainError, KeyInfo, P12, PkiError};
 use zeroize::{Zeroize, Zeroizing};
 
 use super::{
-    Added, Imported, Install, Locked, Stage, Which,
+    Added, Imported, Install, Locked, Which,
     import::{CERT, KEY, KEY_FIRST, NEXT},
     paste::{ended, holds_private_key},
 };
@@ -20,7 +20,6 @@ use crate::{
     tui::{
         app::{App, Key},
         ca_request::{Picked, pick, read_bytes},
-        nav::Screen,
         password::{PasswordPrompt, Typed},
     },
 };
@@ -184,27 +183,17 @@ impl<H: Host> App<H> {
         self.added();
     }
 
-    /// Something was added: the box closes, the cursor moves to what is
-    /// left to do, and at install both added go to the helper.
+    /// Something was added: the box closes and the cursor moves to what is
+    /// left to do on the Maintenance page (its rows start at the top); the
+    /// helper gets both only on Yes.
     fn added(&mut self) {
         let install = &mut self.install;
         install.close_box();
         install.error = None;
         install.import_done = None;
         self.nav.pop();
-        // Step 3's rows start at CERT; Maintenance's Replace page at the top.
-        let first = if self.nav.screen == Screen::Install(Stage::Step(super::steps::CERTS)) {
-            CERT
-        } else {
-            0
-        };
         let to = if install.both_added() { NEXT } else { KEY };
-        self.nav.row = to - CERT + first;
-        // At install the helper takes both at once, as with your own CA;
-        // Replace sends them only on Yes.
-        if first == CERT && install.both_added() {
-            self.import_next();
-        }
+        self.nav.row = to - CERT;
     }
 
     /// A locked key in the box asks its password in the bar, once for

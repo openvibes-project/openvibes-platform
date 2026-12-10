@@ -1,29 +1,18 @@
-//! Step 3, Certificates (ca.py, ca2.py, full_advanced.py): your own CA,
-//! Import from your PKI (`import.rs`) or OpenVIBES makes
-//! one; none is chosen until the person picks one (#563). With your own
-//! CA, Next makes the request before anything is
-//! installed (`ca-request`); the request is
-//! shown to copy, and the two certificates are added (`paste.rs`). Once
-//! both are, the helper checks and keeps them (`ca-accept`): only then
-//! does Next go on, as the careful CA step installs from them.
+//! Your own CA's screens (ca2.py), which Maintenance › Certificates ›
+//! Replace uses since the install asks nothing about the CA (Decision
+//! #743): the request made (`ca-request`) and shown to copy, and the two
+//! certificates added (`paste.rs`); once both are, the helper checks and
+//! keeps them (`ca-accept`).
 
 use platform_host::{Host, StepState};
-use ratatui::{
-    Frame,
-    text::{Line, Span},
-    widgets::Paragraph,
-};
+use ratatui::{Frame, text::Line, widgets::Paragraph};
 
-use super::{
-    Ca, Install, Stage, Which, fields,
-    steps::{Step, draw_step, name_bar, tilde, typed},
-};
+use super::{Install, Which, steps::tilde};
 use crate::{
     setup::request::RequestState,
     tui::{
         app::{App, Key},
         ca_request::sentence,
-        nav::Screen,
         run::{Call, Kind, Work},
         ui::{
             bar::Bar,
@@ -34,15 +23,6 @@ use crate::{
     },
 };
 
-const HELP: [&str; 3] = [
-    "For networks with their own PKI. Your root key never comes near this host.",
-    super::import::HELP,
-    "For networks without a CA of their own.",
-];
-/// The three choices, in their rows' order.
-const CHOICES: [Ca; 3] = [Ca::Own, Ca::Import, Ca::OpenVibes];
-const MADE: &str = "OpenVIBES made a request; your CA signs it as an intermediate.";
-
 impl Install {
     /// The request's PEM, whatever its state.
     pub(super) fn csr(&self) -> Option<&str> {
@@ -52,27 +32,11 @@ impl Install {
         }
     }
 
-    /// Step 3 shows the request's rows: your own CA, once requested.
-    fn requested(&self) -> bool {
-        self.ca == Ca::Own && self.request.is_some()
-    }
-
     /// The certificates added and not (yet) kept by the helper.
     fn forget_added(&mut self) {
         self.cert = None;
         self.root_pem = None;
         self.root_added = None;
-    }
-
-    /// The choice rows: the three choices, then the root key file for
-    /// OpenVIBES makes one or the certificate and key for Import, then Next.
-    fn choice_rows(&self) -> usize {
-        match self.ca {
-            _ if !self.ca_chosen => 4,
-            Ca::Own => 4,
-            Ca::Import => 6,
-            Ca::OpenVibes => 5,
-        }
     }
 }
 
@@ -93,135 +57,6 @@ fn read_state(out: &str) -> Option<(RequestState, Option<String>)> {
         _ => return None,
     };
     Some((state, copy))
-}
-
-pub(super) fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
-    let t = &app.theme;
-    let install = &app.install;
-    let row = app.nav.row;
-    let busy = app
-        .run
-        .as_ref()
-        .filter(|r| r.running() && matches!(r.work.kind, Kind::Ca { .. }))
-        .map(|r| Bar::Busy {
-            text: format!("{}…", r.work.kind.doing()),
-            tick: app.tick_count,
-        });
-    let error = install.error.as_ref().map(|e| format!("✗ {e}"));
-    if install.requested() {
-        // "✓ added" and who, or not yet.
-        let added = |said: Option<String>| match said {
-            Some(said) => vec![
-                Span::styled("✓ added", t.green()),
-                Span::styled(said, t.dim()),
-            ],
-            None => vec![Span::styled("not added yet", t.yellow())],
-        };
-        let issuer = install
-            .signed
-            .as_ref()
-            .or(install.cert.as_ref().map(|c| &c.1));
-        let rows = vec![
-            Row::entry("Show the request", "to copy it to your CA"),
-            Row::Entry {
-                name: vec![Span::raw("Signed certificate")],
-                value: added(issuer.map(|who| format!(" · signed by {who}"))),
-            },
-            Row::Entry {
-                name: vec![Span::raw("Your CA's certificate")],
-                value: added(install.root_added.as_ref().map(|name| format!(" · {name}"))),
-            },
-            Row::entry(
-                "Next",
-                if install.accepted() {
-                    "ports"
-                } else {
-                    "once both are added"
-                },
-            ),
-        ];
-        let bar = match row {
-            0 => Bar::keys(&[("Enter", "Show the request")]),
-            1 | 2 => Bar::keys(&[("Enter", "Open")]),
-            _ if install.accepted() => Bar::keys(&[("Enter", "Next")]),
-            _ => Bar::keys(&[]),
-        };
-        let step = Step {
-            at: super::steps::CERTS,
-            rows,
-            help: error.as_deref().unwrap_or(MADE),
-            red: error.is_some(),
-            bar: busy.unwrap_or(bar),
-            width: 24,
-        };
-        return draw_step(frame, head, app, step);
-    }
-    let radio = |on: bool, name: &str, value: &str| {
-        Row::entry(&format!("({}) {name}", if on { "•" } else { " " }), value)
-    };
-    let mut rows = vec![
-        radio(
-            install.ca_chosen && install.ca == Ca::Own,
-            "Your own CA",
-            "your CA signs an intermediate for OpenVIBES",
-        ),
-        radio(
-            install.ca_chosen && install.ca == Ca::Import,
-            "Import from your PKI",
-            "a finished intermediate and its key",
-        ),
-        radio(
-            install.ca_chosen && install.ca == Ca::OpenVibes,
-            "OpenVIBES makes one",
-            "a new root CA; its key goes offline after",
-        ),
-    ];
-    let typing = install.editing.is_some();
-    match install.ca {
-        _ if !install.ca_chosen => {}
-        Ca::OpenVibes => rows.push(Row::entry(
-            "Root key file",
-            &typed(&install.root_key_out, typing),
-        )),
-        Ca::Import => rows.extend(install.import_rows(t)),
-        Ca::Own => {}
-    }
-    let import = install.ca_chosen && install.ca == Ca::Import;
-    let ports = if !install.ca_chosen {
-        "once you choose"
-    } else if import && !install.both_added() {
-        "once both are added"
-    } else {
-        "ports"
-    };
-    rows.push(Row::entry("Next", ports));
-    let next = install.choice_rows() - 1;
-    let flagged = (install.ca_chosen && install.ca == Ca::OpenVibes)
-        .then(|| fields::check_root_key(install.root_key_out.trim()).err())
-        .flatten()
-        .map(|why| format!("✗ Root key file: {why}"));
-    let help = match row {
-        0..=2 => HELP[row].to_owned(),
-        r if import => install.import_help(r),
-        r if r == next && !install.ca_chosen => "Choose one of the three first.".to_owned(),
-        r if r == next => "Go on to the ports.".to_owned(),
-        _ => "The CA's root key: written once here, move it offline.".to_owned(),
-    };
-    let red = flagged.as_ref().or(error.as_ref());
-    let bar = match row {
-        0..=2 if !typing => Bar::keys(&[("Space", "Choose")]),
-        r if import => install.import_bar(r),
-        r => name_bar(typing, r, next, "Next"),
-    };
-    let step = Step {
-        at: super::steps::CERTS,
-        rows,
-        help: red.map_or(help.as_str(), String::as_str),
-        red: red.is_some(),
-        bar: busy.unwrap_or(bar),
-        width: 26,
-    };
-    draw_step(frame, head, app, step);
 }
 
 /// The request to copy (ca2.py `request`): the PEM, scrolled with ⭡⭣.
@@ -308,75 +143,6 @@ pub(super) fn draw_add<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>, 
 }
 
 impl<H: Host> App<H> {
-    /// Step 3's keys.
-    pub(super) fn certs_key(&mut self, key: Key) {
-        let row = self.nav.row;
-        if self.install.requested() {
-            if self.move_row(&key, 4) {
-                return;
-            }
-            match (key, row) {
-                // Back to the choice; Next asks the helper again.
-                (Key::Esc, _) => {
-                    self.install.request = None;
-                    self.install.error = None;
-                    self.install.forget_added();
-                    self.nav.row = 0;
-                }
-                (Key::Enter, 0) => self.nav.go(Screen::Install(Stage::Request)),
-                (Key::Enter, 1) => self.nav.go(Screen::Install(Stage::Add(Which::Signed))),
-                (Key::Enter, 2) => self.nav.go(Screen::Install(Stage::Add(Which::Root))),
-                (Key::Enter, 3) if self.install.accepted() => self.next_step(super::steps::CERTS),
-                _ => {}
-            }
-            return;
-        }
-        let count = self.install.choice_rows();
-        if self.move_row(&key, count) {
-            return;
-        }
-        match (&key, row) {
-            (Key::Esc, _) => {
-                self.install.forget_key();
-                self.step_back(super::steps::CERTS)
-            }
-            (Key::Char(' ') | Key::Enter, 0..=2) => {
-                self.install.ca = CHOICES[row];
-                self.install.ca_chosen = true;
-                self.install.error = None;
-                // Your own CA's certificates go with your own CA only, and
-                // an import's key with Import only.
-                if self.install.ca != Ca::Own {
-                    self.install.request = None;
-                    self.install.signed = None;
-                    self.install.forget_added();
-                }
-                if self.install.ca != Ca::Import {
-                    self.install.forget_import();
-                }
-                if let Key::Enter = key {
-                    self.nav.row = match self.install.ca {
-                        Ca::Import => 3,
-                        _ => self.install.choice_rows() - 1,
-                    };
-                }
-            }
-            (Key::Enter, 3) if self.install.ca == Ca::OpenVibes => self.edit(super::steps::CERTS),
-            (Key::Enter, 3..) if self.install.ca == Ca::Import => self.import_row_key(row),
-            (Key::Enter, r) if r == count - 1 && !self.install.ca_chosen => {}
-            (Key::Enter, r) if r == count - 1 => match self.install.ca {
-                Ca::OpenVibes
-                    if fields::check_root_key(self.install.root_key_out.trim()).is_ok() =>
-                {
-                    self.next_step(super::steps::CERTS)
-                }
-                Ca::OpenVibes | Ca::Import => {}
-                Ca::Own => self.make_request(),
-            },
-            _ => {}
-        }
-    }
-
     /// `ca-request`, with a copy in the operator's home: the helper takes
     /// its own copy again, or writes one beside another file, and says
     /// where.
@@ -454,9 +220,6 @@ impl<H: Host> App<H> {
         let Kind::Ca { accept } = run.work.kind else {
             return;
         };
-        if let Some(Call::CaImport(_)) = run.work.calls.first() {
-            return self.import_ended();
-        }
         let install = &mut self.install;
         match &run.states[0] {
             Some(StepState::Done(out)) => match read_state(out) {
@@ -477,11 +240,6 @@ impl<H: Host> App<H> {
                     }
                     install.request = Some(state);
                     install.error = None;
-                    // The request's rows from the top; once both are
-                    // added, Next (full_advanced.py).
-                    if self.nav.screen == Screen::Install(Stage::Step(super::steps::CERTS)) {
-                        self.nav.row = if accept { 3 } else { 0 };
-                    }
                 }
                 None => install.error = Some(format!("Unexpected helper output: {}", out.trim())),
             },

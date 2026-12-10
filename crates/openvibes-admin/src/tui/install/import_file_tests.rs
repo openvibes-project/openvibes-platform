@@ -4,7 +4,7 @@
 
 use super::{
     Locked, Stage, Which,
-    import_tests::{IMPORTED, OURS, OURS_KEY, PASSWORD, import, with_chain},
+    import_tests::{IMPORTED, OURS, OURS_KEY, PAGE, PASSWORD, import, with_chain},
     steps_tests::{answer, folder},
 };
 use crate::tui::{
@@ -20,11 +20,11 @@ fn flat(text: &str) -> String {
 
 const PFX: &[u8] = include_bytes!("../../../../platform-pki/tests/fixtures/modern.pfx");
 
-/// From step 3: open `which`'s From a file on this host in `dir`, and
-/// pick `name`.
+/// From the Replace page: open `which`'s From a file on this host in
+/// `dir`, and pick `name`.
 fn pick(app: &mut App<SetupHost>, which: Which, dir: &str, name: &str) {
     app.install.home = Some(dir.to_owned());
-    app.nav.row = if which == Which::Cert { 3 } else { 4 };
+    app.nav.row = if which == Which::Cert { 0 } else { 1 };
     app.key(Key::Enter);
     assert_eq!(app.nav.screen, Screen::Install(Stage::Add(which)));
     app.key(Key::Down);
@@ -56,25 +56,16 @@ fn a_pfx_asks_its_password_then_fills_both_rows() {
     answer(&app, Ok(IMPORTED.into()));
     type_text(&mut app, PASSWORD);
     app.key(Key::Enter);
-    assert_eq!(
-        app.nav.screen,
-        Screen::Install(Stage::Step(super::steps::CERTS))
-    );
+    assert_eq!(app.nav.screen, PAGE);
     assert!(
         app.install.locked.is_none(),
         "the file's bytes are forgotten"
     );
-    // Both rows filled: the helper takes them at once.
-    assert!(screen(&app).contains("Your password (sudo)"));
-    type_text(&mut app, "pw");
-    app.key(Key::Enter);
-    assert!(app.install.import_done.is_some());
+    // Both rows filled; the helper gets them on Replace.
     let text = screen(&app);
     for line in [
         "✓ added · Lime Lab OpenVIBES CA",
         "✓ added · matches the certificate",
-        "From ~/openvibes.pfx. Delete that file now: its key is kept here.",
-        "Enter Next",
     ] {
         assert!(flat(&text).contains(line), "{line}\n{text}");
     }
@@ -125,10 +116,7 @@ fn a_key_file_is_accepted_in_the_key_row() {
     assert!(text.contains("The private key, from ours.key"), "{text}");
     assert!(text.contains("✓ An EC P-256 key"), "{text}");
     app.key(Key::Enter);
-    assert_eq!(
-        app.nav.screen,
-        Screen::Install(Stage::Step(super::steps::CERTS))
-    );
+    assert_eq!(app.nav.screen, PAGE);
     assert!(screen(&app).contains("✓ added · matches the certificate"));
 }
 

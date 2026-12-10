@@ -1,6 +1,7 @@
-//! The Finished screen: what to keep, labelled (install.py, full_advanced.py).
-//! Values come from the step details the helper sends (`setup/console.rs`,
-//! `setup/pki.rs`); a detail in another wording is shown as it is.
+//! The Finished screen: what to keep, labelled (install.py, #744 ca1.py).
+//! The address and password come from the console step's detail
+//! (`setup/console.rs`); the web certificate's SHA-256, to check the
+//! browser's warning against, from the certificate itself (Decision #743).
 
 use platform_host::{Host, Step, StepState};
 use ratatui::{
@@ -48,13 +49,9 @@ fn bold(text: &str) -> Span<'static> {
     Span::styled(text.to_owned(), Style::new().add_modifier(Modifier::BOLD))
 }
 
-fn dim(text: &str) -> Span<'static> {
-    Span::styled(text.to_owned(), Style::new().add_modifier(Modifier::DIM))
-}
-
 /// The rows to keep, from the steps' states (indexed as `Step::ALL`);
-/// `signed` is who signed the intermediate of "Your own CA".
-pub fn finished_rows(states: &[Option<StepState>], signed: Option<&str>) -> Vec<Row> {
+/// `web` is the web certificate (PEM), as the console serves it.
+pub fn finished_rows(states: &[Option<StepState>], web: Option<&str>) -> Vec<Row> {
     let console = done(states, Step::Console);
     let url = console.and_then(|d| d.split(" · ").next().filter(|u| u.starts_with("https://")));
     let mut rows = Vec::new();
@@ -75,30 +72,15 @@ pub fn finished_rows(states: &[Option<StepState>], signed: Option<&str>) -> Vec<
             ],
         ));
     }
-    let ca = done(states, Step::Ca);
-    if let Some(path) = ca.and_then(|d| between(d, "root key saved to ", ": keep it offline")) {
-        rows.push(row("Root key", vec![bold(path)]));
-        rows.push(row(
-            "",
-            vec![dim("move it to a USB stick and keep it offline")],
-        ));
-    } else if let Some(ca) = ca {
-        let (what, sha) = match ca.split_once(", SHA-256 ") {
-            Some((what, sha)) => (what, Some(sha)),
-            None => (ca, None),
-        };
-        let who = signed.map_or_else(|| what.to_owned(), |who| format!("signed by {who}"));
-        rows.push(row("Certificates", vec![bold(&who)]));
-        // Compared by hand, so shown whole: 16 bytes a line.
-        let bytes: Vec<&str> = sha.map_or_else(Vec::new, |sha| sha.split(':').collect());
+    // Compared by hand with the browser's warning, so shown whole: 16
+    // bytes a line.
+    if let Some(sha) = web.and_then(|pem| crate::setup::pki::fingerprint(pem).ok()) {
+        rows.push(row("", Vec::new()));
+        let bytes: Vec<&str> = sha.split(':').collect();
         for (i, half) in bytes.chunks(16).enumerate() {
-            let name = if i == 0 { "Root CA SHA-256" } else { "" };
+            let name = if i == 0 { "Certificate SHA-256" } else { "" };
             rows.push(row(name, vec![bold(&half.join(":"))]));
         }
-        rows.push(row(
-            "",
-            vec![dim("browsers that trust your CA show no warning")],
-        ));
     }
     rows
 }
@@ -146,20 +128,20 @@ pub(super) fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>, run:
     );
     let states = step_states(run);
     let mut out = vec![Line::raw("")];
-    // "signed by X" only for your own CA.
-    let signed = app
-        .install
-        .signed
-        .as_deref()
-        .filter(|_| app.install.ca == super::Ca::Own);
-    out.extend(lines(finished_rows(&states, signed)));
+    let web = app
+        .host
+        .certificates()
+        .into_iter()
+        .find(|(path, _)| path.ends_with("/console-chain.pem"))
+        .and_then(|(_, pem)| pem.ok());
+    out.extend(lines(finished_rows(&states, web.as_deref())));
     out.push(Line::raw(""));
     out.push(Line::styled(
         if done(&states, Step::Console)
             .and_then(admin_password)
             .is_some()
         {
-            "    Next: sign in, change the password, then add hosts under Enrollment."
+            "    Next: sign in, set your own password, then add hosts under Enrollment."
         } else {
             "    Next: sign in, then add hosts under Enrollment."
         },

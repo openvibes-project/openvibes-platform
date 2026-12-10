@@ -1,5 +1,5 @@
 //! Welcome and Quick install (install.py `welcome`, quick.py): the
-//! screens, the checks on the three typed fields, and the plan Install
+//! screens, the checks on the two typed fields, and the plan Install
 //! starts.
 
 use super::Stage;
@@ -11,10 +11,6 @@ use crate::tui::{
 
 fn quick_from(mut app: App<SetupHost>) -> App<SetupHost> {
     app.install.hostname = "limebox.lan".into();
-    // A new file in a folder that exists; nothing writes it.
-    let tmp = std::env::temp_dir();
-    let pid = std::process::id();
-    app.install.root_key_out = format!("{}/ov-quick-{pid}-root-ca.key", tmp.display());
     app.nav.screen = Screen::Install(Stage::Quick);
     app
 }
@@ -49,7 +45,7 @@ fn fresh_host_opens_welcome_on_choose_what_to_install() {
         "{text}"
     );
     assert!(text.contains("▸ Choose what to install"), "{text}");
-    assert!(text.contains("components, names, ports"), "{text}");
+    assert!(text.contains("names, ports"), "{text}");
     assert!(
         text.contains("everything, with default names and ports"),
         "{text}"
@@ -95,29 +91,23 @@ fn quick_install_rows_and_help() {
     for row in [
         "Host name",
         "Other names",
-        "Root key file",
         "Install",
         "everything else uses the defaults",
     ] {
         assert!(text.contains(row), "{row}\n{text}");
     }
-    assert!(
-        text.contains("The name agents and your browser use to reach this host."),
-        "{text}"
-    );
+    assert!(text.contains("The name agents and browsers use."), "{text}");
     for (n, help) in [
-        (
-            1,
-            "Other names or addresses agents may use, comma-separated.",
-        ),
-        (2, "The CA's root key: written once here, move it offline."),
-        (3, "Starts the install; it asks for your password once."),
+        (1, "More names agents may use, comma-separated."),
+        (2, "Starts the install; it asks for your password once."),
     ] {
         app.key(Key::Down);
         let text = screen(&app);
         assert!(text.contains(help), "row {n}\n{text}");
     }
     assert!(screen(&app).contains("Enter  Install"));
+    // Nothing about the CA (Decision #743).
+    assert!(!screen(&app).contains("Root key"), "{}", screen(&app));
 }
 
 #[test]
@@ -149,51 +139,12 @@ fn quick_edits_in_place() {
 }
 
 #[test]
-fn quick_root_key_existing_relative_missing_folder_flagged() {
-    let dir = super::steps_tests::folder("qf");
-    let existing = format!("{dir}/exists.key");
-    std::fs::write(&existing, "").unwrap();
-    let dangling = format!("{dir}/dangling.key");
-    let _ = std::fs::remove_file(&dangling);
-    std::os::unix::fs::symlink("/no/such/target", &dangling).unwrap();
-    let in_a_file = format!("{existing}/ca.key");
-    let not_a_folder = format!("{existing} is not a folder.");
-    for (path, said) in [
-        (
-            existing.as_str(),
-            "That file already exists: choose another name.",
-        ),
-        (
-            dangling.as_str(),
-            "That file already exists: choose another name.",
-        ),
-        (in_a_file.as_str(), not_a_folder.as_str()),
-        ("openvibes.key", "The path must start with /."),
-        (
-            "/no/such/folder/ca.key",
-            "The folder /no/such/folder does not exist.",
-        ),
-    ] {
-        let mut app = quick();
-        app.install.root_key_out = path.into();
-        let text = screen(&app);
-        assert!(text.contains(said), "{path}\n{text}");
-        // Install is refused while a field is flagged.
-        down(&mut app, 4);
-        app.key(Key::Enter);
-        assert!(calls(&app).is_empty());
-        assert!(app.asking.is_none());
-        assert_eq!(app.nav.screen, Screen::Install(Stage::Quick));
-    }
-}
-
-#[test]
 fn quick_flags_a_bad_host_name() {
     let mut app = quick();
     app.install.hostname = "Not A Name".into();
     let text = screen(&app);
     assert!(text.contains("✗ Host name: Not a DNS name"), "{text}");
-    down(&mut app, 4);
+    down(&mut app, 2);
     app.key(Key::Enter);
     assert!(app.asking.is_none());
 }
@@ -202,8 +153,7 @@ fn quick_flags_a_bad_host_name() {
 fn quick_install_starts_with_quick_ca_and_core_components() {
     let mut app = quick();
     app.install.sans = "192.168.1.10".into();
-    let key = app.install.root_key_out.clone();
-    down(&mut app, 4);
+    down(&mut app, 2);
     app.key(Key::Enter);
     // The password is asked over Quick install.
     assert!(app.asking.is_some());
@@ -214,7 +164,7 @@ fn quick_install_starts_with_quick_ca_and_core_components() {
         calls(&app)[0],
         format!(
             "setup-plan --components ingest,console,distribution,vulns,rules,signer \
-             --hostname limebox.lan --san 192.168.1.10 --ca quick --root-key-out {key} \
+             --hostname limebox.lan --san 192.168.1.10 --ca quick \
              --console-port 443 --ingest-port 18423 --distribution-port 18424"
         )
     );
@@ -225,7 +175,7 @@ fn quick_install_starts_with_quick_ca_and_core_components() {
 fn quick_taken_port_moves_and_says_so() {
     let mut app = quick_from(app_taken(false, vec![], vec![443]));
     assert_eq!(app.install.console_port, "8443");
-    down(&mut app, 4);
+    down(&mut app, 2);
     let text = screen(&app);
     assert!(text.contains("443 is in use"), "{text}");
     assert!(text.contains("the console uses 8443"), "{text}");
@@ -253,7 +203,7 @@ fn a_stray_paste_presses_no_keys() {
     assert_eq!(app.nav.screen, Screen::Install(Stage::Welcome));
     let mut app = super::steps_tests::steps(super::steps::REVIEW);
     app.host.root = true;
-    app.nav.row = 3;
+    app.nav.row = super::steps::INSTALL_ROW;
     app.key(Key::Paste("some text\n".into()));
     assert!(calls(&app).is_empty(), "{:?}", calls(&app));
     assert!(app.run.is_none() && app.asking.is_none());
@@ -281,18 +231,13 @@ fn a_paste_into_a_field_types_it_without_the_line_end() {
 fn install_says_no_password_when_none_is_asked() {
     let mut app = quick();
     app.host.root = true;
-    app.nav.row = 3;
+    app.nav.row = 2;
     let text = screen(&app);
     assert!(text.contains("Starts the install."), "{text}");
     assert!(!text.contains("password"), "{text}");
     let mut app = super::steps_tests::steps(super::steps::REVIEW);
     app.host.root = true;
-    app.install.ca = super::Ca::OpenVibes;
-    app.install.root_key_out = std::env::temp_dir()
-        .join(format!("ov-review-as-root-{}.key", std::process::id()))
-        .display()
-        .to_string();
-    app.nav.row = 3;
+    app.nav.row = super::steps::INSTALL_ROW;
     let text = screen(&app);
     assert!(text.contains("install now"), "{text}");
     assert!(text.contains("Starts the install."), "{text}");

@@ -17,7 +17,7 @@ use crate::tui::{
 };
 
 const ENTRIES: [(&str, &str); 3] = [
-    ("Choose what to install", "components, names, ports"),
+    ("Choose what to install", "names, ports"),
     ("Quick install", "everything, with default names and ports"),
     ("Quit", ""),
 ];
