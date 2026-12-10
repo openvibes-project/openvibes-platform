@@ -24,7 +24,10 @@ pub fn run<R: Runner>(root: &Path, runner: &R) -> String {
     }
     let plan = match Plan::load(root) {
         Ok(plan) => plan,
-        Err(_) => return "Setup has not run on this host; nothing to publish".into(),
+        Err(_) if !Plan::file(root).exists() => {
+            return "Setup has not run on this host; nothing to publish".into();
+        }
+        Err(error) => return format!("rules not published: {error}"),
     };
     let ctx = Ctx {
         runner,
@@ -159,6 +162,16 @@ mod tests {
         let fake = Fake::new("auto-no-setup");
         let line = run(&fake.root, &fake);
         assert!(line.contains("Setup has not run"), "{line}");
+        assert!(fake.calls.borrow().is_empty());
+    }
+
+    /// A plan that does not read is a failure, not "Setup never ran".
+    #[test]
+    fn an_unreadable_plan_is_said() {
+        let fake = Fake::new("auto-bad-plan");
+        fake.file("/etc/openvibes/setup.toml", "components = 3\n");
+        let line = run(&fake.root, &fake);
+        assert!(line.starts_with("rules not published: "), "{line}");
         assert!(fake.calls.borrow().is_empty());
     }
 

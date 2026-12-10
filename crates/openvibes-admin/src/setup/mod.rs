@@ -391,12 +391,24 @@ pub fn upgrade_migrate() -> ExitCode {
 /// `helper auto-update`: the journal lines; exit 0 (the next hour tries again).
 pub fn auto_update_now() -> ExitCode {
     let root = Path::new("/");
-    let plan = load_plan(root).ok();
+    // Only a missing plan means Setup never ran; one that does not read
+    // still lets the OS update, and fails the run so it is seen.
+    let (plan, unread) = match load_plan(root) {
+        Ok(plan) => (Some(plan), None),
+        Err(_) if !Plan::file(root).exists() => (None, None),
+        Err(error) => (None, Some(error)),
+    };
     let clock = || chrono::Local::now().naive_local();
     for line in auto_update::run(&SystemRunner, root, plan.as_ref(), clock) {
         println!("{line}");
     }
-    ExitCode::SUCCESS
+    match unread {
+        None => ExitCode::SUCCESS,
+        Some(error) => {
+            eprintln!("openvibes-admin: OpenVIBES not updated: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// `helper remove-step STEP …`.

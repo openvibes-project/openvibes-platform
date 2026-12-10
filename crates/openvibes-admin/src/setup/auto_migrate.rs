@@ -56,11 +56,17 @@ pub fn run<R: Runner>(root: &Path, runner: &R, stamp: &str) -> (Vec<String>, boo
     if let Err(error) = system::job_guard(root, "setup") {
         return (vec![format!("upgrade migration skipped: {error}")], true);
     }
-    let Ok(plan) = Plan::load(root) else {
-        return (
-            vec!["Setup has not run on this host; nothing to migrate".into()],
-            true,
-        );
+    let plan = match Plan::load(root) {
+        Ok(plan) => plan,
+        // Only a missing plan means Setup never ran: one that does not
+        // read is a failure, never a silent skip.
+        Err(_) if !Plan::file(root).exists() => {
+            return (
+                vec!["Setup has not run on this host; nothing to migrate".into()],
+                true,
+            );
+        }
+        Err(error) => return (vec![format!("upgrade migration skipped: {error}")], false),
     };
     let ctx = Ctx {
         runner,

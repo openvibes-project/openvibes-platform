@@ -28,6 +28,33 @@ pub enum Component {
     Signer,
 }
 
+/// A component a saved plan may still list though it is gone: dropped
+/// when read, so the plan keeps working (Decision #750: `agent`).
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum Retired {
+    Agent,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Saved {
+    Known(Component),
+    Retired(Retired),
+}
+
+/// `components` as saved: a retired name is dropped, any other unknown
+/// name is still refused.
+fn saved_components<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Component>, D::Error> {
+    Ok(Vec::<Saved>::deserialize(d)?
+        .into_iter()
+        .filter_map(|c| match c {
+            Saved::Known(c) => Some(c),
+            Saved::Retired(Retired::Agent) => None,
+        })
+        .collect())
+}
+
 impl Component {
     #[cfg(test)]
     pub const ALL: [Component; 6] = [
@@ -97,6 +124,7 @@ pub enum CaMode {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Plan {
+    #[serde(deserialize_with = "saved_components")]
     pub components: Vec<Component>,
     pub hostname: String,
     #[serde(default)]
@@ -181,7 +209,7 @@ impl Plan {
         names
     }
 
-    fn file(root: &Path) -> PathBuf {
+    pub fn file(root: &Path) -> PathBuf {
         root.join(SETUP_FILE.trim_start_matches('/'))
     }
 
