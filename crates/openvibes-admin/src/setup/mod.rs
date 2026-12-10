@@ -600,6 +600,10 @@ pub fn quick(args: &PlanArgs) -> ExitCode {
         eprintln!("openvibes-admin: setup --quick must run as root");
         return ExitCode::from(1);
     }
+    if let Err(error) = plan.new_install_ca(Path::new("/")) {
+        eprintln!("openvibes-admin: {error}");
+        return ExitCode::from(2);
+    }
     let _lock = match system::lock(Path::new("/")) {
         Ok(lock) => lock,
         Err(error) => {

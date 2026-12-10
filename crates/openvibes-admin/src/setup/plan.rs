@@ -213,6 +213,24 @@ impl Plan {
         root.join(SETUP_FILE.trim_start_matches('/'))
     }
 
+    /// Decision #743: a new install asks nothing about its CA. Without a
+    /// CA on this host, "your own CA" (`careful`) and a root key file are
+    /// refused; Import stays for the container's `OPENVIBES_CA_FILE`. A host
+    /// whose CA is installed keeps its plan's choice (Repair, Maintenance).
+    pub fn new_install_ca(&self, root: &Path) -> Result<(), String> {
+        let installed = root
+            .join(platform_host::ROOT_CERT.trim_start_matches('/'))
+            .exists();
+        if installed || (self.ca != CaMode::Careful && self.root_key_out.is_none()) {
+            return Ok(());
+        }
+        Err(
+            "a new install makes its own CA and keeps its root key on this host: \
+             --ca careful and --root-key-out are only for a host set up before"
+                .into(),
+        )
+    }
+
     pub fn load(root: &Path) -> Result<Plan, String> {
         Plan::load_filled(root).map(|(plan, _)| plan)
     }
