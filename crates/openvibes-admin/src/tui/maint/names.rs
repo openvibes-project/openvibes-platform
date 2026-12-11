@@ -1,7 +1,8 @@
 //! Maintenance › Certificates › Names (maint2b.py #19-23): the host name and
 //! the other names the server certificates cover. Enter on a name types
 //! it, checked as you type; Apply saves the whole plan and issues new
-//! certificates.
+//! certificates. The host's own addresses are listed too: the certificates
+//! always cover them (#745), so they are not edited here.
 
 use std::net::IpAddr;
 
@@ -35,6 +36,8 @@ const DOTS: &str = "✗ Not a DNS name or an address: letters, digits, dots and 
 enum At {
     Host,
     Other(usize),
+    /// One of the host's own addresses.
+    Address(usize),
     /// The name being added, not in the plan yet.
     New,
     Add,
@@ -47,6 +50,8 @@ enum At {
 pub struct Names {
     saved: Option<Plan>,
     now: Option<Plan>,
+    /// The host's own addresses, as the certificates step adds them.
+    addresses: Vec<String>,
     error: Option<String>,
     /// The text typed for the row under the cursor.
     typing: Option<String>,
@@ -76,6 +81,12 @@ impl Names {
         if self.adding {
             rows.push(At::New);
         }
+        // One typed as another name is that row already.
+        rows.extend(
+            (0..self.addresses.len())
+                .filter(|i| !now.sans.contains(&self.addresses[*i]))
+                .map(At::Address),
+        );
         rows.push(At::Add);
         if self.changed() {
             rows.push(At::Apply);
@@ -110,6 +121,9 @@ impl Names {
         let elsewhere = others.chain(now.sans.iter().filter(|s| Some(*s) != own));
         if elsewhere.into_iter().any(|n| n == typed) {
             return Some(Err("✗ That name is already in the list.".into()));
+        }
+        if self.addresses.iter().any(|a| a == typed) && own.is_none_or(|o| o != typed) {
+            return Some(Err("✗ This host's own address is always included.".into()));
         }
         Some(Ok(if typed.parse::<IpAddr>().is_ok() {
             "An address.".into()
@@ -219,6 +233,7 @@ fn row<H: Host>(app: &App<H>, at: At, names: &Names) -> Row {
             marked(name, format!("{} · new", now.sans[i]))
         }
         At::Other(i) => plain(name, now.sans[i].clone()),
+        At::Address(i) => plain("Address", format!("{} · automatic", names.addresses[i])),
         At::New => plain(name, "█".into()),
         At::Add => plain("Add a name", "an address or DNS name".into()),
         At::Apply => plain("Apply", "new certificates with these names".into()),
@@ -237,6 +252,9 @@ fn help<H: Host>(app: &App<H>, names: &Names, at: Option<At>) -> Vec<Line<'stati
     let text = match at {
         Some(At::Host) => "The name this host is known by.".to_owned(),
         Some(At::Other(_)) => "A name or address agents and browsers may use.".into(),
+        Some(At::Address(_)) => {
+            "This host's own address: always included, and kept up to date.".into()
+        }
         Some(At::Add) => "Names agents and browsers may use to reach this host.".into(),
         Some(At::Apply) => match names.gone().as_slice() {
             [] => "Agents keep working; browsers see the new names.".into(),
@@ -274,6 +292,7 @@ pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
     } else {
         match at {
             Some(At::Host | At::Other(_)) => Bar::keys(&[("Enter", "Change")]),
+            Some(At::Address(_)) => Bar::keys(&[]),
             Some(At::Add) => Bar::keys(&[("Enter", "Add")]),
             _ => Bar::keys(&[("Enter", "Apply")]),
         }
@@ -309,6 +328,7 @@ impl<H: Host> App<H> {
             Ok(plan) => Names {
                 saved: Some(plan.clone()),
                 now: Some(plan),
+                addresses: self.host.addresses(),
                 ..Names::default()
             },
             Err(error) => Names {
@@ -416,7 +436,7 @@ impl<H: Host> App<H> {
                 names.typing = Some(String::new());
             }
             At::Apply => return self.ask_names(),
-            At::New => return,
+            At::New | At::Address(_) => return,
         }
         self.name_check();
     }

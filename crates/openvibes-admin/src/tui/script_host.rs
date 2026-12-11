@@ -42,6 +42,8 @@ pub(super) struct SetupHost {
     pub(super) no_shell: bool,
     /// `own_console_cert()`: your own console certificate, if any.
     pub(super) own: Option<String>,
+    /// `addresses()`: the host's own.
+    pub(super) addresses: Vec<String>,
     /// `certificates()` calls made.
     pub(super) cert_reads: Cell<usize>,
     /// `os_info()`: the distribution and its last update check.
@@ -101,6 +103,9 @@ impl Host for SetupHost {
     }
     fn own_console_cert(&self) -> Option<String> {
         self.own.clone()
+    }
+    fn addresses(&self) -> Vec<String> {
+        self.addresses.clone()
     }
     fn network_info(&self) -> Option<platform_host::network::NetInfo> {
         self.net.borrow().clone()
@@ -223,6 +228,7 @@ fn built(
         shells: Cell::new(0),
         no_shell: false,
         own: None,
+        addresses: Vec::new(),
         cert_reads: Cell::new(0),
         os: RefCell::new(None),
         os_reads: Cell::new(0),

@@ -3,6 +3,8 @@ Description=Daily OpenVIBES server certificate renewal
 
 [Timer]
 OnCalendar=daily
+# An address that changed while the host was off (#745).
+OnBootSec=3min
 RandomizedDelaySec=1h
 Persistent=true
 

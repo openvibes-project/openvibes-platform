@@ -112,6 +112,41 @@ fn the_names_page_lists_the_host_and_the_other_names() {
     assert!(!text.contains("Apply"), "{text}");
 }
 
+/// #745: the certificates always cover the host's own addresses, so the
+/// page lists them without a way to change them.
+#[test]
+fn the_hosts_own_addresses_are_listed_and_not_edited() {
+    let mut app = app_with(pems(10));
+    // The first is the plan's other name too: one row, the editable one.
+    app.host.addresses = vec!["192.168.1.10".into(), "10.0.0.5".into(), "fd00::5".into()];
+    app.open_page(Page::Certificates);
+    app.key(Key::Enter);
+    let text = screen(&app);
+    assert_eq!(text.matches("192.168.1.10").count(), 1, "{text}");
+    assert!(text.contains("10.0.0.5 · automatic") && text.contains("fd00::5 · automatic"));
+    assert!(!text.contains("Apply"), "{text}");
+
+    app.nav.row = 2;
+    let text = screen(&app);
+    assert!(
+        text.contains("This host's own address: always included, and kept up to date.")
+            && !text.contains("Enter"),
+        "{text}"
+    );
+    app.key(Key::Enter);
+    assert!(!app.maint.editing() && app.question.is_none());
+
+    // Add a name is below them; an own address is not added by hand.
+    app.nav.row = 4;
+    app.key(Key::Enter);
+    type_text(&mut app, "10.0.0.5");
+    let text = screen(&app);
+    assert!(
+        text.contains("✗ This host's own address is always included."),
+        "{text}"
+    );
+}
+
 #[test]
 fn a_bad_name_is_said_at_once() {
     let mut app = names_page();
