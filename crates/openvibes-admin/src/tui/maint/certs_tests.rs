@@ -97,7 +97,7 @@ fn the_names_page_lists_the_host_and_the_other_names() {
     let app = names_page();
     let text = screen(&app);
     for want in [
-        "Maintenance › Certificates › Names",
+        "Maintenance › Certificates › Agent names",
         "Host name",
         "limebox.lan",
         "Other name",

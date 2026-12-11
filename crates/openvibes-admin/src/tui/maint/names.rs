@@ -1,4 +1,4 @@
-//! Maintenance › Certificates › Names (maint2b.py #19-23): the host name and
+//! Maintenance › Certificates › Agent names (maint2b.py #19-23): the host name and
 //! the other names the server certificates cover. Enter on a name types
 //! it, checked as you type; Apply saves the whole plan and issues new
 //! certificates. The host's own addresses are listed too: the certificates
@@ -63,6 +63,12 @@ pub struct Names {
 impl Names {
     pub fn typing(&self) -> bool {
         self.typing.is_some()
+    }
+
+    /// The host name for the DNS check, unless it is being typed (row 0).
+    pub fn host_shown(&self, row: usize) -> Option<&str> {
+        let now = self.now.as_ref().filter(|_| !self.typing() || row != 0)?;
+        Some(&now.hostname)
     }
 
     fn changed(&self) -> bool {
@@ -249,6 +255,10 @@ fn help<H: Host>(app: &App<H>, names: &Names, at: Option<At>) -> Vec<Line<'stati
             None => Line::raw(""),
         }];
     }
+    // Apply says what its change does to agents.
+    if let Some(lines) = app.reach_lines().filter(|_| at != Some(At::Apply)) {
+        return lines;
+    }
     let text = match at {
         Some(At::Host) => "The name this host is known by.".to_owned(),
         Some(At::Other(_)) => "A name or address agents and browsers may use.".into(),
@@ -297,7 +307,7 @@ pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
             _ => Bar::keys(&[("Enter", "Apply")]),
         }
     };
-    let area = frame::draw(frame, t, head, Some("Names"), &app.bar(bar));
+    let area = frame::draw(frame, t, head, Some("Agent names"), &app.bar(bar));
     if let Some(error) = &names.error {
         let lines = failure(t, error, "Nothing was changed.");
         return frame.render_widget(Paragraph::new(lines), area);

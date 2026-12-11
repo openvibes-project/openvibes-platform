@@ -79,7 +79,7 @@ fn steps_line_marks_done_current_to_come() {
 fn names_edits_in_place_and_flags_a_bad_name() {
     let mut app = steps(super::steps::NAMES);
     let text = screen(&app);
-    for row in ["Host name", "limebox.lan", "Other names", "certificates"] {
+    for row in ["Host name", "limebox.lan", "Other names", "ports"] {
         assert!(text.contains(row), "{row}\n{text}");
     }
     assert!(text.contains("The name agents and browsers use."), "{text}");

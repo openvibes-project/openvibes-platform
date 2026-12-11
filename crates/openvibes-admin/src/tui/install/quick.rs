@@ -72,17 +72,30 @@ pub(super) fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
             (_, row) => (HELP[row].to_owned(), false),
         },
     };
-    let help = wrap(&text, 72, 2);
+    let style = if red { t.red() } else { t.dim() };
+    let said = |text: &str| -> Vec<Line<'static>> {
+        let lines = wrap(text, 72, 2).into_iter();
+        lines
+            .map(|l| Line::styled(format!("    {l}"), style))
+            .collect()
+    };
+    // What DNS says of the host name takes the help's place (#746); a
+    // moved port is still said on Install.
+    let help = match app.reach_lines().filter(|_| !red) {
+        Some(mut lines) => {
+            if let (Some(note), INSTALL) = (&install.port_note, app.nav.row) {
+                lines.extend(said(note));
+            }
+            lines
+        }
+        None => said(&text),
+    };
     // Five rows fit above one help line; a second line scrolls the list.
     let room = area.height.saturating_sub(help.len() as u16);
     let mut scroll = app.nav.scroll.get();
     let mut lines = list::lines(t, &rows, app.nav.row, &mut scroll, room, 22);
     app.nav.scroll.set(scroll);
-    let style = if red { t.red() } else { t.dim() };
-    lines.extend(
-        help.into_iter()
-            .map(|l| Line::styled(format!("    {l}"), style)),
-    );
+    lines.extend(help);
     frame.render_widget(Paragraph::new(lines), area);
 }
 

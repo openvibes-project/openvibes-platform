@@ -44,6 +44,8 @@ pub(super) struct SetupHost {
     pub(super) own: Option<String>,
     /// `addresses()`: the host's own.
     pub(super) addresses: Vec<String>,
+    /// `dns_lookup()`: what DNS gives for any name; none: no answer.
+    pub(super) dns: RefCell<Option<Vec<String>>>,
     /// `certificates()` calls made.
     pub(super) cert_reads: Cell<usize>,
     /// `os_info()`: the distribution and its last update check.
@@ -106,6 +108,9 @@ impl Host for SetupHost {
     }
     fn addresses(&self) -> Vec<String> {
         self.addresses.clone()
+    }
+    fn dns_lookup(&self, _: &str) -> Option<Vec<String>> {
+        self.dns.borrow().clone()
     }
     fn network_info(&self) -> Option<platform_host::network::NetInfo> {
         self.net.borrow().clone()
@@ -229,6 +234,7 @@ fn built(
         no_shell: false,
         own: None,
         addresses: Vec::new(),
+        dns: RefCell::new(None),
         cert_reads: Cell::new(0),
         os: RefCell::new(None),
         os_reads: Cell::new(0),

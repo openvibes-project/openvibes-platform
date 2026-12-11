@@ -26,6 +26,9 @@ themselves and other deployments (pods, Kubernetes) can plug in later
   (not supported, none, none) for hosts without a local database or files
   (spec §10). `listeners(port)` (Setup's console port row): the
   `ss -ltnpH` lines for that TCP port, by default none.
+  `dns_lookup(name)` gives the addresses DNS has for a name, asking DNS only
+  (`getent -s hosts:dns`): none when DNS does not know it, `None` when no
+  server answers (getent reports both alike, so the servers are asked).
 - `native::Native<R: Runner>`: the systemd implementation.
   - services: one `systemctl show --property=… UNITS…`, plus
     `openvibes-certificates.service`: when its last run failed, the

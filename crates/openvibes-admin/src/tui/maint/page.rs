@@ -37,7 +37,7 @@ impl Page {
             Page::Repair => "Repair",
             Page::Ports => "Ports and addresses",
             Page::Certificates => "Certificates",
-            Page::Names => "Certificates › Names",
+            Page::Names => "Certificates › Agent names",
             Page::Replace => "Certificates › Replace",
             Page::Console | Page::ConsoleUse => "Certificates › Console",
             Page::Uninstall => "Uninstall",
