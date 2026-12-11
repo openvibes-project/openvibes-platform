@@ -10,7 +10,7 @@ Hosts in the console: the agent list, summary, detail and certificates, revoking
 | `enrollment.rs` | Enrollment tokens: list, read, create, revoke. |
 | `install.rs` | The agent install package and command endpoints. |
 | `agent_addresses.rs` | The addresses agents can connect to, from the agent server's certificate (#766). |
-| `agent_package.rs`, `install-windows.cmd` | The install lines and the install package's scripts (#747). |
+| `agent_package.rs`, `agent_package_tests.rs`, `install-windows.cmd` | The install lines and the install package's scripts (#747). |
 | `bundled.rs` | The agent release this platform release carries: its version, the installer's SHA-256 (#391) and the Windows MSI, for the install package. |
 | `software.rs` | Installed software, per host and fleet-wide. |
 | `software_types.rs` | Response types of the software endpoints. |
