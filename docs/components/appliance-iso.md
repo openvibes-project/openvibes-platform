@@ -11,9 +11,11 @@ separate path and doesn't change.
    Esc shows the menu (media test, basic graphics, rescue).
 2. If a disk already holds the appliance (a `/boot/openvibes-appliance`
    marker, found by mounting plain file systems read-only), a screen says so
-   first. **Enter** restarts, so remove the USB stick first; **i** installs again.
-3. Four OpenVIBES screens on console 8 (`packaging/appliance/openvibes-installer.py`,
-   Python curses in the installer image, run from the kickstart's `%pre`):
+   first: **Restart** (remove the USB stick first) or **Install again**.
+3. Five OpenVIBES screens on console 8 (`packaging/appliance/openvibes-installer.py`,
+   Python curses in the installer image, run from the kickstart's `%pre`), in
+   the admin TUI's look (#742): the logo, the steps, rows, and the keys in a
+   box, an 80x24 block in the middle of the console:
    - **Keyboard:** the common layouts by name ("Swedish  se") and one
      **Other layout…** row, which opens every keymap (Esc goes back; #560).
      Typing a filter searches every keymap from either list. US is the
@@ -23,7 +25,17 @@ separate path and doesn't change.
      are greyed out with "30 GB is the minimum".
    - **Administrator:** name and password, typed twice, at least 12
      characters. The account is in `wheel`; root stays locked.
-   - **Confirm:** nothing is written until `erase <disk>` is typed.
+   - **Network** (#742): **DHCP**, showing the address it handed out, or a
+     **Fixed address** with its gateway, filled from what DHCP gave. **DNS
+     from DHCP** can be unticked for one to three servers of your own.
+     **Time servers** are empty for automatic (DHCP's, else AlmaLinux's
+     pool). Values are checked as they are typed, by the TUI's rules, and
+     Next goes back to one that is wrong. With more than one wired port, a
+     **Network port** row picks one; it starts on the port DHCP answered on.
+     No cable or no answer doesn't stop the install: Space on DHCP asks again.
+     The time zone stays UTC; the host name is set in Setup.
+   - **Confirm:** lists the answers; nothing is written until `erase <disk>`
+     is typed.
 4. Anaconda installs unattended in text mode, then restarts. The person
    removes the USB stick (the confirm screen says so), signs in on
    OpenVIBES' sign-in screen (#565, not `login:`; three wrong passwords lock
@@ -115,11 +127,24 @@ beside the test ISO, for a lab walk over the SFTP drop.
 
 - `packaging/appliance/openvibes-appliance.ks`: the kickstart. `%include
   /tmp/openvibes-choice.ks` takes the screens' answers (`keyboard`, `ignoredisk`,
-  `clearpart`, `autopart`, `bootloader`, and `user` with an SHA-512 hash from
-  `openssl passwd -6`). Everything else is fixed here.
+  `clearpart`, `autopart`, `bootloader`, `user` with an SHA-512 hash from
+  `openssl passwd -6`, `network`, and with time servers a `%post`). Everything
+  else is fixed here.
 - `openvibes-installer.py [--console N] 3>OUT`: writes those lines to file
   descriptor 3, which the caller opens on OUT. It exits 0. It exits 1 when the person powers off from the first screen.
-  `--self-test` checks the name, password and kickstart rules.
+  `--self-test` checks the name, password, network and kickstart rules. Its
+  two modules lie beside it on the disk:
+  - `openvibes_look.py`: the TUI's look in curses. It sets the Linux console's
+    16-colour palette to the TUI's colours, and uses `»` and `•` where
+    AlmaLinux's console font has no `▸` and `○`.
+  - `openvibes_network.py`: the Network step. Anaconda turns automatic
+    connections off, so it asks DHCP itself, on every port with a cable, from
+    the first screen on: a NetworkManager connection that is not saved and is
+    deleted again (`openvibes-probe-<port>`, 20 seconds at most). A fixed
+    address writes DHCP's DNS servers, or your own, as fixed ones. Time
+    servers are written as Appliance settings › Time writes them
+    (`/etc/chrony.d/50-openvibes.conf`, the distribution's own sources
+    commented out), so the TUI shows and changes both afterwards.
 - `scripts/build-appliance-iso.sh KIT_TAR OUT_ISO [EXTRA_DIR]` (as root in `almalinux:10`):
   - starts from AlmaLinux's minimal ISO, checked against its signed checksums;
   - resolves the installer repository (`/openvibes-repo`) from the kit,
@@ -143,6 +168,9 @@ beside the test ISO, for a lab walk over the SFTP drop.
 - If the screens fail or the person powers off, `%pre` fails, and Anaconda
   stops before any disk is touched.
 - Without a disk of 30 GB or more, the disk screen says so and offers nothing.
+- Without a wired port, a cable or a DHCP answer, the Network step says so
+  and DHCP can still be chosen: the address comes when the network does, or is
+  set in Appliance settings › Network.
 - `%post` refuses a system with no administrator in `wheel`. The screens
   always create one, so this only guards against a broken kickstart.
 - `%post` also fails the install if the sign-in module doesn't install, or
@@ -156,7 +184,8 @@ beside the test ISO, for a lab walk over the SFTP drop.
 
 ## How to test
 
-- `python3 -I packaging/appliance/openvibes-installer.py --self-test`.
+- `python3 -I packaging/appliance/openvibes-installer.py --self-test` (the
+  ISO build runs it first).
 - CI builds the ISO and the test ISO on every change to them. Each build
   first checks its kickstart with AlmaLinux 10's `ksvalidator -v RHEL10`
   (the screens' `%include` replaced by sample lines) and stops on a line
@@ -173,5 +202,11 @@ beside the test ISO, for a lab walk over the SFTP drop.
   the account typed with `virsh send-key` signs in and opens the TUI, a
   wrong password is refused and counted by faillock, and
   `ausearch -m avc` shows no denial.
-- The interactive screens are tested in a lab VM, by sending keys with
-  `virsh send-key` and checking each screen with `virsh screenshot`.
+- The interactive screens are tested in a VM, by sending keys with
+  `virsh send-key` and checking each screen with `virsh screenshot`. Without
+  building an ISO: boot a released one's `/images/pxeboot` kernel in QEMU with
+  `inst.stage2` on that ISO and `inst.ks` on a small FAT disk that holds the
+  kickstart and the three Python files. For #742: a fixed address with own DNS
+  and time servers, DHCP with own DNS on the second of two ports, a port with
+  no DHCP, and a cable pulled and put back; then the installed system's
+  NetworkManager and chrony files.
