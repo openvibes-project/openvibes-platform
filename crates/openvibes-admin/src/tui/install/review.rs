@@ -146,6 +146,7 @@ pub(super) fn draw_ports<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>
         rows,
         help: &help,
         red,
+        said: None,
         bar,
         width: 22,
     };
@@ -194,6 +195,7 @@ pub(super) fn draw_review<H: Host>(frame: &mut Frame, head: &Header, app: &App<H
         rows,
         help,
         red: refused.is_some(),
+        said: None,
         bar,
         width: 22,
     };

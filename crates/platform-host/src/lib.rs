@@ -274,6 +274,13 @@ pub trait Host {
     fn is_appliance(&self) -> bool {
         false
     }
+    /// The addresses DNS gives for `name`: none when DNS does not know it,
+    /// `None` when no DNS server answers. DNS only: this system always
+    /// finds its own name by itself, which says nothing about other hosts.
+    fn dns_lookup(&self, name: &str) -> Option<Vec<String>> {
+        let _ = name;
+        None
+    }
     /// Does the DNS server at `server` answer a query?
     fn dns_answers(&self, server: &str) -> bool {
         network::dns_answers(server)

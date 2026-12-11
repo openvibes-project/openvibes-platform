@@ -928,3 +928,21 @@ fn the_reset_password_is_not_journalled() {
         "{calls:?}"
     );
 }
+
+/// DNS only (#746): the system always finds its own name by itself.
+#[test]
+fn a_host_name_is_looked_up_in_dns_alone() {
+    let lookup = |name| {
+        let prefix = vec!["/usr/bin/getent", "-s", "hosts:dns", "ahosts", "--"];
+        let found = "192.168.1.50    STREAM openvibes-va.lime.lab\n192.168.1.50    DGRAM\n";
+        let mut here = prefix.clone();
+        here.push("openvibes-va.lime.lab");
+        // Anything but 0 and 2 is getent's own failure: no answer.
+        fake(vec![(here, out(0, found, "")), (prefix, out(1, "", ""))]).dns_lookup(name)
+    };
+    assert_eq!(
+        lookup("openvibes-va.lime.lab"),
+        Some(vec!["192.168.1.50".to_owned()])
+    );
+    assert_eq!(lookup("other.lime.lab"), None);
+}

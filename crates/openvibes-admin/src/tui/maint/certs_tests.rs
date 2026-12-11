@@ -104,7 +104,7 @@ fn the_names_page_lists_the_host_and_the_other_names() {
         "192.168.1.10",
         "Add a name",
         "an address or DNS name",
-        "The name this host is known by.",
+        "The name browsers use. Agents use this host's address.",
         "Enter  Change",
     ] {
         assert!(text.contains(want), "missing {want:?} in\n{text}");

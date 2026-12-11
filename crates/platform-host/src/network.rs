@@ -279,6 +279,30 @@ pub fn change(
     })
 }
 
+/// The addresses in `getent ahosts` output, each once.
+#[must_use]
+pub fn looked_up(listing: &str) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for line in listing.lines() {
+        let address = line.split_whitespace().next().unwrap_or_default();
+        if address.parse::<std::net::IpAddr>().is_ok() && !found.iter().any(|a| a == address) {
+            found.push(address.to_owned());
+        }
+    }
+    found
+}
+
+/// The IPv4 name servers of a `resolv.conf` (what [`dns_answers`] asks).
+#[must_use]
+pub fn name_servers(conf: &str) -> Vec<String> {
+    conf.lines()
+        .filter_map(|line| line.trim().strip_prefix("nameserver"))
+        .map(str::trim)
+        .filter(|server| server.parse::<Ipv4Addr>().is_ok())
+        .map(str::to_owned)
+        .collect()
+}
+
 /// Does `server` answer a DNS query within two seconds? Asks for the root
 /// name servers over UDP, which any resolver answers.
 #[must_use]

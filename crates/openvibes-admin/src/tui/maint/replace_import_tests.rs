@@ -115,7 +115,7 @@ fn the_page_says_from_your_pki() {
             "Agent certificates",
             format!("renewed automatically · next {}", day(50)),
         ),
-        ("Agent names", "limebox.lan, 192.168.1.10".into()),
+        ("Names", "limebox.lan, 192.168.1.10".into()),
         ("Agent CA", "from your PKI · until 2046-01-01".into()),
         ("Signed by", "Lime Lab Issuing CA › Lime Lab Root CA".into()),
     ]
@@ -125,7 +125,7 @@ fn the_page_says_from_your_pki() {
     lines.push(String::new());
     lines.extend(menu(
         &[
-            ("Agent names", "add or remove a name agents use".into()),
+            ("Names", "add or remove a name".into()),
             (
                 "Replace the agent CA",
                 "import the next one from your PKI".into(),

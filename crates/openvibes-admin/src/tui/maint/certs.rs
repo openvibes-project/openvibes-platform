@@ -4,7 +4,7 @@
 //! when next; the agent CA (an imported one: from your PKI, and the CAs
 //! above it), the previous one while agents move over; then the web
 //! certificate (self-signed, Decision #743, or your own and when it ends).
-//! The actions open Agent names, Replace the agent CA and Web certificate.
+//! The actions open Names, Replace the agent CA and Web certificate.
 //! The dates and names are read from the certificate files, not the plan;
 //! how the CA was made is the plan's.
 
@@ -262,10 +262,7 @@ fn report(
                 .map(|n| n.join(", "))
                 .map_err(|e| format!("cannot be read ({e:?})"))
         });
-        rows.push((
-            "Agent names",
-            names.map_or_else(red, |n| vec![Span::raw(n)]),
-        ));
+        rows.push(("Names", names.map_or_else(red, |n| vec![Span::raw(n)])));
     }
     if let Some(pem) = pem_of(certs, INTERMEDIATE) {
         let signed = pem.as_ref().map_err(ToString::to_string).and_then(|p| {
@@ -326,7 +323,7 @@ fn report(
     rows
 }
 
-const ACTIONS: [&str; 3] = ["Agent names", "Replace the agent CA", "Web certificate"];
+const ACTIONS: [&str; 3] = ["Names", "Replace the agent CA", "Web certificate"];
 
 pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
     let t = &app.theme;
@@ -359,7 +356,7 @@ pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
         "use your own"
     };
     let rows = [
-        Row::entry(ACTIONS[0], "add or remove a name agents use"),
+        Row::entry(ACTIONS[0], "add or remove a name"),
         Row::entry(ACTIONS[1], replace),
         Row::entry(ACTIONS[2], console),
     ];

@@ -498,6 +498,22 @@ impl<R: Runner> Host for Native<R> {
             .unwrap_or_default()
     }
 
+    fn dns_lookup(&self, name: &str) -> Option<Vec<String>> {
+        let out = self
+            .run(Getent, &["-s", "hosts:dns", "ahosts", "--", name])
+            .ok()?;
+        let found = crate::network::looked_up(&out.stdout);
+        // getent's 2 is "not found", but also no server answering.
+        // ponytail: an IPv6 server counts as silent, so nothing is said.
+        let answered = || {
+            let conf = std::fs::read_to_string("/etc/resolv.conf").unwrap_or_default();
+            crate::network::name_servers(&conf)
+                .iter()
+                .any(|server| self.dns_answers(server))
+        };
+        (!found.is_empty() || (out.status == 2 && answered())).then_some(found)
+    }
+
     fn user_home(&self, user: &str) -> Option<String> {
         // getent asks NSS, so SSSD, FreeIPA and LDAP users are found too;
         // /etc/passwd is the fallback when getent is missing or fails.

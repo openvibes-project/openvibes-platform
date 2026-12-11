@@ -79,10 +79,13 @@ fn steps_line_marks_done_current_to_come() {
 fn names_edits_in_place_and_flags_a_bad_name() {
     let mut app = steps(super::steps::NAMES);
     let text = screen(&app);
-    for row in ["Host name", "limebox.lan", "Other names", "certificates"] {
+    for row in ["Host name", "limebox.lan", "Other names", "ports"] {
         assert!(text.contains(row), "{row}\n{text}");
     }
-    assert!(text.contains("The name agents and browsers use."), "{text}");
+    assert!(
+        text.contains("The name browsers use. Agents use this host's address"),
+        "{text}"
+    );
     assert!(text.contains("Enter  Change"), "{text}");
     // Empty Other names read "none", as on Quick install, until typed.
     let none = |text: &str| {

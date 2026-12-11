@@ -114,6 +114,9 @@ pub struct App<H: Host> {
     pub root: std::path::PathBuf,
     /// Checks the backup folder on another thread (`run` sets it; tests leave it out).
     pub checker: Option<super::maint::folder::Checker>,
+    /// The host name's DNS check (#746), and its thread's start (`run`).
+    pub reach: super::reach::Reach,
+    pub lookup: Option<super::reach::Lookup>,
     pub(super) tick_count: usize,
     /// The CA exists (`ca_exists`), read at start, on refresh and after
     /// each Setup step, not on every draw.
@@ -185,6 +188,8 @@ impl<H: Host> App<H> {
             maint: super::maint::Maint::default(),
             root: std::path::PathBuf::from("/"),
             checker: None,
+            reach: Default::default(),
+            lookup: None,
             tick_count: 0,
             ca: false,
         };
@@ -439,6 +444,7 @@ impl<H: Host> App<H> {
         self.poll_runs(now);
         self.net_tick();
         self.poll_folder(now);
+        self.poll_reach();
     }
 
     /// Reads again what the helper writes for the TUI (the half-done mark).

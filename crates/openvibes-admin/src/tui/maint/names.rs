@@ -65,6 +65,16 @@ impl Names {
         self.typing.is_some()
     }
 
+    /// The host name for the DNS check, unless it is being typed (row 0).
+    pub fn host_shown(&self, row: usize) -> Option<&str> {
+        let now = self.now.as_ref().filter(|_| !self.typing() || row != 0)?;
+        Some(&now.hostname)
+    }
+
+    pub fn console_port(&self) -> u16 {
+        self.now.as_ref().map_or(443, |now| now.console_port)
+    }
+
     fn changed(&self) -> bool {
         match (&self.saved, &self.now) {
             (Some(was), Some(now)) => was.hostname != now.hostname || was.sans != now.sans,
@@ -249,13 +259,17 @@ fn help<H: Host>(app: &App<H>, names: &Names, at: Option<At>) -> Vec<Line<'stati
             None => Line::raw(""),
         }];
     }
+    // Apply says what its change does to agents.
+    if let Some(lines) = app.reach_lines().filter(|_| at != Some(At::Apply)) {
+        return lines;
+    }
     let text = match at {
-        Some(At::Host) => "The name this host is known by.".to_owned(),
-        Some(At::Other(_)) => "A name or address agents and browsers may use.".into(),
+        Some(At::Host) => app.name_help(),
+        Some(At::Other(_)) => "A name or address browsers may use.".into(),
         Some(At::Address(_)) => {
             "This host's own address: always included, and kept up to date.".into()
         }
-        Some(At::Add) => "Names agents and browsers may use to reach this host.".into(),
+        Some(At::Add) => "More names browsers may use to reach this host.".into(),
         Some(At::Apply) => match names.gone().as_slice() {
             [] => "Agents keep working; browsers see the new names.".into(),
             [old] => {

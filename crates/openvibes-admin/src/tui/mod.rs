@@ -24,6 +24,7 @@ mod network;
 mod offline;
 pub mod os_access;
 mod password;
+mod reach;
 mod run;
 mod run_app;
 #[cfg(test)]
@@ -162,6 +163,17 @@ pub fn run() -> ExitCode {
                 runner: SystemRunner,
             };
             let _ = send.send(maint::backup::check_folder(&host, &text));
+        });
+        receive
+    }));
+    // DNS can take half a minute to say no (#746).
+    app.lookup = Some(Box::new(|name| {
+        let (send, receive) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let host = Native {
+                runner: SystemRunner,
+            };
+            let _ = send.send(reach::look_up(&host, &name));
         });
         receive
     }));

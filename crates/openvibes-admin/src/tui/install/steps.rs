@@ -26,8 +26,8 @@ use crate::tui::{
 
 pub(super) const STEPS: [&str; 3] = ["Names", "Ports", "Review"];
 /// The steps, as `Stage::Step` counts them.
-pub(super) const NAMES: u8 = 0;
-pub(super) const PORTS: u8 = 1;
+pub(in crate::tui) const NAMES: u8 = 0;
+pub(in crate::tui) const PORTS: u8 = 1;
 pub(super) const REVIEW: u8 = 2;
 /// Review's Install row (after Names and Ports).
 pub(super) const INSTALL_ROW: usize = 2;
@@ -58,6 +58,8 @@ pub(super) struct Step<'a> {
     pub rows: Vec<Row>,
     pub help: &'a str,
     pub red: bool,
+    /// Said in place of `help`, already styled (#746).
+    pub said: Option<Vec<Line<'static>>>,
     pub bar: Bar,
     pub width: usize,
 }
@@ -65,7 +67,13 @@ pub(super) struct Step<'a> {
 pub(super) fn draw_step<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>, step: Step) {
     let t = &app.theme;
     let area = frame::draw(frame, t, head, None, &app.bar(step.bar));
-    let help = wrap(step.help, 76, 4);
+    let style = if step.red { t.red() } else { t.dim() };
+    let help = step.said.unwrap_or_else(|| {
+        let lines = wrap(step.help, 76, 4).into_iter();
+        lines
+            .map(|l| Line::styled(format!("    {l}"), style))
+            .collect()
+    });
     // The help line follows the list (advanced.py `step`), which takes no
     // more than its rows and the two hint lines.
     let room = area
@@ -83,11 +91,7 @@ pub(super) fn draw_step<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>,
         step.width,
     ));
     app.nav.scroll.set(scroll);
-    let style = if step.red { t.red() } else { t.dim() };
-    lines.extend(
-        help.into_iter()
-            .map(|l| Line::styled(format!("    {l}"), style)),
-    );
+    lines.extend(help);
     frame.render_widget(Paragraph::new(lines), area);
 }
 
@@ -164,23 +168,23 @@ fn draw_names<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
                 .map_err(|why| format!("✗ Other names: {why}"))
         })
         .err();
-    let help = [
-        "The name agents and browsers use.",
-        "More names agents may use, comma-separated.",
-        "Go on to the ports.",
-    ][row.min(2)];
+    let name = app.name_help();
+    let help = [&name, super::quick::OTHER_NAMES, "Go on to the ports."][row.min(2)];
     let step = Step {
         at: NAMES,
         rows: vec![
             Row::entry("Host name", &typed(&install.hostname, typing(0))),
             Row::entry("Other names", &typed_or(&install.sans, typing(1), "none")),
-            Row::entry("Next", "certificates"),
+            Row::entry("Next", "ports"),
         ],
         // A #87 plan that did not read says why here.
         help: (install.error.as_deref())
             .or(flagged.as_deref())
             .unwrap_or(help),
         red: install.error.is_some() || flagged.is_some(),
+        said: app
+            .reach_lines()
+            .filter(|_| install.error.is_none() && flagged.is_none()),
         bar: name_bar(install.editing.is_some(), row, 2, "Next"),
         width: 22,
     };
