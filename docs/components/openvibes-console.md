@@ -717,7 +717,8 @@ traverse the parent directory and belong to the socket's group. The proxy must
 preserve the configured Host authority and append its observed client address
 to `X-Forwarded-For`. The console uses the final address for source-address
 login throttling only after authenticating the immediate proxy peer; absent or
-malformed final values leave the per-account throttle in effect.
+malformed final values limit the proxy by its own address (the per-account
+throttle stays too).
 HSTS is set for both direct TLS and reverse-proxy responses.
 
 **Behind a reverse proxy** (approved.md 57: the proxy is the admin's own
@@ -730,7 +731,7 @@ them does `server::trusted_proxy::proxied_client` take the client from
 `X-Forwarded-For`: the last address that is not a listed proxy (each proxy
 appends the peer it saw, so earlier ones may be made up), the first one
 when all are proxies, none when an entry up to there is not an address
-(then only the per-account throttle counts). Sign-in, the second step,
+(then the proxy's own address is logged and limited). Sign-in, the second step,
 sign-out and single sign-on (SAML and OpenID Connect, which recorded no
 address before) log it (`access::issue::audit_source`); an IPv4 peer on a
 socket for both families is logged as IPv4. `public_origin` is the name
