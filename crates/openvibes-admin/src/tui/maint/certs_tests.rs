@@ -15,15 +15,17 @@ use crate::{
 
 const INGEST: &str = "/etc/openvibes/tls/ingest.crt";
 const INTERMEDIATE: &str = "/etc/openvibes/pki/intermediate.crt";
+/// The web certificate, self-signed as a new install makes it.
+pub(in crate::tui) const WEB: &str = "/etc/openvibes/tls/console-chain.pem";
 
 /// The plan of mockup #19: limebox.lan and one other name.
-pub(super) fn plan_text() -> String {
+pub(in crate::tui) fn plan_text() -> String {
     PLAN.replace("platform.example.com", "limebox.lan")
         .replace("sans = []", "sans = [\"192.168.1.10\"]")
 }
 
 /// Real certificates, the server one issued `age` days ago.
-pub(super) fn pems(age: i64) -> Vec<(&'static str, String)> {
+pub(in crate::tui) fn pems(age: i64) -> Vec<(&'static str, String)> {
     pki(age).0
 }
 
@@ -36,10 +38,18 @@ pub(super) fn pki(age: i64) -> (Vec<(&'static str, String)>, KeyAndCert) {
     let issuer = Issuer::load(&int, &key).unwrap();
     let names = ["limebox.lan".to_owned(), "192.168.1.10".to_owned()];
     let server = issuer.issue_server(&names, then).unwrap();
-    (vec![(INGEST, server.cert_pem), (INTERMEDIATE, int)], root)
+    let web = platform_pki::self_signed_server(&names, then).unwrap();
+    (
+        vec![
+            (INGEST, server.cert_pem),
+            (INTERMEDIATE, int),
+            (WEB, web.cert_pem),
+        ],
+        root,
+    )
 }
 
-pub(super) fn app_with(pems: Vec<(&'static str, String)>) -> App<SetupHost> {
+pub(in crate::tui) fn app_with(pems: Vec<(&'static str, String)>) -> App<SetupHost> {
     let mut app = app_taken(true, vec![], vec![]);
     app.host.plan = plan_text();
     app.host.pems = pems;

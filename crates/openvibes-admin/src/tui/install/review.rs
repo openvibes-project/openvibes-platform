@@ -1,4 +1,4 @@
-//! Steps 4 and 5 of Choose what to install (advanced.py, full_advanced.py):
+//! Steps 2 and 3 of Choose what to install (advanced.py, #744 noca2.py):
 //! Ports, each checked as typed and a taken default moved with its reason
 //! in yellow, and Review, every choice on one screen; Enter on a line goes
 //! back to its step, Install asks for the password once (when sudo asks one).
@@ -7,8 +7,8 @@ use platform_host::Host;
 use ratatui::{Frame, text::Span};
 
 use super::{
-    Ca, Install, fields, install_help,
-    steps::{INSTALL_ROW, PORTS, REVIEW, Step, draw_step, tilde, typed},
+    Install, fields, install_help,
+    steps::{INSTALL_ROW, PORTS, REVIEW, Step, draw_step, typed},
 };
 use crate::{
     setup::plan::plan_of,
@@ -77,24 +77,11 @@ impl Install {
         Ok(format!("SSH moves to {port}: sign in there from now on."))
     }
 
-    /// Why Install cannot start yet: the names, the certificates, the root key.
+    /// Why Install cannot start yet: the names.
     pub(super) fn not_ready(&self) -> Option<String> {
-        if let Err(why) = fields::check_names(&self.hostname, &self.sans) {
-            return Some(format!("✗ Names: {why}"));
-        }
-        match self.ca {
-            Ca::Own if !self.accepted() => {
-                Some("✗ Certificates: add both certificates first.".into())
-            }
-            Ca::Own => None,
-            Ca::Import if self.import_done.is_none() => {
-                Some("✗ Certificates: add the certificate and its key first.".into())
-            }
-            Ca::Import => None,
-            Ca::OpenVibes => fields::check_root_key(self.root_key_out.trim())
-                .err()
-                .map(|why| format!("✗ Root key file: {why}")),
-        }
+        fields::check_names(&self.hostname, &self.sans)
+            .err()
+            .map(|why| format!("✗ Names: {why}"))
     }
 
     /// The helper kept both certificates of your own CA.
@@ -166,40 +153,12 @@ pub(super) fn draw_ports<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>
 }
 
 pub(super) fn draw_review<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
-    let t = &app.theme;
     let install = &app.install;
     let row = app.nav.row;
     let names: Vec<&str> = std::iter::once(install.hostname.trim())
         .chain(install.sans.split(',').map(str::trim))
         .filter(|s| !s.is_empty())
         .collect();
-    let certs = match (install.ca, &install.signed) {
-        (Ca::Own, Some(who)) if install.accepted() => vec![
-            Span::styled("your own CA · ", t.dim()),
-            Span::styled(format!("✓ signed by {who}"), t.green()),
-        ],
-        (Ca::Own, _) => vec![
-            Span::styled("your own CA · ", t.dim()),
-            Span::styled("not added yet", t.yellow()),
-        ],
-        (Ca::Import, _) => {
-            let name = (install.import_done.as_deref()).and_then(|done| done.split('\t').nth(1));
-            vec![
-                Span::styled("from your PKI · ", t.dim()),
-                match name {
-                    Some(name) => Span::styled(format!("✓ {name}"), t.green()),
-                    None => Span::styled("not added yet", t.yellow()),
-                },
-            ]
-        }
-        (Ca::OpenVibes, _) => vec![Span::styled(
-            format!(
-                "OpenVIBES makes one · {}",
-                tilde(install.root_key_out.trim(), install.home.as_deref())
-            ),
-            t.dim(),
-        )],
-    };
     let mut ports = format!(
         "{}, {}, {}, 514/udp",
         install.console_port, install.ingest_port, install.distribution_port
@@ -209,10 +168,6 @@ pub(super) fn draw_review<H: Host>(frame: &mut Frame, head: &Header, app: &App<H
     }
     let rows = vec![
         Row::entry("Names", &names.join(", ")),
-        Row::Entry {
-            name: vec![Span::raw("Certificates")],
-            value: certs,
-        },
         Row::entry("Ports", &ports),
         Row::entry(
             "Install",

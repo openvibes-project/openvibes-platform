@@ -84,16 +84,18 @@ ok "systemd enforces unit sandboxes in this container"
 in_c 'dnf -q -y install /test/openvibes-admin-*.rpm' >/dev/null 2>&1 || fail "install openvibes-admin"
 SETUP='openvibes-admin setup --quick --components ingest,distribution,vulns --hostname localhost \
        --san 127.0.0.1 --repo-dir /test --allow-unsigned-local'
-in_c "$SETUP --root-key-out /root/ca-root.key" > "$W/setup.out" 2>&1 || { cat "$W/setup.out"; fail "setup --quick"; }
+in_c "$SETUP" > "$W/setup.out" 2>&1 || { cat "$W/setup.out"; fail "setup --quick"; }
 grep -q '^Readiness: done' "$W/setup.out" || { cat "$W/setup.out"; fail "setup did not finish"; }
 grep -q '^Firewall: skipped' "$W/setup.out" || fail "firewall step should be skipped without firewalld"
-[[ "$(in_c 'stat -c "%a %U" /var/lib/openvibes-ingest/intermediate.key /root/ca-root.key')" == $'600 openvibes-ingest\n600 root' ]] ||
+# Decision #743: the root key stays on this host, for root only.
+[[ "$(in_c 'stat -c "%a %U" /var/lib/openvibes-ingest/intermediate.key /etc/openvibes/pki/root.key')" == $'600 openvibes-ingest\n600 root' ]] ||
     fail "CA key files have the wrong owner or mode"
 in_c '! test -e /run/openvibes-ca' || fail "CA staging directory left behind"
 # Re-running is safe: every step is already done and nothing is redone.
-in_c "$SETUP --root-key-out /root/ca-root-2.key" > "$W/setup2.out" 2>&1 || { cat "$W/setup2.out"; fail "second setup --quick"; }
+ROOT_FP=$(in_c 'sha256sum /etc/openvibes/pki/root.crt')
+in_c "$SETUP" > "$W/setup2.out" 2>&1 || { cat "$W/setup2.out"; fail "second setup --quick"; }
 ! grep -qE ': (to do|failed|waiting)' "$W/setup2.out" || { cat "$W/setup2.out"; fail "second run redid a step"; }
-in_c '! test -e /root/ca-root-2.key' || fail "second run created another root"
+[[ "$(in_c 'sha256sum /etc/openvibes/pki/root.crt')" == "$ROOT_FP" ]] || fail "second run created another root"
 ok "platform installed and set up by setup --quick (and re-run safely)"
 
 # The rule signer (board #107) under its unit: seeded as its user, it

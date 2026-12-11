@@ -27,6 +27,9 @@ pub(crate) const INTERMEDIATE: &str = "/etc/openvibes/pki/intermediate.crt";
 /// The root certificate agents trust.
 pub const ROOT_CERT: &str = platform_host::ROOT_CERT;
 pub(crate) const INTERMEDIATE_KEY: &str = "/var/lib/openvibes-ingest/intermediate.key";
+/// The internal CA's root key, kept on this host for root only (Decision
+/// #743): Replace signs a new intermediate with it.
+pub(crate) const ROOT_KEY: &str = "/etc/openvibes/pki/root.key";
 pub(super) const ADMIN_OWNER: Option<(&str, &str)> = Some(("openvibes-admin", "openvibes-admin"));
 
 /// `AB:CD:…`, the SHA-256 of a certificate.
@@ -60,10 +63,11 @@ pub(super) fn installed<R: Runner>(ctx: &Ctx<R>) -> bool {
     ctx.exists(INTERMEDIATE) && ctx.exists(ROOT_CERT) && ctx.exists(INTERMEDIATE_KEY)
 }
 
-/// A quick CA installed whose root key is still staged: writing it to
-/// `root_key_out` failed, so the step is not done until it is kept.
+/// A quick CA installed whose root key is still staged: keeping it (in
+/// `ROOT_KEY`, or `root_key_out` for an older plan) failed, so the step is
+/// not done until it is kept.
 fn key_staged<R: Runner>(ctx: &Ctx<R>) -> bool {
-    ctx.plan.root_key_out.is_some() && ctx.exists(&format!("{ROOT_DIR}/root.key"))
+    ctx.exists(&format!("{ROOT_DIR}/root.key"))
 }
 
 pub fn ca_check<R: Runner>(ctx: &Ctx<R>) -> Result<StepState, String> {
@@ -122,11 +126,13 @@ pub(super) fn remove_stage<R: Runner>(ctx: &Ctx<R>) -> Result<(), String> {
     fs::remove_dir_all(ctx.path(STAGE)).map_err(|error| format!("{STAGE}: {error}"))
 }
 
-/// Writes the root key once to `root_key_out` (never over an existing
-/// file); what happened to it.
+/// Keeps the root key on this host for root only (`ROOT_KEY`), or, for a
+/// plan from before Decision #743, writes it once to `root_key_out` (never
+/// over an existing file); what happened to it.
 fn keep_root_key<R: Runner>(ctx: &Ctx<R>) -> Result<String, String> {
     let Some(out) = &ctx.plan.root_key_out else {
-        return Ok("root key deleted (a new intermediate will need a new root)".into());
+        ctx.copy(&format!("{ROOT_DIR}/root.key"), ROOT_KEY, None, 0o600)?;
+        return Ok(format!("root key kept in {ROOT_KEY} (root only)"));
     };
     let shown = out.display().to_string();
     let mut key = fs::File::open(ctx.path(&format!("{ROOT_DIR}/root.key")))
@@ -314,6 +320,34 @@ fn issued<'a, R: Runner>(ctx: &'a Ctx<'a, R>) -> impl Iterator<Item = &'static T
     chosen(ctx).filter(|tls| !(tls.console && pki_console::own(ctx)))
 }
 
+/// Issued from the agent CA: every chosen one but the console (Decision
+/// #743: the web certificate is apart from it).
+fn agent_issued<'a, R: Runner>(ctx: &'a Ctx<'a, R>) -> impl Iterator<Item = &'static Tls> + 'a {
+    issued(ctx).filter(|tls| !tls.console)
+}
+
+/// The console on its default certificate, which is self-signed.
+fn web<'a, R: Runner>(ctx: &'a Ctx<'a, R>) -> Option<&'static Tls> {
+    issued(ctx).find(|tls| tls.console)
+}
+
+/// The web certificate must be made (again): missing, not self-signed
+/// (before Decision #743 it came from the agent CA), for other names, or
+/// within `RENEW_AT_DAYS` of its end. Otherwise it is kept: replacing the
+/// agent CA never changes it, nor its fingerprint.
+fn web_due<R: Runner>(ctx: &Ctx<R>, tls: &Tls, names: &[String]) -> bool {
+    let Ok(pem) = ctx.read(tls.cert) else {
+        return true;
+    };
+    let ends_soon = |end: chrono::DateTime<chrono::Utc>| {
+        end - chrono::Utc::now() < chrono::Duration::days(RENEW_AT_DAYS)
+    };
+    !ctx.exists(tls.key)
+        || platform_pki::verify_signed_by(&pem, &pem).is_err()
+        || platform_pki::subject_alt_names(&pem).map_or(true, |s| s != names)
+        || platform_pki::not_after(&pem).map_or(true, ends_soon)
+}
+
 /// The console, when chosen and on your own certificate.
 fn yours<R: Runner>(ctx: &Ctx<R>) -> Option<&'static Tls> {
     chosen(ctx).find(|tls| tls.console && pki_console::own(ctx))
@@ -376,12 +410,15 @@ pub fn certificates_check<R: Runner>(ctx: &Ctx<R>) -> Result<StepState, String> 
             ctx.read(tls.cert)
                 .is_ok_and(|pem| platform_pki::verify_signed_by(&pem, &issuer).is_ok())
         };
-        if !issued(ctx).all(signed) {
+        if !agent_issued(ctx).all(signed) {
             return Ok(StepState::Todo);
         }
     }
     // After `CHAIN` was installed or changed (Import).
-    if !issued(ctx).all(|tls| ctx.read(tls.cert).is_ok_and(|pem| ends_in_chain(ctx, &pem))) {
+    if !agent_issued(ctx).all(|tls| ctx.read(tls.cert).is_ok_and(|pem| ends_in_chain(ctx, &pem))) {
+        return Ok(StepState::Todo);
+    }
+    if web(ctx).is_some_and(|tls| web_due(ctx, tls, &names)) {
         return Ok(StepState::Todo);
     }
     // The console's chain is public (browsers get it anyway) and the TUI,
@@ -414,11 +451,14 @@ pub fn certificates_apply<R: Runner>(ctx: &Ctx<R>) -> Result<StepState, String> 
     // agents' certificates be renewed, then fails the step.
     let console = yours(ctx);
     let broken = console.and(pki_console::checked(ctx).err());
-    let mut units: Vec<String> = issued(ctx)
+    let web = web(ctx).filter(|tls| web_due(ctx, tls, &names));
+    let mut units: Vec<String> = agent_issued(ctx)
+        .chain(web)
         .map(|tls| format!("openvibes-{}", tls.stem))
         .collect();
     let any = !units.is_empty();
-    if any {
+    let staged = agent_issued(ctx).next().is_some();
+    if staged {
         fresh_stage(ctx)?;
         let issuer = [
             (INTERMEDIATE, "crt", 0o644),
@@ -428,7 +468,7 @@ pub fn certificates_apply<R: Runner>(ctx: &Ctx<R>) -> Result<StepState, String> 
             ctx.copy(from, &format!("{STAGE}/issuer.{ext}"), ADMIN_OWNER, mode)?;
         }
     }
-    for tls in issued(ctx) {
+    for tls in agent_issued(ctx) {
         let out = format!("{STAGE}/{}", tls.stem);
         stage_dir(ctx, &out)?;
         let mut args = vec!["ca", "issue-server", names[0].as_str()];
@@ -451,19 +491,18 @@ pub fn certificates_apply<R: Runner>(ctx: &Ctx<R>) -> Result<StepState, String> 
         ctx.as_admin(&args)?;
         let crt = format!("{out}/{}.crt", names[0]);
         let key = format!("{out}/{}.key", names[0]);
-        if tls.console {
-            // Already the chain: the leaf, then its issuer (the bundle's
-            // first certificate only), then `CHAIN`'s CAs.
-            let owner = Some(("root", tls.owner));
-            ctx.copy(&crt, tls.cert, owner, 0o644)?;
-            ctx.copy(&key, tls.key, owner, 0o640)?;
-        } else {
-            ctx.copy(&crt, tls.cert, None, 0o644)?;
-            ctx.copy(&key, tls.key, Some((tls.owner, tls.owner)), 0o600)?;
-        }
+        ctx.copy(&crt, tls.cert, None, 0o644)?;
+        ctx.copy(&key, tls.key, Some((tls.owner, tls.owner)), 0o600)?;
     }
-    if any {
+    if staged {
         remove_stage(ctx)?;
+    }
+    if let Some(tls) = web {
+        let made = platform_pki::self_signed_server(&names, chrono::Utc::now())
+            .map_err(|error| format!("web certificate: {error:?}"))?;
+        let owner = Some(("root", tls.owner));
+        ctx.put(tls.key, made.key_pem.as_bytes(), owner, 0o640)?;
+        ctx.put(tls.cert, made.cert_pem.as_bytes(), owner, 0o644)?;
     }
     if let (Some(tls), None) = (console, &broken) {
         units.extend(pki_console::install(ctx, tls.cert, tls.key, tls.owner)?);

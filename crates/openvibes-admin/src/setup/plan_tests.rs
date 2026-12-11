@@ -287,3 +287,25 @@ fn a_plan_without_its_port_keys_is_from_an_older_version() {
     let plan = args(&[Component::Ingest], "a", &[]).plan(None).unwrap();
     assert!(!lacks_ports(&toml::to_string(&plan).unwrap()));
 }
+
+/// Decision #743: a new install takes no CA choice; a host with its CA
+/// keeps the one its plan has.
+#[test]
+fn a_new_install_refuses_your_own_ca_and_a_root_key_file() {
+    let root = temp("new-ca");
+    let mut careful = args(&[Component::Ingest], "a.example.com", &[]);
+    careful.ca = CaMode::Careful;
+    let careful = careful.plan(None).unwrap();
+    assert!(careful.new_install_ca(&root).is_err());
+    let mut key = args(&[Component::Ingest], "a.example.com", &[]);
+    key.root_key_out = Some("/media/usb/root.key".into());
+    assert!(key.plan(None).unwrap().new_install_ca(&root).is_err());
+    let mut import = args(&[Component::Ingest], "a.example.com", &[]);
+    import.ca = CaMode::Import;
+    assert!(import.plan(None).unwrap().new_install_ca(&root).is_ok());
+    let quick = args(&[Component::Ingest], "a.example.com", &[]);
+    assert!(quick.plan(None).unwrap().new_install_ca(&root).is_ok());
+    std::fs::create_dir_all(root.join("etc/openvibes/pki")).unwrap();
+    std::fs::write(root.join("etc/openvibes/pki/root.crt"), "x").unwrap();
+    assert!(careful.new_install_ca(&root).is_ok());
+}

@@ -143,9 +143,9 @@ wrong=$(in_c 'find /etc/openvibes /var/lib/openvibes-* /var/lib/pgsql -nouser -o
 [[ -z $wrong ]] || fail "files with no owner on the volumes: $wrong"
 failed=$(in_c 'systemctl list-units --failed --no-legend --plain')
 [[ -z $failed ]] || fail "failed units after the restart: $failed"
-# TLS checks the new name against the platform's own root (the console may
+# TLS checks the new name against the self-signed web certificate (the console may
 # answer 421 to it; only the handshake matters here).
-in_c 'curl -sS -o /dev/null --cacert /etc/openvibes/pki/root.crt --resolve ov-e2e.test:443:127.0.0.1 https://ov-e2e.test/' \
+in_c 'curl -sS -o /dev/null --cacert /etc/openvibes/tls/console-chain.pem --resolve ov-e2e.test:443:127.0.0.1 https://ov-e2e.test/' \
     || fail "the console's certificate does not have the new name"
 wait_for "ingest listens on the new port" 60 'ss -ltnH "sport = :18500" | grep -q .'
 [[ $("$engine" logs "$C" 2>&1) == *'ingest port moved from 18423 to 18500'* ]] || fail "the log does not say agents still call the old ingest port"

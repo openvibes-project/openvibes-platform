@@ -12,7 +12,7 @@
 
 use std::path::PathBuf;
 
-use platform_host::{Host, StepState};
+use platform_host::Host;
 use platform_pki::{Chain, KeyInfo, ServerCert};
 use ratatui::{
     Frame,
@@ -21,12 +21,10 @@ use ratatui::{
 };
 use zeroize::{Zeroize, Zeroizing};
 
-use super::{Install, Stage, Which};
+use super::{Install, Which};
 use crate::tui::{
     app::App,
-    ca_request::sentence,
-    nav::Screen,
-    run::{Bundle, Call, Kind, Work},
+    run::{Bundle, Call},
     ui::{
         bar::Bar,
         frame,
@@ -36,8 +34,6 @@ use crate::tui::{
     },
 };
 
-pub(super) const HELP: &str =
-    "Paste or pick the certificate and its key, or a .p12 with its password.";
 pub(super) const PASTE_NOTE: &str =
     "Our intermediate first, then each CA above it, ending with the root.";
 pub(super) const SERVER_NOTE: &str = "The console's certificate first, then the CAs above it.";
@@ -187,28 +183,6 @@ impl Install {
         })
     }
 
-    /// The help line on step 3's rows 3 to 5.
-    pub(super) fn import_help(&self, row: usize) -> String {
-        if let Some(hint) = self.p12_hint() {
-            return hint;
-        }
-        match &self.imported {
-            None if row == KEY => KEY_FIRST.into(),
-            _ if row == NEXT => "Go on to the ports.".into(),
-            _ => HELP.into(),
-        }
-    }
-
-    /// The bar on step 3's rows 3 to 5.
-    pub(super) fn import_bar(&self, row: usize) -> Bar {
-        match row {
-            CERT => Bar::keys(&[("Enter", "Open")]),
-            KEY if self.imported.is_some() => Bar::keys(&[("Enter", "Open")]),
-            NEXT if self.both_added() => Bar::keys(&[("Enter", "Next")]),
-            _ => Bar::keys(&[]),
-        }
-    }
-
     /// "Its password" in the bar, while it is asked.
     pub(super) fn secret_bar(&self) -> Option<Bar> {
         let prompt = self.secret.as_ref()?;
@@ -293,57 +267,4 @@ pub(super) fn draw_how<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>, 
         _ => {}
     }
     frame.render_widget(Paragraph::new(lines), area);
-}
-
-impl<H: Host> App<H> {
-    /// Enter on step 3's rows 3 to 5.
-    pub(super) fn import_row_key(&mut self, row: usize) {
-        // The rows check an intermediate here, never the console's own.
-        self.install.server = None;
-        match row {
-            CERT => self.nav.go(Screen::Install(Stage::Add(Which::Cert))),
-            KEY if self.install.imported.is_some() => {
-                self.nav.go(Screen::Install(Stage::Add(Which::Key)))
-            }
-            NEXT => return self.import_next(),
-            _ => return,
-        }
-        self.install.error = None;
-    }
-
-    /// The helper takes the import (once; again after a refusal or a
-    /// cancelled password), then Next goes to the ports.
-    pub(super) fn import_next(&mut self) {
-        if self.install.import_done.is_some() {
-            return self.next_step(super::steps::CERTS);
-        }
-        let Some(call) = self.install.import_call() else {
-            return;
-        };
-        self.install.error = None;
-        self.begin(Work::new(Kind::Ca { accept: true }, vec![call]), 0);
-    }
-
-    /// `ca-import` ended: `imported<TAB>…`, or why the helper refused.
-    pub(super) fn import_ended(&mut self) {
-        let Some(run) = &mut self.run else { return };
-        // Sent or not, no copy of the key stays in the run.
-        run.work.wipe();
-        let install = &mut self.install;
-        match &run.states[0] {
-            Some(StepState::Done(out)) if out.starts_with("imported\t") => {
-                install.import_done = Some(out.trim_end().to_owned());
-                install.error = None;
-                install.forget_key();
-                if self.nav.screen == Screen::Install(Stage::Step(super::steps::CERTS)) {
-                    self.nav.row = NEXT;
-                }
-            }
-            Some(StepState::Done(out)) => {
-                install.error = Some(format!("Unexpected helper output: {}", out.trim()));
-            }
-            Some(state) if !state.finished() => install.error = Some(sentence(state.detail())),
-            _ => {}
-        }
-    }
 }

@@ -316,6 +316,7 @@ pub fn run(command: &HelperCommand) -> ExitCode {
         Verb::SetupPlan(plan) => match crate::setup::lock(Path::new("/")).and_then(|lock| {
             // Ports the new plan leaves are closed once the run is ready (#69).
             // A 0.1.1 plan has no port fields: the ports in use, not defaults.
+            plan.new_install_ca(Path::new("/"))?;
             if let Ok((old, _)) = crate::setup::plan::Plan::load_filled(Path::new("/")) {
                 crate::setup::ports::remember_moved(Path::new("/"), &old, &plan)?;
             }

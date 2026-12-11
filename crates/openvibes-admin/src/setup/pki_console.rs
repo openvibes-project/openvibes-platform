@@ -15,7 +15,7 @@ pub(crate) const OWN_CERT: &str = platform_host::OWN_CONSOLE_CERT;
 pub(crate) const OWN_KEY: &str = "/etc/openvibes/tls/console-own.key";
 
 const AGAIN: &str = "use your own certificate again in Maintenance › Certificates, or go back \
-                     to the platform's";
+                     to self-signed";
 
 /// The console uses your own certificate. Either file is enough: half a
 /// pair fails `checked` with a sentence instead of being replaced quietly.
@@ -26,7 +26,7 @@ pub(super) fn own<R: Runner>(ctx: &Ctx<R>) -> bool {
 /// Your pair cannot be used (and nothing then touches the console's).
 pub(super) const MISMATCH: &str = "The console's own certificate and key do not match: use your \
                                    own certificate again in Maintenance › Certificates, or go \
-                                   back to the platform's.";
+                                   back to self-signed.";
 
 /// Your pair can be installed: both files there and the key the
 /// certificate's. Its dates and names are not checked: you renew it, and

@@ -116,7 +116,13 @@ fn careful<R: Runner>(ctx: &Ctx<R>, root: &str) -> Result<(), String> {
 /// copy lives in tmpfs and the caller removes the stage.
 fn quick<R: Runner>(ctx: &Ctx<R>, root: &str, root_key: Option<&str>) -> Result<(), String> {
     let mismatch = || NOT_THE_KEY;
-    let key = ctx.read(root_key.ok_or_else(mismatch)?)?;
+    // Since Decision #743 the key is kept on this host; an older install's
+    // was written out and is picked.
+    let key = match root_key {
+        Some(path) => ctx.read(path)?,
+        None if ctx.exists(pki::ROOT_KEY) => ctx.read(pki::ROOT_KEY)?,
+        None => return Err(mismatch().into()),
+    };
     Issuer::load(root, &key).map_err(|_| mismatch())?;
     pki::fresh_stage(ctx)?;
     // Root's, as `ca init-root` makes it at install: only root reads the key.
@@ -181,7 +187,7 @@ fn run<R: Runner>(ctx: &Ctx<R>, root_key: Option<&str>) -> Result<String, String
         None
     };
     let expires = platform_pki::not_after(&new).map_err(|e| message(&e))?;
-    finished(ctx, &mut done, "Making the new intermediate");
+    finished(ctx, &mut done, "Making the new agent CA");
 
     // Recorded first: the import checks it once more before anything on
     // disk changes.

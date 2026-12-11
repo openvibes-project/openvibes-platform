@@ -49,17 +49,6 @@ use super::{
 };
 use crate::setup::{plan::Component, ports, request::RequestState};
 
-/// Who signs the platform's CA.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Ca {
-    /// Your own CA signs the intermediate (`--ca careful`).
-    Own,
-    /// A finished intermediate and its key from your PKI (`--ca import`).
-    Import,
-    /// OpenVIBES makes its own root (`--ca quick`).
-    OpenVibes,
-}
-
 /// The two certificates "Your own CA" adds, and the certificate and key
 /// Import from your PKI adds.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -88,11 +77,6 @@ pub struct Install {
     pub hostname: String,
     /// Other names, comma separated.
     pub sans: String,
-    pub ca: Ca,
-    /// Whether the person picked a CA choice (#563): none is pre-selected,
-    /// and Next waits for one. A resumed plan and Quick install count.
-    pub ca_chosen: bool,
-    pub root_key_out: String,
     pub console_port: String,
     pub ingest_port: String,
     pub distribution_port: String,
@@ -159,9 +143,6 @@ impl Install {
         Install {
             hostname,
             sans: String::new(),
-            ca: Ca::Own,
-            ca_chosen: false,
-            root_key_out: fields::default_root_key(home.as_deref()),
             home,
             origin: Stage::Step(steps::REVIEW),
             proposed: [None, None, None],
@@ -218,15 +199,8 @@ impl Install {
         {
             args.extend(["--san".into(), san.into()]);
         }
-        let ca = match self.ca {
-            Ca::Own => "careful",
-            Ca::Import => "import",
-            Ca::OpenVibes => "quick",
-        };
-        args.extend(["--ca".into(), ca.into()]);
-        if self.ca == Ca::OpenVibes && !self.root_key_out.trim().is_empty() {
-            args.extend(["--root-key-out".into(), self.root_key_out.trim().into()]);
-        }
+        // Decision #743: the install asks nothing about the CA.
+        args.extend(["--ca".into(), "quick".into()]);
         args.extend([
             "--console-port".into(),
             self.console_port.trim().into(),

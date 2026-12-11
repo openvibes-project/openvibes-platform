@@ -729,12 +729,14 @@ mode). Forward to `https://HOST:CONSOLE_PORT` (the console port from
 Maintenance › Ports and addresses) and keep the `Host` header as the
 browser sent it. This works at any console port: the console takes a
 certificate name without the port as well. Put the name the proxy serves
-under Maintenance › Certificates › Names, so the console takes requests for
-it (any other `Host` gets the 421 page) and its certificate covers it; or
-give the console your own certificate for that name (Maintenance ›
-Certificates › Console certificate). Without your own, the proxy connects
-to the console's platform-issued certificate: make it trust
-`/etc/openvibes/pki/root.crt`, or turn its upstream verification off. Turn response buffering off for `/api/v1/agents/events`
+under Maintenance › Certificates › Agent names, so the console takes
+requests for it (any other `Host` gets the 421 page) and its certificate
+covers it; or give the console your own certificate for that name
+(Maintenance › Certificates › Web certificate). Without your own, the proxy
+connects to the console's self-signed certificate (Decision #743): make it
+trust `/etc/openvibes/tls/console-chain.pem` itself (0644; made again 30
+days before its end or when the names change, so copy it again then), or
+turn its upstream verification off. Turn response buffering off for `/api/v1/agents/events`
 (server-sent events: a buffering proxy holds live agent presence back). The
 console sends HSTS itself; the proxy need not add it.
 

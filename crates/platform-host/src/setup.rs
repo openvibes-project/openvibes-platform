@@ -348,7 +348,7 @@ pub enum Privileged<'a> {
     /// `console-cert-set`: the console's own certificate and key, on stdin
     /// (never argv); journalled as `console-cert-set <OWN_CERT>`.
     ConsoleCertSet(&'a Secret),
-    /// `console-cert-reset`: back to the platform's own console certificate.
+    /// `console-cert-reset`: back to a self-signed console certificate.
     ConsoleCertReset,
     /// `os-check`: `dnf check-update` and friends; prints
     /// `done<TAB>TOTAL<TAB>SECURITY<TAB>RESTART`.

@@ -24,7 +24,7 @@ use crate::{
 const ROOT: &str = "/etc/openvibes/pki/root.crt";
 const NOTE: &str = "    Needs the root key kept offline at install. Nothing changes until Replace.";
 const STEPS: [&str; 4] = [
-    "Making the new intermediate",
+    "Making the new agent CA",
     "Trusting the old and the new one",
     "Issuing the server certificates",
     "Restarting the services",
@@ -54,14 +54,14 @@ fn quick_body(rows: &[(&str, String)], row: usize, line: &str, bar: &str) -> Str
     if !line.is_empty() {
         lines.extend([String::new(), format!("    {line}")]);
     }
-    framed("Replace the intermediate", lines, bar)
+    framed("Replace the agent CA", lines, bar)
 }
 
 /// The step list when every step is done, and the result line.
 fn done_body(steps: &[&str], result: &str) -> String {
     let mut lines: Vec<String> = steps.iter().map(|s| format!("    ✓ {s}")).collect();
     lines.extend([String::new(), format!("    ✓ {result}")]);
-    framed("Replacing the intermediate", lines, "  Enter  Back")
+    framed("Replacing the agent CA", lines, "  Enter  Back")
 }
 
 #[test]
@@ -115,7 +115,7 @@ fn replace_quick_wrong_key_then_right_key_then_runs() {
     let key = usb.join("openvibes-root.key").display().to_string();
     let right = [
         ("Root key file", "✓ ~/openvibes-root.key".to_owned()),
-        ("Replace", "a new intermediate, signed here".into()),
+        ("Replace", "a new agent CA, signed here".into()),
     ];
     let green = "✓ The key matches the OpenVIBES root on this host.";
     assert_eq!(body(&app), quick_body(&right, 1, green, &keys("Replace")));
@@ -153,6 +153,48 @@ fn replace_quick_wrong_key_then_right_key_then_runs() {
     assert_eq!(app.nav.screen, Screen::Maint(Page::Certificates));
     let date = until.format("%Y-%m-%d").to_string();
     assert_eq!(body(&app), page_body(&ours(&pems, Some(&date)), true, 0));
+}
+
+/// #744 noca3.py: the root key kept on this host (Decision #743), so
+/// Replace the agent CA picks nothing and the key is not put away after.
+#[test]
+fn replace_quick_with_the_kept_root_key_needs_no_file() {
+    let (pems, root) = pki(10);
+    let mut app = app_with(pems);
+    put(&app, ROOT, &root.cert_pem);
+    put(&app, "/etc/openvibes/pki/root.key", &root.key_pem);
+    app.host.answers.borrow_mut().push_back(replaced(0));
+    app.open_page(Page::Certificates);
+    app.key(Key::Down);
+    let text = screen(&app);
+    assert!(
+        text.contains("  ▸ Replace the agent CA       a new one, signed here"),
+        "{text}"
+    );
+    app.key(Key::Enter);
+    assert_eq!(app.nav.screen, Screen::Maint(Page::Replace));
+    let mut lines = vec![
+        "    Nothing changes until Replace.".to_owned(),
+        String::new(),
+    ];
+    lines.extend(menu(
+        &[
+            ("Root key", "✓ kept on this host".to_owned()),
+            ("Replace", "a new agent CA, signed here".into()),
+        ],
+        1,
+    ));
+    let want = framed("Replace the agent CA", lines, &keys("Replace"));
+    assert_eq!(body(&app), want);
+    app.key(Key::Enter);
+    assert!(app.question.as_ref().is_some_and(|(_, yes)| *yes));
+    app.key(Key::Enter);
+    type_text(&mut app, "pw");
+    app.key(Key::Enter);
+    // The helper takes the kept key itself.
+    assert_eq!(calls(&app), ["ca-replace"]);
+    let done = "Replaced · agents move over in 30 days";
+    assert_eq!(body(&app), done_body(&STEPS, done));
 }
 
 /// Your own CA's page with the request made (the password given).
@@ -195,7 +237,7 @@ fn replace_own_ca_paste_then_replace() {
         ]
     };
     let mut lines = vec![
-        "    The same steps as at install. Nothing changes until Replace.".to_owned(),
+        "    Your CA signs the request. Nothing changes until Replace.".to_owned(),
         String::new(),
     ];
     lines.extend(menu(
@@ -203,7 +245,7 @@ fn replace_own_ca_paste_then_replace() {
         1,
     ));
     let want = framed(
-        "Replace the intermediate",
+        "Replace the agent CA",
         lines,
         &keys("Add the signed certificate"),
     );
@@ -340,9 +382,9 @@ fn replace_shows_the_step_running_and_where_it_failed() {
     let app = quick_replacing(None, &format!("{}\n{}\n", STEPS[0], STEPS[1]));
     let text = screen(&app);
     for want in [
-        "    ✓ Making the new intermediate",
+        "    ✓ Making the new agent CA",
         "    ✓ Trusting the old and the new one",
-        " Issuing the server certificates  ingest, distribution, console",
+        " Issuing the server certificates  ingest, distribution",
         "    · Restarting the services",
         "Step 3 of 4: Issuing the server certificates",
     ] {
@@ -355,7 +397,7 @@ fn replace_shows_the_step_running_and_where_it_failed() {
     let app = quick_replacing(Some(failed), &format!("{}\n{}\n", STEPS[0], STEPS[1]));
     let text = screen(&app);
     for want in [
-        "    ✓ Making the new intermediate",
+        "    ✓ Making the new agent CA",
         "    ✓ Trusting the old and the new one",
         "    ✗ Issuing the server certificates",
         "    · Restarting the services",

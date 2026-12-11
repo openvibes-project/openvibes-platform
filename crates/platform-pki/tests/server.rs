@@ -1,7 +1,10 @@
 //! The console's own certificate: what it must be, and which names it covers.
 
 use chrono::{DateTime, TimeZone, Utc};
-use platform_pki::{PkiError, ServerCertError, check_server_cert, check_server_key, covers};
+use platform_pki::{
+    PkiError, ServerCertError, WEB_DAYS, check_server_cert, check_server_key, covers, is_ca,
+    not_after, self_signed_server, subject_alt_names, verify_signed_by,
+};
 
 const ISSUING: &str = include_str!("fixtures/issuing.crt");
 const ROOT: &str = include_str!("fixtures/root.crt");
@@ -163,4 +166,26 @@ fn a_malformed_ip_name_is_refused() {
     let pem = format!("-----BEGIN CERTIFICATE-----\n{b64}\n-----END CERTIFICATE-----\n");
     let result = check_server_cert(&pem, &names(&["console.lan"]), now());
     assert_eq!(result.unwrap_err(), ServerCertError::InvalidPem);
+}
+
+/// Decision #743: the default web certificate is self-signed, covers the
+/// names and addresses, is no CA, lasts `WEB_DAYS` and passes the console's
+/// own-certificate checks with its key.
+#[test]
+fn a_self_signed_web_certificate_covers_its_names() {
+    let wanted = names(&["openvibes-va.lime.lab", "10.0.0.229"]);
+    let made = self_signed_server(&wanted, now()).unwrap();
+    assert!(verify_signed_by(&made.cert_pem, &made.cert_pem).is_ok());
+    assert!(!is_ca(&made.cert_pem).unwrap());
+    assert_eq!(
+        subject_alt_names(&made.cert_pem).unwrap(),
+        ["openvibes-va.lime.lab", "10.0.0.229"]
+    );
+    assert_eq!(
+        not_after(&made.cert_pem).unwrap(),
+        now() + chrono::Duration::days(WEB_DAYS)
+    );
+    let cert = check_server_cert(&made.cert_pem, &wanted, now()).unwrap();
+    assert!(check_server_key(&cert, &made.key_pem).is_ok());
+    assert!(covers(&made.cert_pem, "10.0.0.229"));
 }

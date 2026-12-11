@@ -1,10 +1,11 @@
-//! Maintenance › Certificates as certs2.py, certs4a.py and certs4c.py show
-//! it: automatic renewal, the console's, the intermediate, the previous one
-//! while agents move over. Split from `certs_tests.rs` (size).
+//! Maintenance › Certificates as certs2.py, certs4a.py, certs4c.py and
+//! #744 noca3.py show it: automatic renewal, the agent CA, the previous
+//! one while agents move over, the web certificate. Split from
+//! `certs_tests.rs` (size).
 
 use chrono::{Duration, Utc};
 
-use super::certs_tests::{app_with, pems, plan_text};
+use super::certs_tests::{WEB, app_with, pems, plan_text};
 use crate::tui::{
     app::{App, Key},
     maint::Page,
@@ -75,13 +76,13 @@ pub(super) fn page_body(rows: &[(&str, String)], quick: bool, row: usize) -> Str
     lines.push(String::new());
     lines.extend(menu(
         &[
-            ("Names", "add or remove a name agents use".into()),
-            ("Replace the intermediate", replace.into()),
-            ("Console certificate", "use your own".into()),
+            ("Agent names", "add or remove a name agents use".into()),
+            ("Replace the agent CA", replace.into()),
+            ("Web certificate", "use your own".into()),
         ],
         row,
     ));
-    let enter = ["Names", "Replace the intermediate", "Console certificate"][row];
+    let enter = ["Agent names", "Replace the agent CA", "Web certificate"][row];
     framed("Certificates", lines, &keys(enter))
 }
 
@@ -95,42 +96,48 @@ fn certificates_page_own_ca_matches_certs2() {
     app.key(Key::Down);
     let rows = [
         (
-            "Agents",
+            "Agent certificates",
             format!("renewed automatically · next {}", day(50)),
         ),
-        ("Console", PLATFORM.into()),
-        ("Names", "limebox.lan, 192.168.1.10".into()),
+        ("Agent names", "limebox.lan, 192.168.1.10".into()),
         (
-            "Intermediate",
+            "Agent CA",
             format!("signed by OpenVIBES Root CA · until {until}"),
         ),
+        ("Web certificate", web_row(&app.host.pems)),
     ];
     assert_eq!(body(&app), page_body(&rows, false, 1));
 }
 
-/// The Console row while the console uses the platform's certificate.
-pub(super) const PLATFORM: &str = "from the platform · renewed with the agents";
+/// The Web certificate row of `pems`' self-signed one.
+pub(super) fn web_row(pems: &[(&str, String)]) -> String {
+    let (_, web) = pems.iter().find(|(p, _)| *p == WEB).unwrap();
+    let end = platform_pki::not_after(web).unwrap();
+    format!("self-signed · until {}", end.format("%Y-%m-%d"))
+}
 
 /// The rows of certs4c.py `OURS` for these certificates (certs2.py's
 /// Root key row is not there: the action says the key is needed).
 pub(super) fn ours(pems: &[(&str, String)], previous: Option<&str>) -> Vec<(&'static str, String)> {
     let mut rows = vec![
         (
-            "Agents",
+            "Agent certificates",
             format!("renewed automatically · next {}", day(50)),
         ),
-        ("Console", PLATFORM.into()),
-        ("Names", "limebox.lan, 192.168.1.10".into()),
+        ("Agent names", "limebox.lan, 192.168.1.10".into()),
         (
-            "Intermediate",
+            "Agent CA",
             format!("signed by the OpenVIBES root · until {}", int_until(pems)),
         ),
     ];
     if let Some(until) = previous {
         rows.push((
-            "Previous intermediate",
+            "Previous agent CA",
             format!("trusted until {until}, as agents move over"),
         ));
+    }
+    if pems.iter().any(|(p, _)| *p == WEB) {
+        rows.push(("Web certificate", web_row(pems)));
     }
     rows
 }
@@ -146,7 +153,7 @@ fn certificates_page_ours_matches_certs2() {
 }
 
 /// Writes `text` at `path` under the app's root.
-pub(super) fn put(app: &App<SetupHost>, path: &str, text: &str) {
+pub(in crate::tui) fn put(app: &App<SetupHost>, path: &str, text: &str) {
     let path = app.root.join(path.trim_start_matches('/'));
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, text).unwrap();
@@ -190,9 +197,9 @@ fn renewal_due_today_and_failing_texts() {
     // 20 days left: past the renewal date, more than 14 left.
     let mut app = app_with(pems(70));
     app.open_page(Page::Certificates);
-    assert!(screen(&app).contains("Agents                     renewed automatically · due today"));
+    assert!(screen(&app).contains("Agent certificates         renewed automatically · due today"));
     // 10 days left: the timer has not managed it.
     let mut app = app_with(pems(80));
     app.open_page(Page::Certificates);
-    assert!(screen(&app).contains("Agents                     renewal is failing · see Status"));
+    assert!(screen(&app).contains("Agent certificates         renewal is failing · see Status"));
 }

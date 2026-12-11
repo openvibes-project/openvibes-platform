@@ -542,8 +542,10 @@ names need quotes (`GRANT … TO "openvibes-ingest"`).
 ## Renewing the server certificate
 
 A server certificate lasts 90 days and renews itself: `openvibes-certificates.timer`
-runs daily and reissues the ingest, distribution and console certificates
-once one has under 30 days left (the Setup `certificates` step, started as
+runs daily and reissues the ingest and distribution certificates (the
+agent CA's) once one has under 30 days left, and the console's self-signed
+web certificate (397 days, Decision #743) once it has under 30 days left
+or the names changed (the Setup `certificates` step, started as
 `openvibes-admin helper certificates-renew`; the services restart to read
 the new files). Nothing is done by hand. To see what it did:
 
@@ -556,7 +558,8 @@ another Setup run in progress says so and tries again the next day; one
 that cannot read `/etc/openvibes/setup.toml` fails and says why. The
 console's `console-chain.pem` is 0644 (the package's `%post` fixes an older
 0640 one): the TUI reads its expiry without root.
-With your own console certificate (Maintenance › Certificates) it is kept
+With your own web certificate (Maintenance › Certificates › Web
+certificate) it is kept
 as `/etc/openvibes/tls/console-own.crt` (0644) and `console-own.key` (0600
 root); the step copies them to `console-chain.pem` and `console-key.pem`
 and the timer never renews it: you do, before it ends. The agents'
@@ -565,22 +568,24 @@ with the rest of `/etc/openvibes/tls`.
 
 ## Replacing the intermediate CA
 
-The intermediate lasts 2 years, and every agent certificate it issues expires
-no later than it does. Status warns once it has under 60 days left. Replace
-it with **Replace the intermediate** in the TUI (`openvibes-admin helper
+The intermediate (the agent CA) lasts 2 years, and every agent certificate
+it issues expires no later than it does. Status warns once it has under 60
+days left. Replace it with **Replace the agent CA** in the TUI (`openvibes-admin helper
 ca-replace`, password-gated like the other Setup verbs):
 
 1. **New intermediate:** with your own CA, make the request and add the
-   signed certificate and your CA's certificate as at install (`ca-request`,
+   signed certificate and your CA's certificate (`ca-request`,
    `ca-accept`): the CA that signed it, then each CA above it up to the
    root. The TUI keeps this host's `root.crt` and `chain.crt` for that, or
    they can be added again when another CA under the same root signs. The
-   root must be this host's, since agents trust only that one. With OpenVIBES' own CA, pick the root key
-   kept at install (`--root-key PATH`): it must be the key of this host's
-   root, and its copy lives only in `/run/openvibes-ca` (tmpfs) while the
-   new intermediate is signed, removed whatever happens. With an
-   intermediate imported from your PKI, add the next one and its key as at
-   install (`ca-import`): it must be under the same root, since agents
+   root must be this host's, since agents trust only that one. With OpenVIBES' own CA, the root key kept on
+   the host (`/etc/openvibes/pki/root.key`, 0600 root, Decision #743) is
+   used, nothing to pick; a host set up before that picks the root key file
+   kept at install (`--root-key PATH`). Either must be the key of this
+   host's root, and its copy lives only in `/run/openvibes-ca` (tmpfs)
+   while the new intermediate is signed, removed whatever happens. With an
+   intermediate imported from your PKI, add the next one and its key
+   (`ca-import`): it must be under the same root, since agents
    trust only that one ("Replace: under NEW, not INSTALLED, so agents
    would stop trusting this host. Ask for one under the same root."), and
    not the one already in use. The TUI checks both before asking; only
@@ -603,8 +608,9 @@ ca-replace`, password-gated like the other Setup verbs):
    two-level PKI); the previous chain is kept as `chain.crt.old` only
    until the swap is final, to put it back on failure, since the server
    certificates are issued again at once.
-3. **Issue:** the ingest, distribution and console certificates are issued
-   again from the new intermediate and the services restart. If that
+3. **Issue:** the ingest and distribution certificates are issued again
+   from the new intermediate and the services restart; the console's web
+   certificate is self-signed and stays as it is. If that
    fails, run Repair in Maintenance: the old certificates stay valid until
    then, and Repair reissues every one not signed by the new intermediate.
 4. **Agents move over by themselves:** each renews at two thirds of its

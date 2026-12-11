@@ -118,7 +118,19 @@ fn a_stale_staging_directory_is_replaced() {
     );
     let state = run_step(&fake.ctx(&plan(&[Ingest])), Step::Ca);
     assert!(matches!(state, StepState::Done(_)), "{state:?}");
-    assert!(state.detail().contains("root key deleted"), "{state:?}");
+    // Decision #743: the root key stays on this host, for root only.
+    assert!(
+        state
+            .detail()
+            .contains("root key kept in /etc/openvibes/pki/root.key"),
+        "{state:?}"
+    );
+    let key = fake.root.join("etc/openvibes/pki/root.key");
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(
+        std::fs::metadata(key).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
 }
 
 #[test]
@@ -247,11 +259,20 @@ fn certificates_are_issued_for_every_name_and_installed() {
         ]
     );
     assert_eq!(fake.text("/etc/openvibes/tls/ingest.crt"), "ingest CERT\n");
-    // As issued: `ca issue-server` writes the leaf, then its issuer.
+    // Decision #743: the web certificate is self-signed, apart from the
+    // agent CA, for the same names.
+    let web = fake.text("/etc/openvibes/tls/console-chain.pem");
+    assert!(platform_pki::verify_signed_by(&web, &web).is_ok());
     assert_eq!(
-        fake.text("/etc/openvibes/tls/console-chain.pem"),
-        "console CERT\n"
+        platform_pki::subject_alt_names(&web).unwrap(),
+        ["platform.example.com", "10.0.0.5", "localhost", "127.0.0.1"]
     );
+    let from_agent_ca = fake
+        .calls
+        .borrow()
+        .iter()
+        .any(|call| call.iter().any(|a| a == "/run/openvibes-ca/console"));
+    assert!(!from_agent_ca, "the agent CA issued the web certificate");
     use std::os::unix::fs::PermissionsExt;
     let mode = |abs: &str| {
         std::fs::metadata(fake.root.join(abs.trim_start_matches('/')))
@@ -322,6 +343,16 @@ pub(super) fn certificate(names: &[&str], days_left: i64) -> String {
     let issued = now - chrono::Duration::days(90 - days_left);
     let names: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();
     issuer.issue_server(&names, issued).unwrap().cert_pem
+}
+
+/// The self-signed web certificate for NAMES, valid until NOW + DAYS.
+pub(super) fn web_certificate(names: &[&str], days_left: i64) -> String {
+    let now = chrono::Utc::now();
+    let made = now - chrono::Duration::days(platform_pki::WEB_DAYS - days_left);
+    let names: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();
+    platform_pki::self_signed_server(&names, made)
+        .unwrap()
+        .cert_pem
 }
 
 pub(super) fn installed_certificates(fake: &Fake, names: &[&str], days_left: i64) {
@@ -430,5 +461,27 @@ fn without_ip_the_certificate_keeps_the_planned_names() {
     assert_eq!(
         names,
         ["platform.example.com", "10.0.0.5", "localhost", "127.0.0.1"]
+    );
+}
+
+/// Another run of the step (Replace, renewal of the agents') keeps a web
+/// certificate that is still good: its fingerprint never changes for the
+/// agent CA's sake, and the console is not restarted.
+#[test]
+fn a_good_web_certificate_is_kept() {
+    let fake = issuing("certs-web-kept");
+    fake.answer(&["/usr/bin/systemctl", "try-restart"], 0, "");
+    let names = ["platform.example.com", "10.0.0.5", "localhost", "127.0.0.1"];
+    let web = web_certificate(&names, 200);
+    fake.file("/etc/openvibes/tls/console-chain.pem", &web);
+    fake.file("/etc/openvibes/tls/console-key.pem", "KEY");
+    let plan = plan(&[Ingest, Console, Distribution]);
+    let state = crate::setup::pki::certificates_apply(&fake.ctx(&plan)).unwrap();
+    assert!(matches!(state, StepState::Done(_)), "{state:?}");
+    assert_eq!(fake.text("/etc/openvibes/tls/console-chain.pem"), web);
+    let restarted = fake.call(&["/usr/bin/systemctl", "try-restart"]);
+    assert!(
+        !restarted.contains(&"openvibes-console".to_owned()),
+        "{restarted:?}"
     );
 }

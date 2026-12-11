@@ -1,11 +1,12 @@
-//! Quick install (quick.py): only what OpenVIBES cannot know. The host
-//! name, other names and root key file are edited in place; everything
-//! else is the defaults (OpenVIBES's own CA, the default ports).
+//! Quick install (quick.py, #744 noca1.py): only what OpenVIBES cannot know.
+//! The host name and other names are edited in place; everything else is
+//! the defaults (OpenVIBES's own CA, never asked: Decision #743; the
+//! default ports).
 
 use platform_host::Host;
 use ratatui::{Frame, text::Line, widgets::Paragraph};
 
-use super::{Ca, Install, Stage, install_help, steps::typed_or};
+use super::{Install, Stage, install_help, steps::typed_or};
 use crate::tui::{
     app::{App, Key},
     nav::Screen,
@@ -18,20 +19,18 @@ use crate::tui::{
     },
 };
 
-const NAMES: [&str; 3] = ["Host name", "Other names", "Root key file"];
-const INSTALL: usize = 3;
-const HELP: [&str; 3] = [
-    "The name agents and your browser use to reach this host.",
-    "Other names or addresses agents may use, comma-separated.",
-    "The CA's root key: written once here, move it offline.",
+const NAMES: [&str; 2] = ["Host name", "Other names"];
+const INSTALL: usize = 2;
+const HELP: [&str; 2] = [
+    "The name agents and browsers use.",
+    "More names agents may use, comma-separated.",
 ];
 
 impl Install {
     fn field(&mut self, row: usize) -> &mut String {
         match row {
             0 => &mut self.hostname,
-            1 => &mut self.sans,
-            _ => &mut self.root_key_out,
+            _ => &mut self.sans,
         }
     }
 }
@@ -43,7 +42,6 @@ fn row<H: Host>(app: &App<H>, i: usize) -> Row {
     let (name, shown) = match i {
         0 => (NAMES[0], value(&install.hostname, "")),
         1 => (NAMES[1], value(&install.sans, "none")),
-        2 => (NAMES[2], value(&install.root_key_out, "")),
         _ => ("Install", "everything else uses the defaults".to_owned()),
     };
     Row::entry(name, &shown)
@@ -53,11 +51,7 @@ pub(super) fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
     let t = &app.theme;
     let install = &app.install;
     let bar = match (install.editing.is_some(), app.nav.row) {
-        (true, i) => Bar::edit(
-            NAMES[i.min(2)],
-            if i == 2 { "type a path" } else { "type a name" },
-            &[("Enter", "Done")],
-        ),
+        (true, i) => Bar::edit(NAMES[i.min(1)], "type a name", &[("Enter", "Done")]),
         (_, INSTALL) => Bar::keys(&[("Enter", "Install")]),
         _ => Bar::keys(&[("Enter", "Change")]),
     };
@@ -96,11 +90,10 @@ impl<H: Host> App<H> {
     pub(super) fn quick_key(&mut self, key: Key) {
         let at = self.nav.row;
         if let Some(was) = self.install.editing.clone() {
-            let lower = at < 2;
             let text = self.install.field(at);
             match key {
                 Key::Char(c) if !c.is_control() && text.len() < 253 => {
-                    text.push(if lower { c.to_ascii_lowercase() } else { c });
+                    text.push(c.to_ascii_lowercase());
                 }
                 Key::Backspace => {
                     text.pop();
@@ -123,13 +116,11 @@ impl<H: Host> App<H> {
                 self.nav.row = 0;
                 self.nav.screen = Screen::Install(Stage::Welcome);
             }
-            (Key::Enter, 0..=2) => self.install.editing = Some(self.install.field(at).clone()),
-            // A flagged field is said under the list: nothing starts.
-            (Key::Enter, INSTALL) if self.install.problem().is_none() => {
-                self.install.ca = Ca::OpenVibes;
-                self.install.ca_chosen = true;
-                self.start_install();
+            (Key::Enter, 0..INSTALL) => {
+                self.install.editing = Some(self.install.field(at).clone());
             }
+            // A flagged field is said under the list: nothing starts.
+            (Key::Enter, INSTALL) if self.install.problem().is_none() => self.start_install(),
             _ => {}
         }
     }

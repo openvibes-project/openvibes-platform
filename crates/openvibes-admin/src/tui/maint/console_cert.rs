@@ -1,10 +1,10 @@
-//! Maintenance › Certificates › Console certificate (certs4c.py #2-#11):
+//! Maintenance › Certificates › Web certificate (certs4c.py #2-#11):
 //! your own certificate for the console in the browser, through the
 //! install's Certificate and Private key rows and screens (paste, file,
 //! .p12 with its password), checked at once for one of the console's
 //! names. Use it asks, and only Yes sends them (`console-cert-set`, under
 //! the sudo password); the helper checks everything again. Once yours is
-//! in: Use a new one, or Go back to the platform's (`console-cert-reset`).
+//! in: Use a new one, or Go back to self-signed (`console-cert-reset`).
 //! The key is forgotten after the call, and when the page is left.
 
 use platform_host::{Host, StepState};
@@ -27,9 +27,9 @@ use crate::tui::{
     },
 };
 
-const NOTE: &str = "For the console in the browser only; agents keep the platform's.";
+const NOTE: &str = "For the console in the browser only; agents keep the agent CA's.";
 const SET: &str = "The console uses your certificate";
-const RESET: &str = "The console uses the platform's certificate again";
+const RESET: &str = "The console uses a self-signed certificate again";
 
 fn console_run<H: Host>(app: &App<H>) -> Option<&Run> {
     (app.run.as_ref()).filter(|r| matches!(r.work.kind, Kind::ConsoleCert { .. }))
@@ -105,7 +105,7 @@ pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
         frame,
         t,
         head,
-        Some("The console's certificate"),
+        Some("The web certificate"),
         &bar(app, &[("Enter", enter)]),
     );
     let own = app.maint.certs.own.as_deref().unwrap_or_default();
@@ -120,10 +120,7 @@ pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
     ];
     let rows = [
         Row::entry("Use a new one", "paste or pick, as before"),
-        Row::entry(
-            "Go back to the platform's",
-            "renewed automatically with the agents",
-        ),
+        Row::entry("Go back to self-signed", "renewed automatically"),
     ];
     let mut scroll = app.nav.scroll.get();
     lines.extend(list::lines(t, &rows, app.nav.row, &mut scroll, 5, 26));
@@ -206,7 +203,7 @@ impl<H: Host> App<H> {
     }
 
     /// A run ended: one result line; the key is forgotten either way. Back
-    /// on the platform's, Certificates shows it.
+    /// on a self-signed one, Certificates shows it.
     pub(super) fn console_cert_ended(&mut self) {
         let Some(run) = self
             .run

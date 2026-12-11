@@ -62,25 +62,19 @@ shell, and the first time they open on **Setup**.
 
 Setup offers **Quick install** (ingest, console, distribution,
 vulnerabilities and rules, with OpenVIBES' own CA and the default ports)
-and **Choose what to install** (four steps: names, certificates, ports,
-review; use it for your own CA or
-another SSH port). The defaults are right for a first install: enter the
+and **Choose what to install** (three steps: names, ports, review; use it
+for other ports or another SSH port). The defaults are right for a first install: enter the
 hostname the other hosts will use to reach the appliance and choose
 `Install`. Setup shows each step as it runs: packages, PostgreSQL,
 database, CA, certificates, console, services, firewall, baseline rules
 and readiness. The agent is never installed on the appliance itself. If a step fails, fix the cause and press `Enter` (Try
 again) to continue from it.
 
-**The CA's root key.** With OpenVIBES' own CA (the default), Setup writes
-the root key once to the *Root key file*, by default
-`~/openvibes-root-ca.key`, and keeps no other copy. It's the only way to
-issue a new intermediate certificate later, so copy it to offline storage,
-for example with `sftp NAME@APPLIANCE`, and then delete it from the
-appliance. Without it, a new CA means re-enrolling every agent.
-
-**Your own CA.** Choose what to install, step 2, makes a request for your
-CA to sign and also saves it as `~/openvibes-intermediate.csr`. It's
-public, and OpenVIBES removes it once the CA is installed.
+**No certificate questions.** OpenVIBES makes its own CA for the agents and
+keeps its root key on the appliance (readable by root only), so there is
+no key file to move. The console gets a self-signed certificate of its
+own. To use your own CA or one from your company's PKI later, open
+Maintenance › Certificates › Replace the agent CA.
 
 **Internet lookups (optional, off).** The assistant can look up public
 security references (level 1) and search the web through your own SearXNG
@@ -91,8 +85,9 @@ switch shows what leaves your network. See the
 The last screen shows, once:
 
 - the console address and the `admin` password: **write the password down**;
-- where the root key was written (move it offline, then delete it there);
-- what to do next: sign in, change the password, then add hosts from the
+- the console certificate's SHA-256, to check the browser's warning
+  against;
+- what to do next: sign in, set your own password, then add hosts from the
   console (Enrollment).
 
 Details: [`openvibes-admin.md`](components/openvibes-admin.md) (the Install
@@ -125,10 +120,11 @@ revoke the token under Enrollment if one leaks.
 ## 5. See it in the console
 
 Open `https://HOSTNAME` and sign in as `admin`. The browser warns about the
-certificate: it is issued by your platform's own CA. To stop the warning,
-give the console a certificate your browsers already trust: in the admin
-screens (step 3), Maintenance › Certificates › Console certificate
-(paste or pick it and its key, or a .p12). Agents keep the platform's.
+certificate: it is self-signed. Compare its SHA-256 with the one the last
+Setup screen showed, then accept it. To stop the warning, give the console
+a certificate your browsers already trust: in the admin screens (step 3),
+Maintenance › Certificates › Web certificate (paste or pick it and its
+key, or a .p12). Agents keep the agent CA's.
 
 - **Hosts:** both hosts; each host's Details say whether its threat alarms
   are on (eBPF or audit), and if not, why and the command that fixes it.

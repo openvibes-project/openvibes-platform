@@ -1,7 +1,7 @@
-//! Choose what to install (advanced.py, full_advanced.py): the steps line
-//! and steps 1, 2, 4 and 5 (Optional, Names, Ports, Review); step 3 is in
-//! `certs.rs`. Enter on Next moves on, Esc goes back a step; fields are
-//! edited in place.
+//! Choose what to install (advanced.py, #744 noca2.py): the steps line and
+//! its three steps, Names, Ports and Review; nothing about the CA (Decision
+//! #743). Enter on Next moves on, Esc goes back a step; fields are edited
+//! in place.
 
 use platform_host::Host;
 use ratatui::{
@@ -10,31 +10,27 @@ use ratatui::{
     widgets::Paragraph,
 };
 
-use super::{Ca, Install, Stage, fields};
-use crate::{
-    setup::plan::CaMode,
-    tui::{
-        app::{App, Key},
-        nav::{Nav, Screen},
-        status::wrap,
-        ui::{
-            bar::Bar,
-            frame,
-            list::{self, Row},
-            logo::Header,
-            theme::Theme,
-        },
+use super::{Install, Stage, fields};
+use crate::tui::{
+    app::{App, Key},
+    nav::{Nav, Screen},
+    status::wrap,
+    ui::{
+        bar::Bar,
+        frame,
+        list::{self, Row},
+        logo::Header,
+        theme::Theme,
     },
 };
 
-pub(super) const STEPS: [&str; 4] = ["Names", "Certificates", "Ports", "Review"];
+pub(super) const STEPS: [&str; 3] = ["Names", "Ports", "Review"];
 /// The steps, as `Stage::Step` counts them.
 pub(super) const NAMES: u8 = 0;
-pub(super) const CERTS: u8 = 1;
-pub(super) const PORTS: u8 = 2;
-pub(super) const REVIEW: u8 = 3;
-/// Review's Install row (after Names, Certificates and Ports).
-pub(super) const INSTALL_ROW: usize = 3;
+pub(super) const PORTS: u8 = 1;
+pub(super) const REVIEW: u8 = 2;
+/// Review's Install row (after Names and Ports).
+pub(super) const INSTALL_ROW: usize = 2;
 
 /// `✓ done · ● current · ○ to come`.
 fn steps_line(t: &Theme, at: u8) -> Line<'static> {
@@ -123,7 +119,6 @@ impl Install {
         match (step, row) {
             (NAMES, 0) => Some(&mut self.hostname),
             (NAMES, 1) => Some(&mut self.sans),
-            (CERTS, 3) if self.ca == Ca::OpenVibes => Some(&mut self.root_key_out),
             (PORTS, 0) => Some(&mut self.console_port),
             (PORTS, 1) => Some(&mut self.ingest_port),
             (PORTS, 2) => Some(&mut self.distribution_port),
@@ -133,19 +128,12 @@ impl Install {
     }
 
     /// #87: the choices of the `setup.toml` a first install that stopped
-    /// before its CA left, with a free root key name (looked up now: a
-    /// key written since, or kept by Remove everything, is taken).
+    /// before its CA left (its CA choice is not asked any more: the
+    /// install makes its own, Decision #743).
     pub(super) fn fill_from(&mut self, text: &str) -> Result<(), String> {
         let plan = toml::from_str::<crate::setup::plan::Plan>(text).map_err(|e| e.to_string())?;
         self.hostname = plan.hostname;
         self.sans = plan.sans.join(", ");
-        self.ca_chosen = true;
-        self.ca = match plan.ca {
-            CaMode::Careful => Ca::Own,
-            CaMode::Import => Ca::Import,
-            CaMode::Quick => Ca::OpenVibes,
-        };
-        self.root_key_out = super::fields::default_root_key(self.home.as_deref());
         self.console_port = plan.console_port.to_string();
         self.ingest_port = plan.ingest_port.to_string();
         self.distribution_port = plan.distribution_port.to_string();
@@ -159,7 +147,6 @@ impl Install {
 pub(super) fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>, at: u8) {
     match at {
         NAMES => draw_names(frame, head, app),
-        CERTS => super::certs::draw(frame, head, app),
         PORTS => super::review::draw_ports(frame, head, app),
         _ => super::review::draw_review(frame, head, app),
     }
@@ -178,9 +165,9 @@ fn draw_names<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
         })
         .err();
     let help = [
-        "The name agents and your browser use to reach this host.",
-        "Other names or addresses agents may use, comma-separated.",
-        "Go on to the certificates.",
+        "The name agents and browsers use.",
+        "More names agents may use, comma-separated.",
+        "Go on to the ports.",
     ][row.min(2)];
     let step = Step {
         at: NAMES,
@@ -212,13 +199,10 @@ pub(super) fn name_bar(editing: bool, row: usize, next_row: usize, next: &str) -
 }
 
 impl<H: Host> App<H> {
-    /// A step's keys; Certificates has its own (`certs_key`).
+    /// A step's keys.
     pub(super) fn step_key(&mut self, at: u8, key: Key) {
         if self.install.editing.is_some() {
             return self.field_key(at, key);
-        }
-        if at == CERTS {
-            return self.certs_key(key);
         }
         // The appliance's Ports has SSH under Network devices (#561).
         let ssh = at == PORTS && self.host.is_appliance();
@@ -256,7 +240,7 @@ impl<H: Host> App<H> {
             }
             (PORTS, Key::Enter, 0..=2) => self.edit(at),
             (PORTS, Key::Enter, 4) if ssh => self.edit(at),
-            (REVIEW, Key::Enter, 0..=2) => {
+            (REVIEW, Key::Enter, 0..INSTALL_ROW) => {
                 self.nav.row = 0;
                 self.nav.screen = Screen::Install(Stage::Step(row as u8));
             }
@@ -291,10 +275,9 @@ impl<H: Host> App<H> {
             self.install.editing = None;
             return;
         };
-        let max = if at == CERTS { 4096 } else { 253 };
         match key {
             Key::Char(c)
-                if !c.is_control() && text.len() < max && (at != PORTS || c.is_ascii_digit()) =>
+                if !c.is_control() && text.len() < 253 && (at != PORTS || c.is_ascii_digit()) =>
             {
                 text.push(if at == NAMES {
                     c.to_ascii_lowercase()

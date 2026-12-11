@@ -1,11 +1,12 @@
-//! Maintenance › Certificates › Replace (certs2.py #3-4, certs4a.py #2-9):
-//! a new intermediate, trusted beside the old one until agents move over
-//! (`helper ca-replace`). With your own CA the install's request, paste
-//! and file screens add the signed certificate, the root kept; when
-//! OpenVIBES made the CA, the root key file kept offline at install is
+//! Maintenance › Certificates › Replace the agent CA (certs2.py #3-4,
+//! certs4a.py #2-9, #744 noca3.py): a new intermediate, trusted beside
+//! the old one until agents move over (`helper ca-replace`). With your own
+//! CA the request, paste and file screens add the signed certificate, the
+//! root kept; when OpenVIBES made the CA, its root key is kept on this host
+//! (Decision #743), or on an older host the root key file kept offline is
 //! picked and checked here first, as the helper checks it again; an
-//! imported one comes through the install's Import rows (`import`). Replace
-//! asks, then the password, then the step list and one result line.
+//! imported one comes through the Import rows (`import`). Replace asks,
+//! then the password, then the step list and one result line.
 
 use std::path::PathBuf;
 
@@ -44,9 +45,9 @@ use crate::{
 };
 
 /// What Issuing the server certificates issues, said while it runs.
-const ISSUED: &str = "ingest, distribution, console";
+const ISSUED: &str = "ingest, distribution";
 const STEPS: [&str; 4] = [
-    "Making the new intermediate",
+    "Making the new agent CA",
     "Trusting the old and the new one",
     "Issuing the server certificates",
     "Restarting the services",
@@ -190,6 +191,20 @@ pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
         .map(|r| r.as_ref().map(|(_, name)| name));
     let (note, rows, enter, said) = if app.maint.certs.imported() {
         import::page(app)
+    } else if quick && app.maint.certs.kept_key {
+        let rows = vec![
+            Row::Entry {
+                name: vec![Span::raw("Root key")],
+                value: vec![
+                    Span::styled("✓", t.green()),
+                    Span::raw(" kept on this host"),
+                ],
+            },
+            Row::entry("Replace", "a new agent CA, signed here"),
+        ];
+        let enter = (row == 1).then_some("Replace");
+        let said = root.and_then(|r| r.err()).map(|why| Err(why.as_str()));
+        ("Nothing changes until Replace.", rows, enter, owned(said))
     } else if quick {
         let file = match &replace.key {
             None => vec![Span::styled("not added yet", t.yellow())],
@@ -210,7 +225,7 @@ pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
             Row::entry(
                 "Replace",
                 if ready {
-                    "a new intermediate, signed here"
+                    "a new agent CA, signed here"
                 } else {
                     "once the root key file is added"
                 },
@@ -243,7 +258,7 @@ pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
         });
     let keys: Vec<(&str, &str)> = enter.map(|e| ("Enter", e)).into_iter().collect();
     let bar = app.bar(busy.unwrap_or_else(|| Bar::keys(&keys)));
-    let area = frame::draw(frame, t, head, Some("Replace the intermediate"), &bar);
+    let area = frame::draw(frame, t, head, Some("Replace the agent CA"), &bar);
     let mut lines = vec![Line::raw(""), Line::styled(format!("    {note}"), t.dim())];
     let height = 2 * rows.len() as u16 + 1;
     let mut scroll = app.nav.scroll.get();
@@ -292,7 +307,8 @@ impl<H: Host> App<H> {
             return self.open_import();
         }
         if self.maint.certs.quick() {
-            self.nav.row = 0;
+            // A kept root key needs nothing picked: Replace is ready.
+            self.nav.row = usize::from(self.maint.certs.kept_key);
             return;
         }
         // Your own CA: the install's request, made again or reused, for
@@ -340,7 +356,10 @@ impl<H: Host> App<H> {
             return;
         }
         let made = self.install.request.is_some();
+        let kept = self.maint.certs.kept_key;
         match (quick, self.nav.row) {
+            (true, 1) if kept => self.ask_replace(),
+            (true, _) if kept => {}
             (true, 0) => {
                 let home = self.install.home.clone().unwrap_or_else(|| "/".into());
                 self.maint.replace.pick = Some(Browse::files_at(&home));
@@ -427,7 +446,7 @@ impl<H: Host> App<H> {
     /// A run ended: your own CA's certificate kept goes to Replace; a
     /// replacement says when agents have moved over.
     pub(super) fn replace_ended(&mut self) {
-        let quick = self.maint.certs.quick();
+        let offline = self.maint.certs.quick() && !self.maint.certs.kept_key;
         let Some(run) = self.run.as_mut() else { return };
         if matches!(run.work.kind, Kind::Replace { .. }) {
             // Sent or not, no copy of an imported key stays.
@@ -455,7 +474,7 @@ impl<H: Host> App<H> {
                     let days = (until - Utc::now().date_naive()).num_days() - 1;
                     *done = format!("Replaced · agents move over in {days} days");
                 }
-                if quick {
+                if offline {
                     done.push_str(" · put the key offline again");
                 }
             }

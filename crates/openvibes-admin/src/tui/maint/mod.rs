@@ -9,9 +9,9 @@ pub mod backup;
 mod backup_tests;
 mod certs;
 #[cfg(test)]
-mod certs_page_tests;
+pub(in crate::tui) mod certs_page_tests;
 #[cfg(test)]
-mod certs_tests;
+pub(in crate::tui) mod certs_tests;
 mod console_cert;
 #[cfg(test)]
 mod console_cert_tests;

@@ -1,17 +1,13 @@
-//! Choose what to install (advanced.py, full_advanced.py): the steps line,
-//! Optional, Names, Ports, Review, and where Esc goes. The Certificates
-//! step is in `certs_tests.rs`.
+//! Choose what to install (advanced.py, #744 noca2.py): the steps line,
+//! Names, Ports, Review, and where Esc goes; no CA step (Decision #743).
 
 use platform_host::{HostError, StepState};
 
-use super::{Ca, Stage};
-use crate::{
-    setup::request::RequestState,
-    tui::{
-        app::{App, Key},
-        nav::Screen,
-        script_host::{PLAN, SetupHost, app_taken, app_with_plan, fresh_app, screen, type_text},
-    },
+use super::Stage;
+use crate::tui::{
+    app::{App, Key},
+    nav::Screen,
+    script_host::{PLAN, SetupHost, app_taken, app_with_plan, fresh_app, screen, type_text},
 };
 
 /// `app` at step `step` (0..=4) of Choose what to install, its first row.
@@ -71,18 +67,12 @@ pub(super) fn folder(name: &str) -> Folder {
 
 #[test]
 fn steps_line_marks_done_current_to_come() {
-    let text = screen(&steps(super::steps::CERTS));
-    assert!(text.contains("· Install › Certificates"), "{text}");
-    assert!(
-        text.contains("✓ Names  ● Certificates  ○ Ports  ○ Review"),
-        "{text}"
-    );
+    let text = screen(&steps(super::steps::PORTS));
+    assert!(text.contains("· Install › Ports"), "{text}");
+    assert!(text.contains("✓ Names  ● Ports  ○ Review"), "{text}");
     let text = screen(&steps(super::steps::NAMES));
     assert!(text.contains("· Install › Names"), "{text}");
-    assert!(
-        text.contains("● Names  ○ Certificates  ○ Ports  ○ Review"),
-        "{text}"
-    );
+    assert!(text.contains("● Names  ○ Ports  ○ Review"), "{text}");
 }
 
 #[test]
@@ -92,10 +82,7 @@ fn names_edits_in_place_and_flags_a_bad_name() {
     for row in ["Host name", "limebox.lan", "Other names", "certificates"] {
         assert!(text.contains(row), "{row}\n{text}");
     }
-    assert!(
-        text.contains("The name agents and your browser use to reach this host."),
-        "{text}"
-    );
+    assert!(text.contains("The name agents and browsers use."), "{text}");
     assert!(text.contains("Enter  Change"), "{text}");
     // Empty Other names read "none", as on Quick install, until typed.
     let none = |text: &str| {
@@ -196,30 +183,18 @@ fn ports_accept_typed_port() {
 fn review_lists_every_choice_enter_jumps_to_step() {
     let mut app = steps(super::steps::REVIEW);
     app.install.sans = "192.168.1.10".into();
-    app.install.ca = Ca::OpenVibes;
-    app.install.root_key_out = "/home/u/openvibes-root-ca.key".into();
     app.install.console_port = "8443".into();
     let text = screen(&app);
     for row in [
         "· Install › Review",
         "limebox.lan, 192.168.1.10",
-        "OpenVIBES makes one · ~/openvibes-root-ca.key",
         "8443, 18423, 18424, 514/udp",
         "asks for your password once",
     ] {
         assert!(text.contains(row), "{row}\n{text}");
     }
-    app.install.ca = Ca::Own;
-    app.install.request = Some(RequestState::Signed {
-        csr: String::new(),
-        issuer: "Lime Lab Root CA".into(),
-    });
-    app.install.signed = Some("Lime Lab Root CA".into());
-    let text = screen(&app);
-    assert!(
-        text.contains("your own CA · ✓ signed by Lime Lab Root CA"),
-        "{text}"
-    );
+    // Nothing about the CA (Decision #743).
+    assert!(!text.contains("Certificates"), "{text}");
     app.key(Key::Enter);
     assert_eq!(
         app.nav.screen,
@@ -230,31 +205,27 @@ fn review_lists_every_choice_enter_jumps_to_step() {
     app.key(Key::Enter);
     assert_eq!(
         app.nav.screen,
-        Screen::Install(Stage::Step(super::steps::CERTS))
+        Screen::Install(Stage::Step(super::steps::PORTS))
     );
-    // Your own CA before both certificates are added: Install says why.
+    // A bad name: Install says why.
     let mut app = steps(super::steps::REVIEW);
-    down(&mut app, 3);
+    app.install.hostname = String::new();
+    down(&mut app, 2);
     let text = screen(&app);
-    assert!(
-        text.contains("✗ Certificates: add both certificates first."),
-        "{text}"
-    );
+    assert!(text.contains("✗ Names: The host name is needed."), "{text}");
 }
 
 #[test]
 fn review_install_asks_password_in_bar_once() {
-    // Your own CA without both certificates added: Install is refused.
+    // A bad name: Install is refused.
     let mut app = steps(super::steps::REVIEW);
-    down(&mut app, 4);
+    app.install.hostname = String::new();
+    down(&mut app, 2);
     app.key(Key::Enter);
     assert!(app.asking.is_none());
     assert!(calls(&app).is_empty());
     let mut app = steps(super::steps::REVIEW);
-    app.install.ca = Ca::OpenVibes;
-    let dir = folder("review");
-    app.install.root_key_out = format!("{dir}/openvibes-root-ca.key");
-    down(&mut app, 4);
+    down(&mut app, 2);
     let text = screen(&app);
     assert!(
         text.contains("Starts the install; it asks for your password once."),
@@ -283,6 +254,7 @@ fn review_install_asks_password_in_bar_once() {
     let calls = calls(&app);
     assert!(calls[0].starts_with("setup-plan "), "{calls:?}");
     assert!(calls[0].contains("--ca quick"), "{calls:?}");
+    assert!(!calls[0].contains("--root-key-out"), "{calls:?}");
     assert!(app.host.calls.borrow().iter().all(|c| c.1 == "pw"));
     assert!(app.asking.is_none());
     assert_eq!(app.nav.screen, Screen::Install(Stage::Finished));
@@ -291,7 +263,7 @@ fn review_install_asks_password_in_bar_once() {
 #[test]
 fn esc_walks_back_a_step() {
     let mut app = steps(super::steps::REVIEW);
-    for step in [2, 1, 0] {
+    for step in [1, 0] {
         app.key(Key::Esc);
         assert_eq!(app.nav.screen, Screen::Install(Stage::Step(step)));
     }
@@ -326,12 +298,11 @@ fn issue_87_opens_step_one_filled_from_plan() {
     let install = &app.install;
     assert_eq!(install.hostname, "planned.example.com");
     assert_eq!(install.sans, "10.0.0.5");
-    assert_eq!(install.ca, Ca::Own);
     assert_eq!(install.console_port, "8443");
-    assert_eq!(
-        install.root_key_out,
-        super::fields::default_root_key(install.home.as_deref())
-    );
+    // The plan's careful CA is not asked again: the install makes its own.
+    let args = install.plan_args();
+    let ca = args.iter().position(|a| a == "--ca").unwrap();
+    assert_eq!(args[ca + 1], "quick");
 }
 
 /// #87: a plan that does not read keeps the defaults and says why on
@@ -373,13 +344,11 @@ fn esc_after_a_failed_install_goes_back_where_it_began() {
     // From Quick install: back to Quick install.
     let mut app = fresh_app();
     app.install.hostname = "limebox.lan".into();
-    let dir = folder("quick");
-    app.install.root_key_out = format!("{dir}/openvibes-root-ca.key");
     for a in stop() {
         answer(&app, a);
     }
     app.nav.screen = Screen::Install(Stage::Quick);
-    down(&mut app, 4);
+    down(&mut app, 2);
     app.key(Key::Enter);
     type_text(&mut app, "pw");
     app.key(Key::Enter);
@@ -392,13 +361,10 @@ fn esc_after_a_failed_install_goes_back_where_it_began() {
     assert_eq!(app.nav.screen, Screen::Install(Stage::Quick));
     // From the steps: back to Review.
     let mut app = steps(super::steps::REVIEW);
-    app.install.ca = Ca::OpenVibes;
-    let dir = folder("steps");
-    app.install.root_key_out = format!("{dir}/openvibes-root-ca.key");
     for a in stop() {
         answer(&app, a);
     }
-    down(&mut app, 4);
+    down(&mut app, 2);
     app.key(Key::Enter);
     type_text(&mut app, "pw");
     app.key(Key::Enter);

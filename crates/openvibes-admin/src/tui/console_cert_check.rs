@@ -31,16 +31,13 @@ pub fn console_names<H: Host>(host: &H) -> Vec<String> {
 /// judged.
 pub fn console_cert_check(pem: &str, names: &[String], now: DateTime<Utc>) -> Option<Check> {
     let Ok(expires) = platform_pki::not_after(pem) else {
-        return Some(check(
-            true,
-            "Console certificate: yours cannot be read".into(),
-        ));
+        return Some(check(true, "Web certificate: yours cannot be read".into()));
     };
     let date = expires.format("%Y-%m-%d");
     if expires <= now {
         return Some(Check {
             red: true,
-            ..check(true, format!("Console certificate: yours ended on {date}"))
+            ..check(true, format!("Web certificate: yours ended on {date}"))
         });
     }
     let days = (expires - now).num_days();
@@ -48,17 +45,14 @@ pub fn console_cert_check(pem: &str, names: &[String], now: DateTime<Utc>) -> Op
         let left = days_left(days);
         return Some(Check {
             help: Some(HELP.into()),
-            ..check(
-                true,
-                format!("Console certificate: yours ends {date}, {left}"),
-            )
+            ..check(true, format!("Web certificate: yours ends {date}, {left}"))
         });
     }
     let covered = names.iter().any(|name| platform_pki::covers(pem, name));
     (!names.is_empty() && !covered).then(|| {
         check(
             true,
-            "Console certificate: covers none of this console's names".into(),
+            "Web certificate: covers none of this console's names".into(),
         )
     })
 }
@@ -96,7 +90,7 @@ mod tests {
         assert!(line.problem);
         assert!(!line.red);
         assert!(
-            line.text.starts_with("Console certificate: yours ends 20")
+            line.text.starts_with("Web certificate: yours ends 20")
                 && line.text.ends_with(", in 30 days"),
             "{}",
             line.text
@@ -111,10 +105,7 @@ mod tests {
     fn yours_is_red_once_ended() {
         let line = at(-1, &names()).unwrap();
         assert!(line.problem && line.red);
-        assert!(
-            line.text
-                .starts_with("Console certificate: yours ended on 20")
-        );
+        assert!(line.text.starts_with("Web certificate: yours ended on 20"));
     }
 
     #[test]
@@ -149,7 +140,7 @@ mod tests {
         let other = ["gone.example.org".to_owned()];
         assert_eq!(
             at(90, &other).unwrap().text,
-            "Console certificate: covers none of this console's names"
+            "Web certificate: covers none of this console's names"
         );
         assert_eq!(at(90, &names()), None);
     }
@@ -167,7 +158,7 @@ mod tests {
         assert!(
             health
                 .iter()
-                .any(|c| c.text == "Console certificate: covers none of this console's names"),
+                .any(|c| c.text == "Web certificate: covers none of this console's names"),
             "{health:?}"
         );
         assert!(

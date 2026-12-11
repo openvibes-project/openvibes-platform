@@ -234,8 +234,8 @@ pub trait Host {
     fn root_and_chain(&self) -> Option<(String, bool)> {
         None
     }
-    /// [`OWN_CONSOLE_CERT`] as text; `None` when the console uses the
-    /// platform's own.
+    /// [`OWN_CONSOLE_CERT`] as text; `None` when the console uses its
+    /// self-signed one.
     fn own_console_cert(&self) -> Option<String> {
         None
     }
