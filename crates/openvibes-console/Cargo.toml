@@ -44,6 +44,7 @@ tracing-subscriber.workspace = true
 x509-parser.workspace = true
 utoipa = { version = "=6.0.0", default-features = false, features = ["macros"] }
 zeroize = "=1.9.2"
+zip = { version = "9.9.0", default-features = false, features = ["chrono"] }
 webauthn-rs = { version = "=0.6.2", default-features = false, features = ["danger-allow-state-serialisation"] }
 
 [build-dependencies]

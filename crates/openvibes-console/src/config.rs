@@ -70,7 +70,8 @@ pub struct ConsoleConfig {
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct AgentInstallConfig {
-    /// This platform's name or address as agents reach it.
+    /// This platform's name or address. An address is offered first; a name
+    /// only when the certificate holds no address agents can use.
     pub platform: String,
     /// Agent port (default 18423).
     #[serde(default = "default_ingest_port")]
@@ -81,6 +82,10 @@ pub struct AgentInstallConfig {
     /// The root certificate agents will trust.
     #[serde(default = "default_root_cert")]
     pub root_cert_file: PathBuf,
+    /// The agent server's certificate: the addresses in it are the ones
+    /// agents can connect to (decision #766).
+    #[serde(default = "default_agent_server_cert")]
+    pub server_certificate_file: PathBuf,
     /// The agent packages this platform release carries (decision #706),
     /// where the `openvibes-distribution` RPM installs them.
     #[serde(default = "default_agent_packages_dir")]
@@ -101,6 +106,10 @@ fn default_distribution_port() -> u16 {
 
 fn default_root_cert() -> PathBuf {
     PathBuf::from("/etc/openvibes/pki/root.crt")
+}
+
+fn default_agent_server_cert() -> PathBuf {
+    PathBuf::from("/etc/openvibes/tls/ingest.crt")
 }
 
 fn default_update_check() -> bool {

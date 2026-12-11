@@ -67,8 +67,8 @@ ones.
 
 | Setting | Default | What it is |
 |---|---|---|
-| `OPENVIBES_HOSTNAME` | required | the name agents and browsers use for this host |
-| `OPENVIBES_EXTRA_NAMES` | none | more names or IP addresses, comma-separated |
+| `OPENVIBES_HOSTNAME` | required | the name browsers use for this host |
+| `OPENVIBES_EXTRA_NAMES` | none | this host's IP address, which agents connect to (the container cannot see it), and more names, comma-separated |
 | `OPENVIBES_ADMIN_PASSWORD` | required | the console's first administrator, `admin`; at least 15 characters |
 | `OPENVIBES_CONSOLE_PORT` | 443 | the console; also the published port |
 | `OPENVIBES_INGEST_PORT` | 18423 | agents; also the published port |
@@ -195,7 +195,7 @@ host's 443) and checks, with Docker or Podman, that:
    host" (a systemd container on the host's network, reaching the
    published agent ports on 127.0.0.1) is installed from the project's
    website with the line `openvibes-admin agent command` prints, the
-   console's *Copy CLI install*; it enrolls, fetches its rules and reports
+   console's *CLI install*, in its long form; it enrolls, fetches its rules and reports
    a scan;
 3b. a new image (simulated: the recorded version is set to an older one)
    backs the database up to the backups volume as a readable dump with

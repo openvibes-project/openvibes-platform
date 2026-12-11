@@ -1,9 +1,12 @@
 //! The agent release this platform release carries (decision #706), as the
 //! distribution service serves it: `<dir>/<version>/SHA256SUMS` and the
-//! files it lists. The console's install command fetches the installer from
-//! the platform and pins its SHA-256 from here (#391).
+//! files it lists. The install package fetches the installer from the
+//! platform and pins its SHA-256 from here (#391); it carries the Windows
+//! MSI itself (#747).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+use sha2::{Digest, Sha256};
 
 /// What the console needs of the bundled release.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -12,6 +15,31 @@ pub(crate) struct Bundled {
     pub(crate) version: String,
     /// The installer's SHA-256 (lowercase hex), from `SHA256SUMS`.
     pub(crate) installer_sha256: String,
+    /// The Windows agent's MSI, when the release carries one.
+    pub(crate) msi: Option<Msi>,
+}
+
+/// A bundled MSI and the SHA-256 it must have.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Msi {
+    pub(crate) name: String,
+    path: PathBuf,
+    sha256: String,
+}
+
+impl Msi {
+    /// The MSI, only when its bytes are the release's.
+    pub(crate) fn read(&self) -> Result<Vec<u8>, String> {
+        let bytes = std::fs::read(&self.path).map_err(|e| format!("{}: {e}", self.name))?;
+        let sum: String = Sha256::digest(&bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        if sum != self.sha256 {
+            return Err(format!("{} does not match SHA256SUMS", self.name));
+        }
+        Ok(bytes)
+    }
 }
 
 /// The highest version folder under `dir` whose `SHA256SUMS` lists the
@@ -20,13 +48,23 @@ pub(crate) struct Bundled {
 pub(crate) fn release(dir: &Path) -> Option<Bundled> {
     let version = newest_version(dir)?;
     let sums = std::fs::read_to_string(dir.join(&version).join("SHA256SUMS")).ok()?;
-    let sum = sums.lines().find_map(|line| {
-        let (sum, name) = line.split_once("  ")?;
-        (name == "openvibes-agent-install").then_some(sum)
-    })?;
-    (sum.len() == 64 && sum.bytes().all(|b| b.is_ascii_hexdigit())).then(|| Bundled {
+    let sum_of = |wanted: &str| {
+        let sum = sums.lines().find_map(|line| {
+            let (sum, name) = line.split_once("  ")?;
+            (name == wanted).then_some(sum)
+        })?;
+        (sum.len() == 64 && sum.bytes().all(|b| b.is_ascii_hexdigit()))
+            .then(|| sum.to_ascii_lowercase())
+    };
+    let name = format!("openvibes-agent-{version}-x64.msi");
+    Some(Bundled {
+        installer_sha256: sum_of("openvibes-agent-install")?,
+        msi: sum_of(&name).map(|sha256| Msi {
+            path: dir.join(&version).join(&name),
+            name,
+            sha256,
+        }),
         version,
-        installer_sha256: sum.to_ascii_lowercase(),
     })
 }
 
@@ -68,9 +106,25 @@ mod tests {
             release(&root),
             Some(Bundled {
                 version: "0.10.1".into(),
-                installer_sha256: "b".repeat(64)
+                installer_sha256: "b".repeat(64),
+                msi: None,
             }),
             "numeric order; the sum in lowercase"
+        );
+        // Its MSI, only with the bytes the release lists.
+        let msi = root.join("0.10.1/openvibes-agent-0.10.1-x64.msi");
+        std::fs::write(&msi, "msi").unwrap();
+        let sum = "7f1d49243ee662770bbdff7da2cec54eb382cd9d76dfa7b049a620ec457db57b";
+        put(
+            "0.10.1",
+            &format!("{a}  openvibes-agent-install\n{sum}  openvibes-agent-0.10.1-x64.msi\n"),
+        );
+        let read = || release(&root).unwrap().msi.unwrap().read();
+        assert_eq!(read().unwrap(), b"msi");
+        std::fs::write(&msi, "another").unwrap();
+        assert_eq!(
+            read().unwrap_err(),
+            "openvibes-agent-0.10.1-x64.msi does not match SHA256SUMS"
         );
         std::fs::remove_dir_all(&root).unwrap();
     }

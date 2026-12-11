@@ -1,4 +1,6 @@
 // Settings › Enrollment: adding hosts, and the enrollment tokens they use.
+import { useState } from "react";
+
 import { type ApiError, isDemo, useResource } from "../../../api/client";
 import type { AgentCommand, EnrollmentToken } from "../../../api/types";
 import { nav, useLocation, useTopPanel } from "../../../app/nav";
@@ -6,23 +8,25 @@ import { useSession } from "../../../app/session";
 import { tokenState, tokenUsable } from "../../../panels/admin/tokens";
 import { DataTable } from "../../../ui/DataTable";
 import { Icon } from "../../../ui/Icon";
+import { Segmented } from "../../../ui/Segmented";
 import { ViewHeader } from "../../../ui/ViewHeader";
 import { Ago, Empty, ErrorBox, Loading } from "../../../ui/bits";
 import { matches } from "../../../ui/table";
 import { toast } from "../../../ui/toast";
 
-/** The demo has no platform to build the install package (or CA) from. */
-function downloadDemo(name: string, text: string, type: string) {
-  const url = URL.createObjectURL(new Blob([text], { type }));
-  const link = Object.assign(document.createElement("a"), { href: url, download: name });
+/** The demo has no platform to build the install package from. */
+function downloadDemoPackage() {
+  const url = URL.createObjectURL(new Blob(["Demo: the real package is a zip that installs the agent on Linux and Windows.\n"], { type: "text/plain" }));
+  const link = Object.assign(document.createElement("a"), { href: url, download: "openvibes-agent-install.txt" });
   link.click();
   URL.revokeObjectURL(url);
 }
-const downloadDemoPackage = () => downloadDemo("openvibes-agent-install.sh", "#!/bin/sh\n# Demo: the real package carries the platform's fleet token.\n", "text/x-shellscript");
-const downloadDemoCa = () => downloadDemo("openvibes-platform-ca.crt", "# Demo: the real file is the platform's root certificate.\n", "application/x-pem-file");
 
-/** Where the Windows agent's MSI is published (agent releases, #540). */
-export const AGENT_RELEASES = "https://github.com/openvibes-project/openvibes-agent/releases/latest";
+const ADDRESS_KEY = "openvibes.v2.enroll.address";
+const savedAddress = () => { try { return localStorage.getItem(ADDRESS_KEY); } catch { return null; } };
+
+/** An install line as shown: its key holds the standing token, so it is copied, never shown. */
+export const masked = (line: string) => line.replace(/[\w-]{80,}/, "••••••••");
 
 export function Enrollment() {
   const { can } = useSession();
@@ -66,54 +70,70 @@ export function Enrollment() {
   );
 }
 
-/** How to add a host: the install package, or the one-line command to copy
- * (install walkthrough, 2026-10-08: hosts are added from the console). Both
- * carry the standing token. The command is copied, not shown: it is long and
- * holds the token. */
+/** Adding hosts (#747): the install package, or a line to paste, both for
+ * Linux and Windows. Both carry the standing token. */
 function AddHost() {
   const command = useResource<AgentCommand>("/api/v1/agent-command");
   return <AddHostBody command={command.data} error={command.error} />;
 }
 
-/** Linux and Windows (preview) ways to add a host, from the API's install lines. */
-export function AddHostBody({ command, error }: { command: AgentCommand | undefined; error?: ApiError | undefined }) {
-  const text = command?.command;
+export function AddHostBody({ command, error, open = false }: { command: AgentCommand | undefined; error?: ApiError | undefined; open?: boolean }) {
+  const [cli, setCli] = useState(open);
+  const [chosen, setChosen] = useState(savedAddress);
+  const addresses = command?.addresses ?? [];
+  const via = addresses.find((a) => a.address === chosen) ?? addresses[0];
+  const choose = (address: string) => {
+    setChosen(address);
+    try { localStorage.setItem(ADDRESS_KEY, address); } catch { /* per-viewer convenience only */ }
+  };
   return (
     <section className="view-pad stack" aria-labelledby="add-host">
       <h2 id="add-host" className="section-title">Add a host</h2>
-      <p className="subtle">Run either as root on the new host. Both carry the standing token: anyone with it can enroll a host.</p>
-      {/* The agent this platform release carries (#391; approved.md 35). */}
-      {command?.agent_version && (
-        <p><strong>Agent {command.agent_version}</strong> <span className="subtle">· comes with this platform release; updating the platform brings newer agents</span></p>
-      )}
       {error && <ErrorBox error={error} />}
-      <div className="row row--wrap">
-        {isDemo()
-          ? <button type="button" className="button" onClick={downloadDemoPackage} title="A script to copy to the host and run with sudo"><Icon name="download" size={15} /> Install package</button>
-          : <a className="button" href="/api/v1/agent-package" download title="A script to copy to the host and run with sudo"><Icon name="download" size={15} /> Install package</a>}
-        <button type="button" className="button" disabled={!text} title="A one-line command to paste into a root shell on the host"
-          onClick={() => { if (text) { void navigator.clipboard?.writeText(text); toast("Install command copied"); } }}>
-          <Icon name="copy" size={15} /> Copy CLI install
-        </button>
-      </div>
-      <h3 className="section-title">Windows (preview)</h3>
-      {command && !command.windows
-        ? <p className="subtle">Not offered: this platform's rule distribution port is not 18424, and the Windows agent has no setting for it yet.</p>
-        : (
-          <>
-            <p className="subtle">Save the agent's MSI and this platform's CA in one folder, then paste the install line into PowerShell as administrator in that folder. The MSI checks the CA against the fingerprint in the line.</p>
-            <div className="row row--wrap">
-              <a className="button" href={AGENT_RELEASES} target="_blank" rel="noreferrer" title="openvibes-agent-…-x64.msi from the latest agent release"><Icon name="download" size={15} /> Agent MSI</a>
-              {isDemo()
-                ? <button type="button" className="button" onClick={downloadDemoCa} title="openvibes-platform-ca.crt"><Icon name="download" size={15} /> Download CA</button>
-                : <a className="button" href="/api/v1/agent-ca" download title="openvibes-platform-ca.crt"><Icon name="download" size={15} /> Download CA</a>}
-              <button type="button" className="button" disabled={!command?.windows} title="A one-line install to paste into PowerShell as administrator"
-                onClick={() => { const line = command?.windows; if (line) { void navigator.clipboard?.writeText(line); toast("Windows install copied"); } }}>
-                <Icon name="copy" size={15} /> Copy Windows install
-              </button>
-            </div>
-          </>
-        )}
+      {command && via && (
+        <>
+          <div className="row row--wrap">
+            <span>Agents connect to</span>
+            {addresses.length > 1
+              ? <Segmented label="Agents connect to" value={via.address} onChange={choose} options={addresses.map(({ address }) => ({ value: address, label: address }))} />
+              : <strong className="num">{via.address}</strong>}
+            <span className="subtle">Keep this address fixed: agents stop connecting if it changes.</span>
+          </div>
+          <div className="row row--wrap">
+            {isDemo()
+              ? <button type="button" className="button button--primary" onClick={downloadDemoPackage}><Icon name="download" size={15} /> Download install package</button>
+              : <a className="button button--primary" href={`/api/v1/agent-package?address=${encodeURIComponent(via.address)}`} download><Icon name="download" size={15} /> Download install package</a>}
+            <button type="button" className="button" aria-expanded={cli} onClick={() => setCli(!cli)}><Icon name="copy" size={15} /> CLI install</button>
+            <span className="subtle">{worksOn(command, via.windows !== null)}</span>
+          </div>
+          {cli && (
+            <>
+              <InstallLine os="Linux" line={via.linux} />
+              {via.windows && <InstallLine os="Windows PowerShell" line={via.windows} />}
+            </>
+          )}
+        </>
+      )}
     </section>
+  );
+}
+
+/** Which systems the two buttons serve. */
+function worksOn(command: AgentCommand, windowsLine: boolean) {
+  if (!windowsLine) return "Linux only: Windows agents need rule distribution port 18424.";
+  const systems = command.package_windows ? "Both work on Linux and Windows." : "The package is for Linux, CLI install also for Windows.";
+  return command.agent_version ? `${systems} The package needs no internet.` : systems;
+}
+
+function InstallLine({ os, line }: { os: string; line: string }) {
+  return (
+    <div className="install-line">
+      <span>{os}</span>
+      <code className="mono">{masked(line)}</code>
+      <button type="button" className="button" aria-label={`Copy the ${os} line`}
+        onClick={() => { void navigator.clipboard?.writeText(line); toast(`${os} line copied`); }}>
+        <Icon name="copy" size={15} /> Copy
+      </button>
+    </div>
   );
 }

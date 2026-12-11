@@ -53,20 +53,28 @@ pub struct AgentView {
     pub alarms: Option<AgentAlarmsView>,
 }
 
-/// The one-line agent install command for the Enrollment page.
+/// How to add hosts, for the Enrollment page.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, ToSchema)]
 pub struct AgentCommandView {
-    /// Run as root on a new host; it carries the standing enrollment token.
-    pub command: String,
-    /// Windows (agent MSI, preview): PowerShell as administrator in the
-    /// folder holding the MSI and the CA from `/api/v1/agent-ca`. Null when
-    /// the platform's rule distribution port is not 18424 (the MSI has no
-    /// setting for it yet).
-    pub windows: Option<String>,
-    /// The agent version this platform release carries, when its installer
-    /// is bundled and the commands install from the platform (#391); null
-    /// when they still use the website.
+    /// The addresses agents can connect to, the likeliest first; never empty.
+    pub addresses: Vec<AgentAddressView>,
+    /// Whether `/api/v1/agent-package` has the Windows agent in it.
+    pub package_windows: bool,
+    /// The agent version this platform release carries and the package
+    /// installs; null when the package takes the agent from the internet.
     pub agent_version: Option<String>,
+}
+
+/// One address agents can connect to, and the lines that install them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, ToSchema)]
+pub struct AgentAddressView {
+    /// What `?address=` of `/api/v1/agent-package` takes.
+    pub address: String,
+    /// Run on a new Linux host; it carries the standing enrollment token.
+    pub linux: String,
+    /// The same for PowerShell as administrator. Null when the platform's
+    /// rule distribution port is not 18424 (the MSI has no setting for it).
+    pub windows: Option<String>,
 }
 
 /// Threat alarms on one host: on and from which source, or off, why, and the

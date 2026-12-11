@@ -10,6 +10,7 @@ use axum::{
 
 use crate::http::AuthHttpState;
 
+pub(crate) mod agent_addresses;
 pub(crate) mod agent_package;
 pub(crate) mod agents;
 pub(crate) mod bundled;
@@ -33,9 +34,10 @@ pub(crate) mod summary_types;
 mod types;
 
 pub use types::{
-    AgentAlarmsView, AgentCommandView, AgentDetail, AgentPage, AgentRuleSetView, AgentStatus,
-    AgentSummary, AgentView, CertificatePage, CertificateView, CreateEnrollmentTokenRequest,
-    CreatedEnrollmentToken, EnrollmentTokenPage, EnrollmentTokenView, LastTest, RevokeAgentRequest,
+    AgentAddressView, AgentAlarmsView, AgentCommandView, AgentDetail, AgentPage, AgentRuleSetView,
+    AgentStatus, AgentSummary, AgentView, CertificatePage, CertificateView,
+    CreateEnrollmentTokenRequest, CreatedEnrollmentToken, EnrollmentTokenPage, EnrollmentTokenView,
+    LastTest, RevokeAgentRequest,
 };
 
 /// Hosts and their certificates, enrollment tokens, the agent package and
@@ -51,7 +53,6 @@ pub(crate) fn routes() -> Router<AuthHttpState> {
             "/v1/agent-command",
             get(install::authenticated_agent_command),
         )
-        .route("/v1/agent-ca", get(install::authenticated_agent_ca))
         .route(
             "/v1/agents/summary",
             get(agents::authenticated_agent_summary),

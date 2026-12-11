@@ -2,7 +2,9 @@
 //! get them, and what they carry (install walkthrough, 2026-10-08).
 
 use std::{
+    collections::BTreeMap,
     hash::{BuildHasher, Hasher},
+    io::Read,
     net::SocketAddr,
 };
 
@@ -18,6 +20,7 @@ use openvibes_console::{
 };
 use platform_store::console_auth::{NewLocalUser, create_local_user};
 use serde_json::Value;
+use sha2::Digest;
 use tower::ServiceExt;
 
 mod common;
@@ -202,6 +205,33 @@ async fn get(
     (status, String::from_utf8(body.to_vec()).unwrap(), cache)
 }
 
+/// The package's files by name, as text.
+async fn package(
+    router: &axum::Router,
+    uri: &str,
+    cookie: &str,
+) -> (StatusCode, BTreeMap<String, String>) {
+    let request = Request::builder()
+        .uri(uri)
+        .header(header::COOKIE, cookie)
+        .body(Body::empty())
+        .unwrap();
+    let response = router.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    assert_eq!(response.headers()[header::CONTENT_TYPE], "application/zip");
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(body)).unwrap();
+    let mut files = BTreeMap::new();
+    for at in 0..zip.len() {
+        let mut file = zip.by_index(at).unwrap();
+        let mut text = String::new();
+        file.read_to_string(&mut text).unwrap();
+        files.insert(file.name().unwrap().into_owned(), text);
+    }
+    (status, files)
+}
+
 #[tokio::test]
 async fn admins_get_the_install_command_and_package_viewers_do_not() {
     if std::env::var_os("OPENVIBES_TEST_DATABASE_URL").is_none() {
@@ -233,6 +263,17 @@ async fn admins_get_the_install_command_and_package_viewers_do_not() {
     let mut params = rcgen::CertificateParams::new(vec![]).unwrap();
     params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
     std::fs::write(&root, params.self_signed(&key).unwrap().pem()).unwrap();
+    // The agent server's certificate names the addresses to offer; these
+    // are nobody's here (TEST-NET), so they keep its order.
+    let server = dir.join("ingest.crt");
+    let names = [
+        "platform.example",
+        "127.0.0.1",
+        "192.0.2.10",
+        "198.51.100.7",
+    ];
+    let params = rcgen::CertificateParams::new(names.map(str::to_owned)).unwrap();
+    std::fs::write(&server, params.self_signed(&key).unwrap().pem()).unwrap();
     let router = authenticated_router_with_agent_install(
         db.pool.clone(),
         "https://console.example",
@@ -240,7 +281,8 @@ async fn admins_get_the_install_command_and_package_viewers_do_not() {
             platform: "platform.example".into(),
             ingest_port: 18423,
             distribution_port: 18424,
-            root_cert_file: root,
+            root_cert_file: root.clone(),
+            server_certificate_file: server,
             agent_packages_dir: dir.join("agent-packages"),
         },
     );
@@ -252,7 +294,7 @@ async fn admins_get_the_install_command_and_package_viewers_do_not() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert!(body.contains("no_standing_token"), "{body}");
 
-    const SECRET: &str = "StandingTokenSecret_0123456789-abcdefghijk";
+    const SECRET: &str = "StandingTokenSecret_0123456789-abcdefghijkw";
     platform_store::tokens::create_standing(&client, SECRET, [7; 32], "test", Utc::now())
         .await
         .unwrap();
@@ -260,91 +302,115 @@ async fn admins_get_the_install_command_and_package_viewers_do_not() {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(cache.as_deref(), Some("no-store"));
     let body: Value = serde_json::from_str(&body).unwrap();
-    let command = body["command"].as_str().unwrap();
-    assert!(
-        command.starts_with(
-            "curl -fsSL https://openvibes-project.github.io/install.sh | sudo sh -s -- \
-             --agent --platform platform.example --token "
-        ),
-        "{command}"
-    );
-    assert!(
-        command.contains(SECRET) && command.contains(" --ca-sha256 "),
-        "{command}"
-    );
-    // The Windows line (#540): the same token and CA fingerprint, no path.
-    let windows = body["windows"].as_str().unwrap();
-    assert!(
-        windows.starts_with("msiexec /i (Get-Item .\\openvibes-agent-*-x64.msi).FullName /qn PLATFORM_URL=https://platform.example PLATFORM_CA_SHA256=")
-            && windows.contains(&format!("ENROLLMENT_TOKEN={SECRET} ")),
-        "{windows}"
-    );
-    // No installer bundled: the website's line, and no agent version.
+    // Nothing bundled: the package is for Linux and uses the website.
     assert_eq!(body["agent_version"], Value::Null);
-    // With the installer this platform release carries (#391), the line
-    // fetches it from the platform and checks it; nothing from the internet.
+    assert_eq!(body["package_windows"], false);
+    let addresses = body["addresses"].as_array().unwrap();
+    let offered: Vec<_> = addresses.iter().map(|a| &a["address"]).collect();
+    assert_eq!(offered, ["192.0.2.10", "198.51.100.7"], "never the name");
+    for (at, address) in addresses.iter().zip(["192.0.2.10", "198.51.100.7"]) {
+        let linux = at["linux"].as_str().unwrap();
+        let windows = at["windows"].as_str().unwrap();
+        assert!(
+            linux.starts_with(
+                "curl -fsSL https://openvibes-project.github.io/install.sh | sudo sh -s -- "
+            ) && linux.contains(&format!(" {address} {SECRET}")),
+            "{linux}"
+        );
+        assert!(
+            windows.contains(&format!("install.ps1))) {address} '{SECRET}")),
+            "{windows}"
+        );
+    }
+    let (status, files) = package(&router, "/api/v1/agent-package", &admin).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(files.len(), 1);
+    assert!(files["install-linux.sh"].contains("github.io/install.sh"));
+
+    // With the agent this platform release carries: both systems, from the
+    // platform and the package's own folder, nothing from the internet.
     let release = dir.join("agent-packages/0.3.1");
     std::fs::create_dir_all(&release).unwrap();
+    let msi = "openvibes-agent-0.3.1-x64.msi";
+    std::fs::write(release.join(msi), "msi").unwrap();
     let sum = "d".repeat(64);
+    let msi_sum: String = sha2::Sha256::digest(b"msi")
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
     std::fs::write(
         release.join("SHA256SUMS"),
-        format!("{sum}  openvibes-agent-install\n"),
+        format!("{sum}  openvibes-agent-install\n{msi_sum}  {msi}\n"),
     )
     .unwrap();
-    let (_, bundled, _) = get(&router, "/api/v1/agent-command", &admin).await;
-    let bundled: Value = serde_json::from_str(&bundled).unwrap();
-    assert_eq!(bundled["agent_version"], "0.3.1");
-    let line = bundled["command"].as_str().unwrap();
-    assert!(
-        line.starts_with("d=$(mktemp -d) && printf '%b' '-----BEGIN CERTIFICATE-----\\n")
-            && line.contains("curl -fsS -K - --cacert \"$d/ca.pem\" ")
-            && !line.contains("-fsSk")
-            && line.contains(
-                "https://platform.example:18424/v1/agent-packages/openvibes-agent-install"
-            )
-            && line.contains(&format!(
-                "echo \"{sum}  $d/install\" | sha256sum -c --quiet -"
-            ))
-            && !line.contains("github.io"),
-        "{line}"
-    );
-    let (_, script, _) = get(&router, "/api/v1/agent-package", &admin).await;
-    assert!(
-        script.contains(&sum) && !script.contains("github.io"),
-        "{script}"
-    );
-    std::fs::remove_dir_all(dir.join("agent-packages")).unwrap();
-    // The CA it is checked against, as the file the MSI looks for.
-    let (status, ca, _) = get(&router, "/api/v1/agent-ca", &admin).await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(ca.starts_with("-----BEGIN CERTIFICATE-----"), "{ca}");
-
-    // The package carries the same token, read from a variable.
-    let (status, script, _) = get(&router, "/api/v1/agent-package", &admin).await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(script.contains(&format!("TOKEN='{SECRET}'")), "{script}");
+    let (_, body, _) = get(&router, "/api/v1/agent-command", &admin).await;
+    let body: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(body["agent_version"], "0.3.1");
+    assert_eq!(body["package_windows"], true);
+    for (uri, address) in [
+        ("/api/v1/agent-package", "192.0.2.10"),
+        ("/api/v1/agent-package?address=198.51.100.7", "198.51.100.7"),
+    ] {
+        let (status, files) = package(&router, uri, &admin).await;
+        assert_eq!(status, StatusCode::OK);
+        let names: Vec<_> = files.keys().map(String::as_str).collect();
+        assert_eq!(
+            names,
+            [
+                "install-linux.sh",
+                "install-windows.cmd",
+                msi,
+                "openvibes-platform-ca.crt"
+            ]
+        );
+        let linux = &files["install-linux.sh"];
+        assert!(
+            linux.contains(&format!("https://{address}:18424/v1/agent-packages/"))
+                && linux.contains(&format!("--platform {address} "))
+                && linux.contains(&format!("TOKEN='{SECRET}'"))
+                && linux.contains(&sum)
+                && !linux.contains("github.io"),
+            "{linux}"
+        );
+        assert!(
+            files["install-windows.cmd"].contains(&format!("PLATFORM_URL=https://{address} ")),
+            "{}",
+            files["install-windows.cmd"]
+        );
+        assert_eq!(files[msi], "msi");
+        assert_eq!(
+            files["openvibes-platform-ca.crt"],
+            std::fs::read_to_string(&root).unwrap()
+        );
+    }
+    // Only an address the platform has: the package sends hosts there.
+    for bad in ["203.0.113.9", "platform.example", "", "192.0.2.10&x=1"] {
+        let uri = format!("/api/v1/agent-package?address={bad}");
+        let (status, body, _) = get(&router, &uri, &admin).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+        assert!(body.contains("invalid_address"), "{body}");
+    }
+    // An MSI that is not the release's is never handed out.
+    std::fs::write(release.join(msi), "another").unwrap();
+    let (status, body, _) = get(&router, "/api/v1/agent-package", &admin).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
 
     // Both carry the standing token: viewers get neither.
-    for uri in [
-        "/api/v1/agent-command",
-        "/api/v1/agent-package",
-        "/api/v1/agent-ca",
-    ] {
+    for uri in ["/api/v1/agent-command", "/api/v1/agent-package"] {
         let (status, _, _) = get(&router, uri, &viewer).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{uri}");
     }
-    let audited: i64 = client
-        .query_one(
-            "SELECT count(*) FROM audit_log WHERE action = 'agent_command.viewed'",
-            &[],
-        )
-        .await
-        .unwrap()
-        .get(0);
-    assert_eq!(
-        audited, 2,
-        "showing the command is audited, like the package"
-    );
+    for (action, times) in [("agent_command.viewed", 2), ("agent_package.downloaded", 3)] {
+        let audited: i64 = client
+            .query_one(
+                "SELECT count(*) FROM audit_log WHERE action = $1",
+                &[&action],
+            )
+            .await
+            .unwrap()
+            .get(0);
+        assert_eq!(audited, times, "{action}");
+    }
     drop(client);
     std::fs::remove_dir_all(&dir).ok();
     db.drop().await;
