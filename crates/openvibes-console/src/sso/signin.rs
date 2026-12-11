@@ -11,7 +11,7 @@ use std::sync::Mutex;
 use axum::{
     Form,
     extract::State,
-    http::{HeaderMap, HeaderValue, StatusCode, header},
+    http::{Extensions, HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use base64::{
@@ -30,7 +30,7 @@ use super::provider::{self, Config};
 use crate::access::auth::{
     SessionSecret, named_cookie, session_cookie, session_csrf, session_digest,
 };
-use crate::access::login::bounded_user_agent;
+use crate::access::{issue::audit_source, login::bounded_user_agent};
 use crate::http::AuthHttpState;
 
 const COOKIE: &str = "__Host-openvibes-saml";
@@ -205,9 +205,11 @@ pub(crate) struct AcsForm {
 pub(crate) async fn acs(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
+    extensions: Extensions,
     Form(form): Form<AcsForm>,
 ) -> Response {
-    let mut response = match sign_in(&state, &headers, form).await {
+    let source = audit_source(&extensions);
+    let mut response = match sign_in(&state, &headers, source.as_deref(), form).await {
         Ok(session_cookie) => {
             let mut response = go("/");
             if let Ok(value) = HeaderValue::from_str(&session_cookie) {
@@ -216,7 +218,7 @@ pub(crate) async fn acs(
             response
         }
         Err(reason) => {
-            record_refusal(&state, &headers, "saml", reason).await;
+            record_refusal(&state, &headers, source.as_deref(), "saml", reason).await;
             go(FAILED)
         }
     };
@@ -227,6 +229,7 @@ pub(crate) async fn acs(
 pub(super) async fn record_refusal(
     state: &AuthHttpState,
     headers: &HeaderMap,
+    source: Option<&str>,
     method: &'static str,
     reason: &'static str,
 ) {
@@ -236,7 +239,7 @@ pub(super) async fn record_refusal(
     let user_agent = bounded_user_agent(headers);
     let context = console_auth::AuditContext {
         request_id: None,
-        source_address: None,
+        source_address: source,
         user_agent: user_agent.as_deref(),
     };
     let _ = console_sso::refuse(&client, &context, method, reason).await;
@@ -246,6 +249,7 @@ pub(super) async fn record_refusal(
 async fn sign_in(
     state: &AuthHttpState,
     headers: &HeaderMap,
+    source: Option<&str>,
     form: AcsForm,
 ) -> Result<String, &'static str> {
     let now = Utc::now();
@@ -286,7 +290,7 @@ async fn sign_in(
     )
     .await
     .map_err(|_| "unavailable")?;
-    open_session(&mut client, headers, outcome, "saml", now).await
+    open_session(&mut client, headers, source, outcome, "saml", now).await
 }
 
 /// After `console_sso::sign_in`: a session for the person allowed in, or
@@ -294,6 +298,7 @@ async fn sign_in(
 pub(super) async fn open_session(
     client: &mut platform_store::Client,
     headers: &HeaderMap,
+    source: Option<&str>,
     outcome: console_sso::SignIn,
     method: &'static str,
     now: chrono::DateTime<Utc>,
@@ -327,7 +332,7 @@ pub(super) async fn open_session(
             authentication_method: method,
             audit: console_auth::AuditContext {
                 request_id: None,
-                source_address: None,
+                source_address: source,
                 user_agent: user_agent.as_deref(),
             },
         },

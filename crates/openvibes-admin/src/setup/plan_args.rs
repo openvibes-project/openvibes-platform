@@ -49,6 +49,12 @@ impl Plan {
         if self.ssh_port != 22 {
             args.extend(["--ssh-port".into(), self.ssh_port.to_string()]);
         }
+        for proxy in &self.trusted_proxies {
+            args.extend(["--trusted-proxy".into(), proxy.clone()]);
+        }
+        if let Some(name) = &self.public_name {
+            args.extend(["--public-name".into(), name.clone()]);
+        }
         args
     }
 }
@@ -80,6 +86,8 @@ mod tests {
             ingest_port: 18500,
             distribution_port: 18501,
             ssh_port: 2222,
+            trusted_proxies: vec!["10.0.0.2".into(), "10.9.0.0/24".into()],
+            public_name: Some("vibes.example.com:8443".into()),
         }
     }
 

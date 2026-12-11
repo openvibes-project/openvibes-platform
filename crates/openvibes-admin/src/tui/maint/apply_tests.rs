@@ -25,7 +25,7 @@ fn changed(page: Page) -> App<SetupHost> {
             }
             type_text(&mut app, "18500");
             app.key(Key::Enter);
-            app.nav.row = 4;
+            app.nav.row = 5;
         }
         _ => {
             app.nav.row = 1;

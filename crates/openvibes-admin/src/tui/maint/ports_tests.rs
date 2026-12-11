@@ -82,12 +82,13 @@ fn a_free_port_is_said_free() {
     app.key(Key::Enter);
     let text = screen(&app);
     assert!(!text.contains("https://"), "{text}");
-    for want in ["* Agent connections", "18500 · was 18423", "Apply"] {
+    // Apply is the sixth row, below the list's window.
+    for want in ["* Agent connections", "18500 · was 18423", "⭣ 1 more"] {
         assert!(text.contains(want), "missing {want:?} in\n{text}");
     }
-    app.key(Key::Down);
-    app.key(Key::Down);
-    app.key(Key::Down);
+    for _ in 0..4 {
+        app.key(Key::Down);
+    }
     let text = screen(&app);
     assert!(
         text.contains("agents must be told the new port")
@@ -134,7 +135,7 @@ fn apply_moves_the_port() {
     let mut app = page();
     type_agent_port(&mut app, "18500");
     app.key(Key::Enter);
-    app.nav.row = 4;
+    app.nav.row = 5;
     app.key(Key::Enter);
     assert!(screen(&app).contains("Move agents to 18500?"));
     app.key(Key::Enter);
@@ -184,7 +185,7 @@ fn the_console_question_and_result() {
     type_text(&mut app, "8443");
     app.key(Key::Enter);
     assert!(!app.maint.editing());
-    app.nav.row = 4;
+    app.nav.row = 5;
     assert!(screen(&app).contains("https://platform.example.com:8443"));
     app.key(Key::Enter);
     assert!(screen(&app).contains("Move the console to 8443?"));

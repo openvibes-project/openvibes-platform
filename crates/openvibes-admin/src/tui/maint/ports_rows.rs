@@ -15,6 +15,10 @@ pub(super) fn row<H: Host>(app: &App<H>, ports: &Ports, at: usize) -> Row {
         return Row::entry("Network devices", "514/udp");
     }
     if at == 4 {
+        let says = super::proxy::summary(was);
+        return Row::entry("Reverse proxy", &says);
+    }
+    if at == 5 {
         let says = if ports.agent_moved() {
             "agents must be told the new port"
         } else {
@@ -78,6 +82,7 @@ pub(super) fn help<H: Host>(app: &App<H>) -> Line<'static> {
         1 => "The port agents send their findings to.".into(),
         2 => "The port agents fetch their rules from.".into(),
         3 => "Network devices send their logs here; it is not changed on this page.".into(),
+        4 => "For a web proxy in front of the console, on another machine.".into(),
         _ if ports.agent_moved() => {
             "Agents on other hosts need their install line again after this.".into()
         }

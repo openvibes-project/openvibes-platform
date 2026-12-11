@@ -20,6 +20,8 @@ fn args(components: &[Component], hostname: &str, sans: &[&str]) -> PlanArgs {
         ingest_port: None,
         distribution_port: None,
         ssh_port: None,
+        trusted_proxy: Vec::new(),
+        public_name: None,
     }
 }
 

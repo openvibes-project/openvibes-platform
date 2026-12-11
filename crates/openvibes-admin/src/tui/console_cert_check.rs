@@ -11,14 +11,19 @@ use super::database::{Check, check};
 pub const WARN_DAYS: i64 = 30;
 const HELP: &str = "Use a new one in Maintenance › Certificates.";
 
-/// The console's names: the plan's, then this host's addresses. Names come
+/// The console's names: the plan's, the name people open, then this host's
+/// addresses. Names come
 /// from the plan; without it, none.
 pub fn console_names<H: Host>(host: &H) -> Vec<String> {
     let mut names = host
         .setup_plan()
         .ok()
         .and_then(|text| crate::setup::plan::plan_of(&text).ok())
-        .map(|plan| plan.names())
+        .map(|plan| {
+            let mut names = plan.names();
+            names.extend(plan.public_host().map(str::to_owned));
+            names
+        })
         .unwrap_or_default();
     if !names.is_empty() {
         names.extend(host.addresses());

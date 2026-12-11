@@ -27,6 +27,9 @@ mod ports_rows;
 mod ports_run;
 #[cfg(test)]
 mod ports_tests;
+mod proxy;
+#[cfg(test)]
+mod proxy_tests;
 mod release;
 #[cfg(test)]
 mod release_tests;
@@ -109,6 +112,8 @@ pub struct Maint {
     pub plan_error: Option<String>,
     /// Ports and addresses: the saved plan, the edits, the port being typed.
     pub ports: ports::Ports,
+    /// Reverse proxy: the saved plan, the edits, the value being typed.
+    pub proxy: proxy::Proxy,
     /// Certificates: the report, read when the page opens.
     pub certs: certs::Certs,
     /// Names: the saved plan, the edits, the name being typed.
@@ -151,6 +156,7 @@ impl Maint {
         self.folder.editing()
             || self.typing
             || self.ports.typing()
+            || self.proxy.typing()
             || self.names.typing()
             || self.net.typing()
             || self.time.typing()
@@ -166,6 +172,7 @@ pub enum Then {
     Update,
     Uninstall,
     Ports,
+    Proxy,
     Names,
     OsUpdate,
     OsRestart,
@@ -238,6 +245,7 @@ fn value<H: Host>(app: &App<H>, entry: Entry) -> String {
         Entry::Page(Page::Reset) => "back to a fresh appliance, as after the install".into(),
         Entry::Page(
             Page::Names
+            | Page::Proxy
             | Page::Replace
             | Page::Console
             | Page::ConsoleUse
@@ -377,6 +385,7 @@ pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>, page: Page)
         Page::Os => os::draw(frame, head, app),
         Page::Repair => repair::draw(frame, head, app),
         Page::Ports => ports::draw(frame, head, app),
+        Page::Proxy => proxy::draw(frame, head, app),
         Page::Certificates => certs::draw(frame, head, app),
         Page::Names => names::draw(frame, head, app),
         Page::Replace => replace::draw(frame, head, app),
@@ -444,6 +453,7 @@ impl<H: Host> App<H> {
             Page::SignIn => self.open_signin(),
             Page::Repair => self.open_repair(),
             Page::Ports => self.open_ports(),
+            Page::Proxy => self.open_proxy(),
             Page::Certificates => self.open_certificates(),
             Page::Names => self.open_names(),
             Page::Replace => self.open_replace(),
@@ -464,6 +474,7 @@ impl<H: Host> App<H> {
             Page::Os => self.os_key(key),
             Page::Repair => self.repair_key(key),
             Page::Ports => self.ports_key(key),
+            Page::Proxy => self.proxy_key(key),
             Page::Certificates => self.certificates_key(key),
             Page::Names => self.names_key(key),
             Page::Replace => self.replace_key(key),
@@ -493,6 +504,7 @@ impl<H: Host> App<H> {
             Then::DropKeyRemove(at) => self.drop_key_remove_yes(at),
             Then::LoginPassword => self.login_password_yes(),
             Then::Ports => self.ports_yes(),
+            Then::Proxy => self.proxy_yes(),
             Then::Names => self.names_yes(),
             Then::Replace => self.replace_yes(),
             Then::ConsoleCertSet => self.console_set_yes(),
@@ -514,6 +526,7 @@ impl<H: Host> App<H> {
             self.nav.go(Screen::Maint(Page::Uninstall));
         }
         self.release_ended();
+        self.proxy_ended();
         if !background {
             self.signin_ended();
             self.names_ended();

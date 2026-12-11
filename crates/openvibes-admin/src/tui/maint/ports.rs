@@ -147,9 +147,10 @@ impl Ports {
         self.moved().iter().any(|r| *r != PortRow::Console)
     }
 
-    /// Rows in the list: the four ports, then Apply once something changed.
+    /// Rows in the list: the four ports and Reverse proxy, then Apply
+    /// once something changed.
     pub(super) fn count(&self) -> usize {
-        if self.moved().is_empty() { 4 } else { 5 }
+        if self.moved().is_empty() { 5 } else { 6 }
     }
 
     /// `https://host[:port]`.
@@ -255,6 +256,7 @@ pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
         match app.nav.row {
             0..=2 => Bar::keys(&[("Enter", "Change")]),
             3 => Bar::keys(&[]),
+            4 => Bar::keys(&[("Enter", "Open")]),
             _ => Bar::keys(&[("Enter", "Apply")]),
         }
     };
@@ -283,6 +285,11 @@ impl<H: Host> App<H> {
         {
             self.run = None;
         }
+        self.reload_ports();
+    }
+
+    /// The saved plan read again; edits not applied are dropped.
+    pub(super) fn reload_ports(&mut self) {
         self.maint.ports = match super::read_plan(&self.host) {
             Ok(plan) => Ports {
                 saved: Some(plan.clone()),
@@ -379,7 +386,8 @@ impl<H: Host> App<H> {
                 ports.typing = Some(PortRow::ALL[row].of(now).to_string());
                 self.port_check(PortRow::ALL[row]);
             }
-            4 => self.ask_ports(),
+            4 => self.open_page(super::Page::Proxy),
+            5 => self.ask_ports(),
             _ => {}
         }
     }

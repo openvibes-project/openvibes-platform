@@ -15,6 +15,8 @@ pub(crate) mod base;
 mod command_tests;
 mod console;
 pub(crate) mod console_cert;
+#[cfg(test)]
+mod console_tests;
 pub(crate) mod drop;
 #[cfg(test)]
 mod fake;
@@ -33,6 +35,7 @@ pub(crate) mod pki_import;
 mod pki_tests;
 pub mod plan;
 mod plan_args;
+pub(crate) mod plan_names;
 #[cfg(test)]
 mod plan_tests;
 pub(crate) mod ports;

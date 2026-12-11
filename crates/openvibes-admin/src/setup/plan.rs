@@ -5,7 +5,6 @@
 use std::{
     fs::{self, OpenOptions},
     io::Write,
-    net::IpAddr,
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
 };
@@ -13,6 +12,9 @@ use std::{
 use clap::ValueEnum;
 use platform_host::{SETUP_FILE, Unit};
 use serde::{Deserialize, Serialize};
+
+pub use super::plan_names::check_name;
+pub(crate) use super::plan_names::{MAX_SANS, check_san};
 
 /// A part of the platform Setup can install.
 #[derive(
@@ -153,6 +155,14 @@ pub struct Plan {
     /// The SSH port, used on the appliance only (#561).
     #[serde(default = "ssh_default")]
     pub ssh_port: u16,
+    /// Reverse proxies whose word the console takes for who is signing in
+    /// (#749): addresses or networks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trusted_proxies: Vec<String>,
+    /// The name people open, when a proxy serves the console under another
+    /// than `hostname` (#749); with a port when it is not 443.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public_name: Option<String>,
 }
 
 fn ssh_default() -> u16 {
@@ -378,40 +388,14 @@ pub struct PlanArgs {
     /// On the appliance: the port SSH listens on (22). Elsewhere unused.
     #[arg(long)]
     pub ssh_port: Option<u16>,
-}
-
-/// A lowercase DNS name.
-pub fn check_name(name: &str) -> Result<(), String> {
-    let label_ok = |label: &str| {
-        !label.is_empty()
-            && label.len() <= 63
-            && !label.starts_with('-')
-            && !label.ends_with('-')
-            && label
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-    };
-    let numeric_top = name
-        .rsplit('.')
-        .next()
-        .is_some_and(|last| !last.is_empty() && last.bytes().all(|b| b.is_ascii_digit()));
-    if name.len() <= 253 && name.split('.').all(label_ok) && !numeric_top {
-        Ok(())
-    } else {
-        Err(format!("{name:?} is not a lowercase DNS name"))
-    }
-}
-
-/// Most extra names a plan holds.
-pub(crate) const MAX_SANS: usize = 16;
-
-/// An IP address or a lowercase DNS name.
-pub(crate) fn check_san(san: &str) -> Result<(), String> {
-    if san.parse::<IpAddr>().is_ok() {
-        Ok(())
-    } else {
-        check_name(san)
-    }
+    /// A reverse proxy in front of the console: its address or network.
+    /// Sign-ins through it are logged with the user's own address.
+    #[arg(long)]
+    pub trusted_proxy: Vec<String>,
+    /// The name people open, when the proxy serves the console under
+    /// another than --hostname (NAME or NAME:PORT).
+    #[arg(long)]
+    pub public_name: Option<String>,
 }
 
 impl PlanArgs {
@@ -469,6 +453,13 @@ impl PlanArgs {
         for san in &sans {
             check_san(san)?;
         }
+        let trusted_proxies =
+            super::plan_names::proxies(self.trusted_proxy.iter().map(String::as_str))
+                .map_err(|e| format!("--trusted-proxy: {e}"))?;
+        let public_name = (self.public_name.as_deref())
+            .map(super::plan_names::public_name)
+            .transpose()
+            .map_err(|e| format!("--public-name: {e}"))?;
         for path in [
             &self.root_key_out,
             &self.admin_password_file,
@@ -495,6 +486,8 @@ impl PlanArgs {
             ingest_port,
             distribution_port,
             ssh_port,
+            trusted_proxies,
+            public_name,
         })
     }
 }

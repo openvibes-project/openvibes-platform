@@ -196,5 +196,7 @@ pub fn plan(components: &[Component]) -> Plan {
         ingest_port: 18423,
         distribution_port: 18424,
         ssh_port: 22,
+        trusted_proxies: Vec::new(),
+        public_name: None,
     }
 }

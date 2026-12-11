@@ -722,7 +722,20 @@ HSTS is set for both direct TLS and reverse-proxy responses.
 
 **Behind a reverse proxy** (approved.md 57: the proxy is the admin's own
 business; Setup installs the console with direct TLS and has no proxy
-mode). Forward to `https://HOST:CONSOLE_PORT` (the console port from
+mode; how-to in [reverse-proxy.md](../reverse-proxy.md)). With direct TLS,
+`trusted_proxy_addresses` lists proxies on other machines, addresses or
+networks (`TrustedProxy` in platform-config: `/8` at the widest, at most
+64; #749): anyone may still connect, and only for a request from one of
+them does `server::trusted_proxy::proxied_client` take the client from
+`X-Forwarded-For`: the last address that is not a listed proxy (each proxy
+appends the peer it saw, so earlier ones may be made up), the first one
+when all are proxies, none when an entry up to there is not an address
+(then only the per-account throttle counts). Sign-in, the second step,
+sign-out and single sign-on (SAML and OpenID Connect, which recorded no
+address before) log it (`access::issue::audit_source`); an IPv4 peer on a
+socket for both families is logged as IPv4. `public_origin` is the name
+people open (Maintenance › Ports and addresses › Reverse proxy), and
+always served. Forward to `https://HOST:CONSOLE_PORT` (the console port from
 Maintenance › Ports and addresses) and keep the `Host` header as the
 browser sent it. This works at any console port: the console takes a
 certificate name without the port as well. Put the name the proxy serves

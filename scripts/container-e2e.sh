@@ -127,12 +127,12 @@ ok "the first start sets the platform up from the settings, admin signs in, and 
 
 # 3. A new container on the same volumes (what a new image does) keeps the
 #    data, the accounts own it, and the services come back by themselves.
-#    Two settings changed meanwhile (#636): a new name and another port for
-#    agents.
+#    Settings changed meanwhile (#636): a new name, another port for
+#    agents, and a reverse proxy (#749).
 # compose.yaml's stop_grace_period gives systemd the time to stop
 # PostgreSQL and the services cleanly.
 compose down > /dev/null
-export OPENVIBES_EXTRA_NAMES=127.0.0.1,ov-e2e.test OPENVIBES_INGEST_PORT=18500
+export OPENVIBES_EXTRA_NAMES=127.0.0.1,ov-e2e.test OPENVIBES_INGEST_PORT=18500 OPENVIBES_TRUSTED_PROXIES=10.0.0.2
 start
 wait_for "the console answers after the restart" 180 'curl -skf -o /dev/null https://127.0.0.1/'
 wait_for "the start unit finished" 60 "systemctl is-active -q openvibes-container-start"
@@ -147,6 +147,7 @@ failed=$(in_c 'systemctl list-units --failed --no-legend --plain')
 # answer 421 to it; only the handshake matters here).
 in_c 'curl -sS -o /dev/null --cacert /etc/openvibes/tls/console-chain.pem --resolve ov-e2e.test:443:127.0.0.1 https://ov-e2e.test/' \
     || fail "the console's certificate does not have the new name"
+in_c "grep -qxF 'trusted_proxy_addresses = [\"10.0.0.2\"]' /etc/openvibes/console.toml" || fail "the console does not trust the proxy"
 wait_for "ingest listens on the new port" 60 'ss -ltnH "sport = :18500" | grep -q .'
 [[ $("$engine" logs "$C" 2>&1) == *'ingest port moved from 18423 to 18500'* ]] || fail "the log does not say agents still call the old ingest port"
 ok "a new container on the same volumes keeps the CA and the database, starts the services, applies a new name and a moved port, and says where the console is"

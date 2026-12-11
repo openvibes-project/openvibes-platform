@@ -166,6 +166,8 @@ Ports screen) and closes every other port.
 - Other hosts: repeat step 4; **Hosts** lists them all.
 - Check, repair, update or uninstall: Maintenance (Update, Repair,
   Uninstall).
+- The console under your own name, behind a reverse proxy:
+  [reverse-proxy.md](reverse-proxy.md).
 - Services and configuration: the Services and Configuration tabs. Install
   added you to `openvibes-operators`; log in again before using them.
 - Hosts without network access: the agent writes an export file; loading it
