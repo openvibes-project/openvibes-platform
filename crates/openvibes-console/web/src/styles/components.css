@@ -73,6 +73,10 @@
 .card__title { font-size: 13px; font-weight: 600; color: var(--text-2); text-transform: none; }
 .card__body { padding: 14px 16px 16px; }
 .section-title { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-3); }
+/* Settings › Enrollment: a system's name, its install line, Copy. */
+.install-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.install-line > span { min-width: 140px; }
+.install-line > code { min-width: 0; padding: 8px 12px; overflow-wrap: anywhere; background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: var(--r-2); }
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; font-size: 13px; }
 .kv dt { color: var(--text-3); }
 .kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }

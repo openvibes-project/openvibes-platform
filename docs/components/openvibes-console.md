@@ -624,65 +624,62 @@ platform and agent releases; set it to `false` on hosts that must make no outbou
 (see [`console-about.md`](console-about.md)).
 
 `[agent_install]` (`platform`, `ingest_port` 18423, `distribution_port` 18424,
-`root_cert_file` `/etc/openvibes/pki/root.crt`, `agent_packages_dir`
+`root_cert_file` `/etc/openvibes/pki/root.crt`, `server_certificate_file`
+`/etc/openvibes/tls/ingest.crt`, `agent_packages_dir`
 `/usr/share/openvibes/agent-packages`) says where agents reach the
 platform; Setup writes it.
 
-**Installing from the platform (#391).** When the agent release this
-platform release carries (decision #706) includes the installer
-`openvibes-agent-install` (agent 0.3.1 and later; `src/hosts/bundled.rs`
-reads the highest version folder's `SHA256SUMS`), the package and the
-command take nothing from the internet. The command carries the
-platform's root certificate (`printf '%b' '<PEM>' > "$d/ca.pem"`), so curl
-checks the distribution service against it before the token goes out; the
-token is a curl config line on stdin from the shell's own `printf`, never in
-a process's arguments. curl fetches
-`https://<platform>:<distribution port>/v1/agent-packages/openvibes-agent-install`,
-`sha256sum` checks it against the pinned SHA-256, and only then `sudo sh`
-runs it with `--platform … --token … --ca-sha256 … [--rules …]
-[--alarm-rules …] [--distribution-port …]`; the installer checks the
-platform's CA by fingerprint again and takes the agent package from the
-distribution service (protocol P23). The package script does the same,
-with the certificate in a heredoc.
-`{command}` then also carries `agent_version`, and Enrollment shows
-"Agent X.Y.Z · comes with this platform release" (approved.md 35). Without
-a bundled installer both use the website's `install.sh` as below and
-`agent_version` is null. `openvibes-admin agent command` still prints the
-website line (follow-up). With it, `GET /api/v1/agent-package` (global
-`tokens.installer`, session or token, audited as `agent_package.downloaded`)
-returns `openvibes-agent-install.sh`: one script that installs and enrolls an
-agent the same way on every host, so no `agent.toml` is made per agent. It
-carries the standing fleet token (the console role can read
-`standing_token_secret` since migration 0038), the root CA fingerprint, and
-`--rules` / `--alarm-rules` for the sets the platform serves.
-`GET /api/v1/agent-command` (same permission and checks, audited as
-`agent_command.viewed`, `no-store`) returns `{command}`: the same install as
-one line to copy, token inline, what `openvibes-admin agent command` prints.
-The Enrollment page's "Add a host" section (install walkthrough, 2026-10-08:
-hosts are added from the console) has two buttons: "Install package"
-(the download) and "Copy CLI install" (copies that command; it is not shown,
-being long and holding the token), while a standing token exists and the user
-holds global `tokens.installer`; without `[agent_install]` both routes answer
-404, without a standing token `no_standing_token`; when the package cannot be
-made as configured (the root certificate file is unreadable, or the platform
-name or certificate is refused) they answer 503 `agent_package_unavailable`
-and the log names the cause. The script file holds the token:
-keep it private, and revoke the standing token to rotate it.
+**Adding hosts (#747).** The Enrollment page's "Add a host" section has two
+ways, the same for Linux and Windows: an install package that needs no
+internet, and a short line to paste that fetches the agent from the website.
+Both carry the standing fleet token (the console role can read
+`standing_token_secret` since migration 0038): keep them private, and revoke
+the standing token to rotate it. Both routes need global `tokens.installer`
+(session or token) and answer `no-store`; 404 without `[agent_install]` or
+without a standing token (`no_standing_token`), 503
+`agent_package_unavailable` when they cannot be made as configured, with the
+cause in the log.
 
-**Windows (agent MSI, preview; #540).** `{command}` also carries `windows`:
-`msiexec /i (Get-Item .\openvibes-agent-*-x64.msi).FullName /qn
-PLATFORM_URL=https://<platform> PLATFORM_CA_SHA256=<fingerprint>
-ENROLLMENT_TOKEN=<token> | Out-Null`, for PowerShell as administrator in the
-folder holding the agent's MSI and the platform's CA. It has no path in it
-(a quoted path breaks `msiexec` from PowerShell when it has a space): the
-MSI takes `openvibes-platform-ca.crt` from beside itself, and only when it
-matches the fingerprint (agent #136). `windows` is null when the rule
-distribution port is not 18424, which the MSI has no setting for yet.
-`GET /api/v1/agent-ca` (same permission and checks, audited as
-`agent_ca.downloaded`, `no-store`) downloads that CA as
-`openvibes-platform-ca.crt`. The "Add a host" section's Windows row has
-"Agent MSI" (the latest agent release), "Download CA" and "Copy Windows
-install" (copied, not shown), or says why Windows is not offered.
+*The address* (decision #766: agents connect by address, never by name;
+`hosts/agent_addresses.rs`). Offered are the IPv4 addresses in the agent
+server's certificate, so agents can verify each one: the one in `platform`
+first, then the default route's, this host's others, and the rest (a
+router's, say). With several, the page has a choice and remembers it per
+browser. Inside a container (`/etc/openvibes/container-image`) its own
+addresses are left out, as no other host reaches them; its host's address
+belongs in `OPENVIBES_EXTRA_NAMES`. With no address at all, `platform` is
+offered as it is.
+
+*`GET /api/v1/agent-command`* (audited as `agent_command.viewed`) returns
+`{addresses: [{address, linux, windows}], package_windows, agent_version}`.
+The Linux line is `curl -fsSL …/install.sh | sudo sh -s -- ADDRESS KEY`, KEY
+being the token (43 characters) and the CA's SHA-256 (base64url, 43). The
+Windows line runs `install.ps1` as a script block, which every execution
+policy allows; its KEY holds the CA certificate itself, because Windows
+before 11 and Server 2022 has no TLS 1.3 and could not fetch it. Ports are
+named when they are not the defaults, rule sets when they are not signed by
+the project's key (the agent has that built in). `windows` is null when the
+rule distribution port is not 18424, which the MSI has no setting for. The
+page shows the lines with the key hidden and copies them whole.
+
+*`GET /api/v1/agent-package?address=`* (audited as
+`agent_package.downloaded`; one of the addresses above, the first when left
+out, anything else is 400 `invalid_address`) returns
+`openvibes-agent-install.zip`, the same for any number of hosts:
+
+| File | What it does |
+|---|---|
+| `install-linux.sh` | `sudo sh install-linux.sh`. Fetches the installer this platform release carries (`openvibes-agent-install`, agent 0.3.1 and later, #391) from the distribution service: curl checks the service against the platform's CA, carried in the script, before the token goes out (a config line on stdin, never an argument), and `sha256sum` checks the installer against its pinned SHA-256 before it runs. The installer takes the agent from the same service (protocol P23) |
+| `install-windows.cmd` | Double-click; it asks for administrator rights itself. Installs the MSI beside it. `/q` neither asks nor waits, for deployment tools; the exit code is `msiexec`'s |
+| `openvibes-agent-X.Y.Z-x64.msi` | The agent this platform release carries, checked against its `SHA256SUMS` when the package is made (`hosts/bundled.rs`) |
+| `openvibes-platform-ca.crt` | The platform's CA; the MSI takes it from beside itself, only when it matches the fingerprint in the script |
+
+The Windows files are left out when the release carries no MSI or the
+distribution port is not 18424. When it carries no installer either (a
+development build), `install-linux.sh` uses the website's `install.sh`;
+`agent_version` is then null and the page does not say that the package needs
+no internet. `openvibes-admin agent command` still prints the long form of the
+line (#711).
 
 A non-loopback address, equal addresses, unpaired auth fields, non-loopback
 origin, unpaired TLS paths, relative TLS paths, or malformed file is refused at startup ("invalid console

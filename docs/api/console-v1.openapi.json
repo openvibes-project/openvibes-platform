@@ -109,43 +109,16 @@
         }
       }
     },
-    "/api/v1/agent-ca": {
-      "get": {
-        "tags": [
-          "enrollment"
-        ],
-        "summary": "Downloads the platform's CA (`openvibes-platform-ca.crt`) for the Windows\nagent MSI, which takes it from its own folder (#540). The certificate is\npublic, but it comes from the signed-in console, like the install line.",
-        "operationId": "authenticated_agent_ca",
-        "responses": {
-          "200": {
-            "description": "The platform's root certificate (PEM) as openvibes-platform-ca.crt",
-            "content": {
-              "application/x-pem-file": {}
-            }
-          },
-          "404": {
-            "description": "The package is not configured or there is no standing token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/agent-command": {
       "get": {
         "tags": [
           "enrollment"
         ],
-        "summary": "The one-line agent install command to copy (install walkthrough,\n2026-10-08): what `openvibes-admin agent command` prints.",
+        "summary": "The addresses agents can connect to, each with its install lines.",
         "operationId": "authenticated_agent_command",
         "responses": {
           "200": {
-            "description": "The install command, carrying the standing fleet token",
+            "description": "The addresses agents can connect to and their install lines, carrying the standing fleet token",
             "content": {
               "application/json": {
                 "schema": {
@@ -172,13 +145,34 @@
         "tags": [
           "enrollment"
         ],
-        "summary": "Downloads the agent install package: one script that installs and enrolls\nan agent, the same on every host, carrying the standing fleet token.",
+        "summary": "Downloads the install package: a zip that installs and enrolls an agent\non Linux and Windows without the internet, the same on every host,\ncarrying the standing fleet token.",
         "operationId": "authenticated_agent_package",
+        "parameters": [
+          {
+            "name": "address",
+            "in": "query",
+            "description": "One of `/api/v1/agent-command`'s addresses; the first when left out.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Install script (text/x-shellscript) carrying the standing fleet token",
+            "description": "Install package (zip) carrying the standing fleet token",
             "content": {
-              "text/x-shellscript": {}
+              "application/zip": {}
+            }
+          },
+          "400": {
+            "description": "Not an address agents can connect to",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
             }
           },
           "404": {
@@ -13429,6 +13423,31 @@
         },
         "additionalProperties": false
       },
+      "AgentAddressView": {
+        "type": "object",
+        "description": "One address agents can connect to, and the lines that install them.",
+        "required": [
+          "address",
+          "linux"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "What `?address=` of `/api/v1/agent-package` takes."
+          },
+          "linux": {
+            "type": "string",
+            "description": "Run on a new Linux host; it carries the standing enrollment token."
+          },
+          "windows": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The same for PowerShell as administrator. Null when the platform's\nrule distribution port is not 18424 (the MSI has no setting for it)."
+          }
+        }
+      },
       "AgentAlarmsView": {
         "type": "object",
         "description": "Threat alarms on one host: on and from which source, or off, why, and the\ncommand that turns them on.",
@@ -13484,28 +13503,29 @@
       },
       "AgentCommandView": {
         "type": "object",
-        "description": "The one-line agent install command for the Enrollment page.",
+        "description": "How to add hosts, for the Enrollment page.",
         "required": [
-          "command"
+          "addresses",
+          "package_windows"
         ],
         "properties": {
+          "addresses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentAddressView"
+            },
+            "description": "The addresses agents can connect to, the likeliest first; never empty."
+          },
           "agent_version": {
             "type": [
               "string",
               "null"
             ],
-            "description": "The agent version this platform release carries, when its installer\nis bundled and the commands install from the platform (#391); null\nwhen they still use the website."
+            "description": "The agent version this platform release carries and the package\ninstalls; null when the package takes the agent from the internet."
           },
-          "command": {
-            "type": "string",
-            "description": "Run as root on a new host; it carries the standing enrollment token."
-          },
-          "windows": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Windows (agent MSI, preview): PowerShell as administrator in the\nfolder holding the MSI and the CA from `/api/v1/agent-ca`. Null when\nthe platform's rule distribution port is not 18424 (the MSI has no\nsetting for it yet)."
+          "package_windows": {
+            "type": "boolean",
+            "description": "Whether `/api/v1/agent-package` has the Windows agent in it."
           }
         }
       },

@@ -36,27 +36,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/agent-ca": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Downloads the platform's CA (`openvibes-platform-ca.crt`) for the Windows
-         *     agent MSI, which takes it from its own folder (#540). The certificate is
-         *     public, but it comes from the signed-in console, like the install line.
-         */
-        get: operations["authenticated_agent_ca"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/agent-command": {
         parameters: {
             query?: never;
@@ -64,10 +43,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * The one-line agent install command to copy (install walkthrough,
-         *     2026-10-08): what `openvibes-admin agent command` prints.
-         */
+        /** The addresses agents can connect to, each with its install lines. */
         get: operations["authenticated_agent_command"];
         put?: never;
         post?: never;
@@ -85,8 +61,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Downloads the agent install package: one script that installs and enrolls
-         *     an agent, the same on every host, carrying the standing fleet token.
+         * Downloads the install package: a zip that installs and enrolls an agent
+         *     on Linux and Windows without the internet, the same on every host,
+         *     carrying the standing fleet token.
          */
         get: operations["authenticated_agent_package"];
         put?: never;
@@ -2904,6 +2881,18 @@ export interface components {
             /** @description Plain text, 1 to 4000 characters. */
             body: string;
         };
+        /** @description One address agents can connect to, and the lines that install them. */
+        AgentAddressView: {
+            /** @description What `?address=` of `/api/v1/agent-package` takes. */
+            address: string;
+            /** @description Run on a new Linux host; it carries the standing enrollment token. */
+            linux: string;
+            /**
+             * @description The same for PowerShell as administrator. Null when the platform's
+             *     rule distribution port is not 18424 (the MSI has no setting for it).
+             */
+            windows?: string | null;
+        };
         /**
          * @description Threat alarms on one host: on and from which source, or off, why, and the
          *     command that turns them on.
@@ -2924,23 +2913,17 @@ export interface components {
             /** @description Why off, in words. */
             text?: string | null;
         };
-        /** @description The one-line agent install command for the Enrollment page. */
+        /** @description How to add hosts, for the Enrollment page. */
         AgentCommandView: {
+            /** @description The addresses agents can connect to, the likeliest first; never empty. */
+            addresses: components["schemas"]["AgentAddressView"][];
             /**
-             * @description The agent version this platform release carries, when its installer
-             *     is bundled and the commands install from the platform (#391); null
-             *     when they still use the website.
+             * @description The agent version this platform release carries and the package
+             *     installs; null when the package takes the agent from the internet.
              */
             agent_version?: string | null;
-            /** @description Run as root on a new host; it carries the standing enrollment token. */
-            command: string;
-            /**
-             * @description Windows (agent MSI, preview): PowerShell as administrator in the
-             *     folder holding the MSI and the CA from `/api/v1/agent-ca`. Null when
-             *     the platform's rule distribution port is not 18424 (the MSI has no
-             *     setting for it yet).
-             */
-            windows?: string | null;
+            /** @description Whether `/api/v1/agent-package` has the Windows agent in it. */
+            package_windows: boolean;
         };
         /** @description Agent and current certificate metadata. */
         AgentDetail: components["schemas"]["AgentView"] & {
@@ -9535,35 +9518,6 @@ export interface operations {
             };
         };
     };
-    authenticated_agent_ca: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The platform's root certificate (PEM) as openvibes-platform-ca.crt */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/x-pem-file": unknown;
-                };
-            };
-            /** @description The package is not configured or there is no standing token */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
     authenticated_agent_command: {
         parameters: {
             query?: never;
@@ -9573,7 +9527,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The install command, carrying the standing fleet token */
+            /** @description The addresses agents can connect to and their install lines, carrying the standing fleet token */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9595,20 +9549,32 @@ export interface operations {
     };
     authenticated_agent_package: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description One of `/api/v1/agent-command`'s addresses; the first when left out. */
+                address?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Install script (text/x-shellscript) carrying the standing fleet token */
+            /** @description Install package (zip) carrying the standing fleet token */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "text/x-shellscript": unknown;
+                    "application/zip": unknown;
+                };
+            };
+            /** @description Not an address agents can connect to */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description The package is not configured or there is no standing token */

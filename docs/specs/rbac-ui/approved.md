@@ -406,3 +406,10 @@ host page (17) and the shared layout.
       - It names who has not set it up.
     - **Settings › Single sign-on › Password sign-in:** a switch, on as shipped; it turns off only while single sign-on is on. Turning single sign-on off turns passwords on again. Off, the local admin cannot use its password either.
     - **Settings › People:** "Signs in with" shows Password, Password + app or Password + key, in amber when required and not set up. An administrator resets someone else's second step after a question, audited; it ends their sessions. Nobody resets their own.
+35. **Adding hosts: two buttons, the same for Linux and Windows** (user,
+    2026-12-11, after "Now we suddenly have 3 ways in the UI … Should not
+    matter with OS"; #747; screens `docs/specs/enroll-ui/one.png`, `cli.png`,
+    `phone.png`). "Agents connect to ADDRESS", a choice only with several
+    addresses; *Download install package* (no internet needed) and *CLI
+    install* (a line per system, the key hidden). Replaces the separate
+    Windows section and the agent version line.

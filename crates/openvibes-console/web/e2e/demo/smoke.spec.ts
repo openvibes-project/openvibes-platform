@@ -230,19 +230,17 @@ test("the menu shows counts beside Alarms, Compliance and Vulnerabilities (#117)
   await expect(page.locator(".rail .rail__item").filter({ hasText: "Software" }).first().locator(".rail__count")).toHaveCount(0);
 });
 
-test("Enrollment offers the install package and a CLI install command to copy (install walkthrough)", async ({ page }) => {
+test("Enrollment offers one install package and one CLI install (#747)", async ({ page }) => {
   await page.goto("/settings?tab=enrollment");
   const add = page.getByRole("region", { name: "Add a host" });
-  await expect(add).toBeVisible();
-  await expect(add.getByRole("button", { name: /Install package/ })).toBeVisible();
-  const copy = add.getByRole("button", { name: "Copy CLI install" });
-  await expect(copy).toBeEnabled();
-  // The command is copied, not shown: the long line no longer fills the page.
-  await expect(add.locator("pre")).toHaveCount(0);
-  await expect(add).not.toContainText("curl -fsSL");
-  await copy.click();
-  await expect(page.getByText("Install command copied")).toBeVisible();
-  await expect(add).toContainText("anyone with it can enroll a host");
+  await expect(add).toContainText("Agents connect to192.168.1.50");
+  await expect(add.getByRole("button", { name: "Download install package" })).toBeVisible();
+  await expect(add.locator("code")).toHaveCount(0);
+  await add.getByRole("button", { name: "CLI install" }).click();
+  // Both systems' lines, the key hidden; Copy copies it whole.
+  await expect(add.locator("code")).toHaveText([/install\.sh.* 192\.168\.1\.50 •+$/, /install\.ps1.* 192\.168\.1\.50 '•+'$/]);
+  await add.getByRole("button", { name: "Copy the Linux line" }).click();
+  await expect(page.getByText("Linux line copied")).toBeVisible();
 });
 
 // #257: a long context label is cut short; the send button stays in the dock.

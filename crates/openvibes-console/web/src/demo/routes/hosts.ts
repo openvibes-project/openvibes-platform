@@ -79,12 +79,19 @@ export function registerHostRoutes(ctx: DemoContext) {
   registerLabelRoutes(ctx);
 
   route("GET", "/api/v1/enrollment-tokens", "tokens.read", () => json({ items: data.enrollmentTokens }));
-  // The real command carries the platform's standing token; the demo's is made up.
-  route("GET", "/api/v1/agent-command", "tokens.installer", () => json({
-    command: "d=$(mktemp -d) && printf '%b' '-----BEGIN CERTIFICATE-----\\nDEMO\\n-----END CERTIFICATE-----\\n' > \"$d/ca.pem\" && printf 'user = \"enroll:DEMO-standing-token-not-real\"\\n' | curl -fsS -K - --cacert \"$d/ca.pem\" https://platform.example.com:18424/v1/agent-packages/openvibes-agent-install -o \"$d/install\" && echo \"0000000000000000000000000000000000000000000000000000000000000000  $d/install\" | sha256sum -c --quiet - && sudo sh \"$d/install\" --platform platform.example.com --token DEMO-standing-token-not-real --ca-sha256 4F:2A:9C:11:D3:7E:58:B0:6A:C4:22:91:EE:03:7B:5D:A8:16:F0:3C:94:BB:2E:61:0D:7A:C9:55:18:E4:A3:F2; rm -rf \"$d\"",
-    windows: "msiexec /i (Get-Item .\\openvibes-agent-*-x64.msi).FullName /qn PLATFORM_URL=https://platform.example.com PLATFORM_CA_SHA256=4F:2A:9C:11:D3:7E:58:B0:6A:C4:22:91:EE:03:7B:5D:A8:16:F0:3C:94:BB:2E:61:0D:7A:C9:55:18:E4:A3:F2 ENROLLMENT_TOKEN=DEMO-standing-token-not-real | Out-Null",
-    agent_version: "0.3.1",
-  }));
+  // The real lines' key carries the platform's standing token; the demo's is made up.
+  route("GET", "/api/v1/agent-command", "tokens.installer", () => {
+    const key = "DEMO-not-a-real-key-".repeat(5).slice(0, 86);
+    return json({
+      addresses: [{
+        address: "192.168.1.50",
+        linux: `curl -fsSL https://openvibes-project.github.io/install.sh | sudo sh -s -- 192.168.1.50 ${key}`,
+        windows: `& ([scriptblock]::Create((irm https://openvibes-project.github.io/install.ps1))) 192.168.1.50 '${key}'`,
+      }],
+      package_windows: true,
+      agent_version: "0.3.1",
+    });
+  });
   const idempotent = new Map<string, { token_id: string; expires_at: string }>();
   route("POST", "/api/v1/enrollment-tokens", "tokens.manage", (_, __, body, headers) => {
     const key = headers["idempotency-key"] ?? "";

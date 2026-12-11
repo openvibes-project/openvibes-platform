@@ -145,7 +145,7 @@ The platform in detail, service by service, as of release 0.3.0. The
 - **Hosts:** a list with a shared filter bar and saved views, and a host
   page with software, advisories per package, ports and services, hardening
   and the last test; a host compare view. Add hosts from Enrollment
-  (Install package or Copy CLI install).
+  (one install package or one line, for Linux and Windows).
 - **Alarms:** a list and an alarm page with why the rule fired, the
   process tree, the commands seen beside it, and the rule's own
   explanation and what to check.

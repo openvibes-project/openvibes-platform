@@ -15,7 +15,7 @@ mod token;
 use std::fmt;
 
 pub use ca::{
-    Issuer, KeyAndCert, Signed, WEB_DAYS, check_intermediate, check_signed_request,
+    Issuer, KeyAndCert, Signed, WEB_DAYS, check_intermediate, check_signed_request, der_of,
     first_certificate, generate_root, intermediate_request, is_ca, issuer_common_name, not_after,
     not_before, self_signed_server, sha256_fingerprint, sign_intermediate, subject_alt_names,
     verify_signed_by,

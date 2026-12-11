@@ -65,9 +65,10 @@ pub use dashboards::{
     ShareDashboardRequest,
 };
 pub use hosts::{
-    AgentAlarmsView, AgentCommandView, AgentDetail, AgentPage, AgentRuleSetView, AgentStatus,
-    AgentSummary, AgentView, CertificatePage, CertificateView, CreateEnrollmentTokenRequest,
-    CreatedEnrollmentToken, EnrollmentTokenPage, EnrollmentTokenView, RevokeAgentRequest,
+    AgentAddressView, AgentAlarmsView, AgentCommandView, AgentDetail, AgentPage, AgentRuleSetView,
+    AgentStatus, AgentSummary, AgentView, CertificatePage, CertificateView,
+    CreateEnrollmentTokenRequest, CreatedEnrollmentToken, EnrollmentTokenPage, EnrollmentTokenView,
+    RevokeAgentRequest,
 };
 pub use http::error::ConsoleError;
 pub use http::openapi::{document as console_openapi, json as openapi_json};

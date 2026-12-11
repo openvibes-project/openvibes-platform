@@ -153,7 +153,7 @@ ok "a new container on the same volumes keeps the CA and the database, starts th
 
 # 3a. An agent on "another host" (#611): a systemd container on the host's
 #     network, installed and enrolled with the line `agent command` prints
-#     (the console's Copy CLI install), from the project's website. It
+#     (the long form of the console's CLI install), from the project's website. It
 #     enrolls, fetches its rules and reports a scan. Agent packages are
 #     x86_64 only.
 agent_id=

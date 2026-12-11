@@ -2736,6 +2736,7 @@ dependencies = [
  "webauthn-rs",
  "x509-parser",
  "zeroize",
+ "zip",
 ]
 
 [[package]]
@@ -5876,6 +5877,7 @@ version = "9.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "07db37dec4a7c468df4723fba4cadb4822d1d0f10dbea367100b6a6881b2a9c9"
 dependencies = [
+ "chrono",
  "constant_time_eq",
  "crc32fast",
  "flate2",

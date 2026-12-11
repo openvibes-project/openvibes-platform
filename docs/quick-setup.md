@@ -101,24 +101,21 @@ screens) and [`appliance-iso.md`](components/appliance-iso.md).
 In the console (step 5 has how to sign in), open **Enrollment**. Under
 **Add a host**:
 
-- **Copy CLI install** copies a one-line command: paste it into a root
-  shell on the second host;
-- **Install package** downloads a script that does the same: copy it to the
-  host and run `sudo sh openvibes-agent-install.sh`.
+- **Download install package** is a zip for Linux and Windows that needs no
+  internet. Extract it on the host, then run `sudo sh install-linux.sh`, or
+  double-click `install-windows.cmd`;
+- **CLI install** shows one line for Linux and one for Windows PowerShell (as
+  administrator) to copy and paste. The host needs the internet for these.
 
-The command looks like:
+Both check that they talk to your platform before they trust it. On Linux
+they end with `enrolled as agent.…`.
 
-```sh
-curl -fsSL https://openvibes-project.github.io/install.sh | sudo sh -s -- \
-  --agent --platform HOST --token TOKEN --ca-sha256 FINGERPRINT \
-  --rules … --alarm-rules …
-```
+Agents connect to the platform's IP address, shown on the same page. Keep it
+fixed: a static address, or a reservation in your router.
 
-The script fetches the platform's CA, refuses it unless its SHA-256
-fingerprint matches, installs `openvibes-agent`, enrolls and prints
-`enrolled as agent.…`. Both carry the platform's standing token, which
-never expires and enrolls any number of hosts: keep them private, and
-revoke the token under Enrollment if one leaks.
+Both carry the platform's standing token, which never expires and enrolls any
+number of hosts: keep them private, and revoke the token under Enrollment if
+one leaks.
 
 ## 5. See it in the console
 

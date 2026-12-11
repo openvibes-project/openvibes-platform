@@ -146,7 +146,8 @@ pub fn first_certificate(pem: &str) -> Result<String, PkiError> {
     Ok(format!("{}\n", block.replace("\r\n", "\n")))
 }
 
-pub(crate) fn der_of(pem: &str) -> Result<Vec<u8>, PkiError> {
+/// The first certificate's DER encoding.
+pub fn der_of(pem: &str) -> Result<Vec<u8>, PkiError> {
     let (_, pem) = parse_x509_pem(pem.as_bytes()).map_err(|_| PkiError::InvalidPem)?;
     Ok(pem.contents)
 }

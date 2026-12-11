@@ -24,7 +24,7 @@ services:
     cgroup: host
     tmpfs: [/run, /run/lock, /tmp]
     environment:
-      # The name agents and browsers use for this host (required), and more
+      # The name browsers use for this host (required), and more
       # names or IP addresses, comma-separated.
       OPENVIBES_HOSTNAME: ${OPENVIBES_HOSTNAME:?set OPENVIBES_HOSTNAME in .env}
       OPENVIBES_EXTRA_NAMES: ${OPENVIBES_EXTRA_NAMES:-}
