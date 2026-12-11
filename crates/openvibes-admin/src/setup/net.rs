@@ -63,6 +63,9 @@ fn nmcli<R: Runner>(runner: &R, args: &[&str]) -> Result<String, String> {
     }
 }
 
+/// The renewal of the server certificates (`renew.rs`).
+const RENEW_UNIT: &str = "openvibes-certificates.service";
+
 /// Seconds the timer waits while the change is being made (bringing a
 /// connection up can take a minute and a half); it is set to
 /// [`KEEP_SECONDS`] once the connection is up.
@@ -316,6 +319,10 @@ pub(crate) fn run_keep<R: Runner>(runner: &R, root: &Path) -> Result<String, Str
         }
     }
     fs::remove_file(&pending).map_err(|error| format!("{}: {error}", pending.display()))?;
+    // The certificates name this host's addresses (#745): the daily renewal
+    // reissues them for the new one, now. It does nothing before Setup, and
+    // when it cannot start, the timer's next run does it.
+    let _ = runner.run(Systemctl, &["start", "--no-block", RENEW_UNIT]);
     Ok("done\tkept".into())
 }
 

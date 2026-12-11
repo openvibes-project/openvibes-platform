@@ -195,7 +195,8 @@ directory itself, so no tmpfiles.d entry is needed.
   it, and the admin package's `%post` enables it on an appliance (install and
   upgrade); elsewhere it stays disabled.
 - `openvibes-certificates.timer` → `openvibes-certificates.service`: daily
-  (randomized within one hour, catches up after downtime) runs
+  and after each boot (randomized within one hour, catches up after
+  downtime), and when System › Network keeps a new address, runs
   `openvibes-admin helper certificates-renew` as root (it writes
   `/etc/openvibes/tls` and restarts the TLS services, so no
   `ProtectSystem`). Skipped unless `setup.toml` and `tls/setup-names` exist.
@@ -542,10 +543,13 @@ names need quotes (`GRANT … TO "openvibes-ingest"`).
 ## Renewing the server certificate
 
 A server certificate lasts 90 days and renews itself: `openvibes-certificates.timer`
-runs daily and reissues the ingest and distribution certificates (the
-agent CA's) once one has under 30 days left, and the console's self-signed
+runs daily and after a boot, and reissues the ingest and distribution certificates (the
+agent CA's) once one has under 30 days left or this host's names or
+addresses changed (they always cover its own addresses, so agents can use
+one where the name does not resolve, #745; with no network, the ones they
+have stay), and the console's self-signed
 web certificate (397 days, Decision #743) once it has under 30 days left
-or the names changed (the Setup `certificates` step, started as
+or they changed (the Setup `certificates` step, started as
 `openvibes-admin helper certificates-renew`; the services restart to read
 the new files). Nothing is done by hand. To see what it did:
 

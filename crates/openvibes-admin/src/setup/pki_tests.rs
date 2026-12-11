@@ -454,6 +454,30 @@ fn certificates_also_name_the_hosts_own_addresses() {
     );
 }
 
+/// The renewal after a boot may run before the network is up (#745).
+#[test]
+fn with_no_address_now_the_certificates_keep_theirs() {
+    let fake = Fake::new("cert-network-down");
+    fake.answer(
+        &["/usr/sbin/ip", "-o", "addr", "show", "scope", "global"],
+        0,
+        "",
+    );
+    let names = [
+        "platform.example.com",
+        "10.0.0.5",
+        "localhost",
+        "127.0.0.1",
+        "192.168.1.10",
+    ];
+    installed_certificates(&fake, &names, 60);
+    let plan = plan(&[Ingest, Distribution]);
+    let ctx = fake.ctx(&plan);
+    assert_eq!(super::pki::certificate_names(&ctx), names);
+    let state = super::check(&ctx, Step::Certificates);
+    assert!(matches!(state, StepState::Done(_)), "{state:?}");
+}
+
 #[test]
 fn without_ip_the_certificate_keeps_the_planned_names() {
     let fake = Fake::new("cert-no-ip");

@@ -239,7 +239,7 @@ pub trait Host {
     fn own_console_cert(&self) -> Option<String> {
         None
     }
-    /// This host's own global IPv4 addresses ([`host_addresses`]).
+    /// This host's own global addresses, IPv4 and IPv6 ([`host_addresses`]).
     fn addresses(&self) -> Vec<String> {
         Vec::new()
     }

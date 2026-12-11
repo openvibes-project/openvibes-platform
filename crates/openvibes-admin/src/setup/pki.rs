@@ -365,12 +365,22 @@ pub(crate) const INTERMEDIATE_WARN_DAYS: i64 = 60;
 
 /// The plan's names, then the host's own addresses (board #71: the console
 /// opens by IP over a VPN). An address that changes (DHCP) makes the check
-/// Todo, so Check shows it and Repair reissues; Health says so too. Without
-/// `ip`, just the plan's names.
+/// Todo, so Check shows it and the renewal or Repair reissues; Health says
+/// so too. A host with no address now (its network is down) keeps the ones
+/// its certificates have; before there are any, just the plan's names.
 pub(crate) fn certificate_names<R: Runner>(ctx: &Ctx<R>) -> Vec<String> {
     let mut names = ctx.plan.names();
     let listing = ctx.ok(Ip, &platform_host::IP_ADDRESSES).unwrap_or_default();
-    for address in platform_host::host_addresses(&listing) {
+    let mut addresses = platform_host::host_addresses(&listing);
+    if addresses.is_empty() {
+        let last = ctx.read(TLS_NAMES).unwrap_or_default();
+        addresses.extend(
+            last.lines()
+                .filter(|name| name.parse::<std::net::IpAddr>().is_ok())
+                .map(str::to_owned),
+        );
+    }
+    for address in addresses {
         if !names.contains(&address) {
             names.push(address);
         }

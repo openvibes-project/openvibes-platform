@@ -246,7 +246,16 @@ fn without_a_timer_nothing_is_changed() {
 fn keep_stops_the_timer_and_forgets_the_old_settings() {
     let fake = host("net-keep", DHCP);
     run_apply(&fake, &fake.root, &fixed()).unwrap();
+    // The certificates get the new address once it stays, not before.
+    let renew = [
+        "/usr/bin/systemctl",
+        "start",
+        "--no-block",
+        "openvibes-certificates.service",
+    ];
+    assert!(!fake.called(&renew));
     assert_eq!(run_keep(&fake, &fake.root).unwrap(), "done\tkept");
+    assert!(fake.called(&renew));
     assert!(fake.called(&["/usr/bin/systemctl", "stop", "openvibes-net-revert.timer"]));
     assert!(!pending(&fake).exists());
     assert_eq!(
@@ -346,6 +355,7 @@ fn keep_after_the_timer_has_put_the_settings_back_says_so() {
         run_keep(&fake, &fake.root).unwrap(),
         "done\tnothing pending"
     );
+    assert!(!fake.called(&["/usr/bin/systemctl", "start"]));
 }
 
 #[test]
