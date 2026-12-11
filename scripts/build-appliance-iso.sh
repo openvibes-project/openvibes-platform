@@ -16,6 +16,9 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 kit_tar=$(realpath "$1") out=$(realpath -m "$2") extra_dir=${3:+$(realpath "$3")}
 [[ $(. /etc/os-release && echo "$ID:${VERSION_ID%%.*}") == almalinux:10 ]] || { echo "this is not an almalinux:10 container" >&2; exit 1; }
 
+# The screens' own rules, before the long build.
+command -v python3 >/dev/null || dnf -y install python3 >/dev/null
+python3 -I "$ROOT/packaging/appliance/openvibes-installer.py" --self-test
 dnf -y install xorriso mtools isomd5sum gnupg2 curl tar createrepo_c pykickstart >/dev/null
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -55,7 +58,7 @@ fi
 # Anaconda stops at a line it does not know (gnupg2 outside %packages
 # did). Check the kickstart as AlmaLinux 10 reads it, the screens' %include
 # standing in as the lines they write.
-sed 's|^%include /tmp/openvibes-choice.ks$|keyboard --vckeymap=us\nignoredisk --only-use=vda\nclearpart --all --initlabel --drives=vda\nautopart|' "$ks" > "$work/check.ks"
+sed 's|^%include /tmp/openvibes-choice.ks$|keyboard --vckeymap=us\nignoredisk --only-use=vda\nclearpart --all --initlabel --drives=vda\nautopart\nnetwork --bootproto=static --ip=192.0.2.5 --netmask=255.255.255.0 --gateway=192.0.2.1 --nameserver=192.0.2.1 --device=eth0 --activate --onboot=yes\nnetwork --bootproto=dhcp --nameserver=192.0.2.1 --ipv4-ignore-auto-dns --device=eth1 --activate --onboot=yes\n%post --erroronfail\ntrue\n%end|' "$ks" > "$work/check.ks"
 ksvalidator -v RHEL10 "$work/check.ks" || { echo "the kickstart does not pass ksvalidator" >&2; exit 1; }
 mkdir "$work/boot"
 xorriso -osirrox on -indev "$work/$iso" -extract /EFI/BOOT/grub.cfg "$work/boot/efi-grub.cfg" \
@@ -96,6 +99,8 @@ xorriso -return_with FAILURE 32 -indev "$work/$iso" -outdev "$out" \
     -map "$work/keys" openvibes-keys \
     -map "$ks" openvibes-appliance.ks \
     -map "$ROOT/packaging/appliance/openvibes-installer.py" openvibes-installer.py \
+    -map "$ROOT/packaging/appliance/openvibes_look.py" openvibes_look.py \
+    -map "$ROOT/packaging/appliance/openvibes_network.py" openvibes_network.py \
     -commit
 # Show the boot entries of the result: BIOS and UEFI must both be there.
 report=$(xorriso -indev "$out" -report_el_torito plain 2>&1)
@@ -103,10 +108,13 @@ echo "$report" | grep -E "El Torito|Boot|efi" || true
 for platform in BIOS UEFI; do
     echo "$report" | grep -q "El Torito boot img .*$platform" || { echo "the ISO has no $platform boot entry" >&2; exit 1; }
 done
-# The kit and the kickstart must really be in the result (a tolerated SORRY
+# The kit, the kickstart and the screens must really be in the result (a tolerated SORRY
 # could hide a half-added kit).
 xorriso -indev "$out" -find /openvibes-repo/repodata -name repomd.xml 2>&1 | grep -q repomd.xml || { echo "the ISO has no installer repository" >&2; exit 1; }
 xorriso -indev "$out" -find /openvibes-appliance.ks 2>&1 | grep -q openvibes-appliance.ks || { echo "the ISO has no kickstart" >&2; exit 1; }
+for f in openvibes-installer openvibes_look openvibes_network; do
+    xorriso -indev "$out" -find "/$f.py" 2>&1 | grep -q "$f.py" || { echo "the ISO has no $f.py" >&2; exit 1; }
+done
 xorriso -indev "$out" -find /openvibes-keys -name 'RPM-GPG-KEY-openvibes-appliance-pgdg' 2>&1 | grep -q pgdg || { echo "the ISO has no package keys" >&2; exit 1; }
 implantisomd5 "$out" >/dev/null
 ls -l "$out"

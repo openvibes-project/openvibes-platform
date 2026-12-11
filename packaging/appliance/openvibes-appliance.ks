@@ -2,8 +2,9 @@
 #
 # Before anything is written, OpenVIBES screens (openvibes-installer.py, from
 # %pre below) ask for what is yours: the keyboard, the disk (erased only after
-# "erase <disk>" is typed) and the administrator (name and password; in wheel,
-# root stays locked). Their answers are %include'd; everything else is decided
+# "erase <disk>" is typed), the administrator (name and password; in wheel,
+# root stays locked) and the network (DHCP or a fixed address, DNS and time
+# servers, #742). Their answers are %include'd; everything else is decided
 # here and Anaconda installs unattended in text mode. The OpenVIBES packages
 # and PostgreSQL 17 come from this disk; nothing is downloaded. After the
 # restart the administrator logs in, lands in the admin TUI and finishes with
@@ -13,7 +14,6 @@ lang en_US.UTF-8
 text
 %include /tmp/openvibes-choice.ks
 timezone UTC --utc
-network --bootproto=dhcp --activate --onboot=yes
 rootpw --lock
 selinux --enforcing
 # Only SSH (and DHCPv6's replies) until Setup opens OpenVIBES' ports and
@@ -55,7 +55,7 @@ postgresql17-server
 # The CI test ISO (openvibes.unattended) brings its own disk and user lines.
 %pre --erroronfail
 if grep -qw openvibes.unattended /proc/cmdline; then
-    echo "keyboard --vckeymap=us" > /tmp/openvibes-choice.ks
+    printf '%s\n' "keyboard --vckeymap=us" "network --bootproto=dhcp --activate --onboot=yes" > /tmp/openvibes-choice.ks
 else
     TERM=linux LC_ALL=C.UTF-8 python3 -I /run/install/repo/openvibes-installer.py --console 8 3>/tmp/openvibes-choice.ks || exit 1
     chvt 1

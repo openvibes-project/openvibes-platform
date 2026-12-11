@@ -40,7 +40,7 @@ virtual machine as its CD/DVD drive.
 ## 2. Install
 
 Boot the machine from the USB stick. **Install OpenVIBES** starts by itself
-after 3 seconds, and four screens follow:
+after 3 seconds, and five screens follow:
 
 - **Keyboard:** pick your layout. It applies at once, so the password below
   is typed in it.
@@ -48,6 +48,9 @@ after 3 seconds, and four screens follow:
 - **Administrator:** your name and a password of at least 12 characters,
   typed twice. This is the account you sign in with, at the machine and
   over SSH.
+- **Network:** DHCP, with the address it handed out, or a fixed address you
+  type. DNS and time servers can be your own. All of it can be changed later
+  under Appliance settings.
 - **Confirm:** nothing is written until you type `erase` and the disk's
   name.
 

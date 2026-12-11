@@ -1,8 +1,9 @@
 #!/usr/bin/python3 -I
-"""The OpenVIBES appliance installer's screens (#549).
+"""The OpenVIBES appliance installer's screens (#549, #742).
 
 Runs in the kickstart's %pre, on a console of AlmaLinux's installer, before
-anything is written: keyboard, disk, administrator, confirm. Writes the
+anything is written: keyboard, disk, administrator, network, confirm. The look
+is openvibes_look.py, the network's rules openvibes_network.py. Writes the
 kickstart lines for them to OUT (%include'd by openvibes-appliance.ks);
 Anaconda then installs unattended. Nothing is erased until the confirm screen
 has been answered with "erase <disk>".
@@ -24,9 +25,17 @@ import sys
 import tempfile
 import termios
 
+# Only the disk's own files: -I leaves the script's folder out.
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import openvibes_look  # noqa: E402
+import openvibes_network  # noqa: E402
+from openvibes_look import ARROWS, ENTER, ESC, Look, edited, moved, tail  # noqa: E402
+from openvibes_network import Network, Settings, devices  # noqa: E402
+
 MIN_DISK = 30 * 1024**3  # 30 GB, as lsblk and the screen count it (GiB)
 MIN_PASSWORD = 12
-STEPS = 4
+STEPS = ["Keyboard", "Disk", "Administrator", "Network", "Confirm"]
 NAME = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 TAKEN = {"root", "postgres", "admin", "lab"}  # admin: the console's own account
 
@@ -135,7 +144,8 @@ def keymaps():
     return named, named + [(m, m) for m in found if m not in names]
 
 
-def kickstart(keymap, disk, name, password_hash):
+def kickstart(keymap, disk, name, password_hash, network):
+    """The network lines come last: they may end in a %post."""
     return "\n".join([
         f"keyboard --vckeymap={keymap}",
         f"ignoredisk --only-use={disk}",
@@ -144,6 +154,7 @@ def kickstart(keymap, disk, name, password_hash):
         "autopart --type=lvm",
         f"bootloader --boot-drive={disk}",
         f"user --name={name} --groups=wheel --iscrypted --password='{password_hash}'",
+        *network,
         "",
     ])
 
@@ -151,20 +162,6 @@ def kickstart(keymap, disk, name, password_hash):
 def crypt(password):
     return subprocess.run(["openssl", "passwd", "-6", "-stdin"], input=password,
                           capture_output=True, text=True, check=True).stdout.strip()
-
-
-ENTER = ("\n", "\r", curses.KEY_ENTER)
-ESC = "\x1b"
-ERASE = (curses.KEY_BACKSPACE, "\x7f", "\b")
-
-
-def edited(text, k):
-    """text after the key k when k edits it (Backspace or a character), else None."""
-    if k in ERASE:
-        return text[:-1]
-    if isinstance(k, str) and k.isprintable():
-        return text + k
-    return None
 
 
 def shown_layouts(rows, every, typed):
@@ -176,61 +173,41 @@ def shown_layouts(rows, every, typed):
 
 def nearest(usable, pick, k):
     """The usable row next to pick in the direction of an arrow key k."""
-    step = {curses.KEY_UP: -1, curses.KEY_DOWN: 1}.get(k)
+    step = ARROWS.get(k)
     later = [i for i in usable if step and (i - pick) * step > 0]
     return min(later, key=lambda i: abs(i - pick)) if later else pick
 
 
-class Screen:
-    def __init__(self, win):
-        self.win = win
-        curses.curs_set(0)
-        curses.use_default_colors()
-        curses.init_pair(1, curses.COLOR_BLACK, curses.COLOR_WHITE)  # selection
-        curses.init_pair(2, curses.COLOR_RED, -1)  # problems
+class Screens:
+    """One method a screen; each returns its answer, or None on Esc."""
 
-    def frame(self, step, keys):
-        w = self.win
-        w.erase()
-        h, wd = w.getmaxyx()
-        w.addstr(0, 1, "OpenVIBES appliance · Install", curses.A_BOLD)
-        if step:
-            w.addstr(0, wd - 8, f"{step} of {STEPS}")
-        w.hline(1, 0, curses.ACS_HLINE, wd)
-        w.hline(h - 2, 0, curses.ACS_HLINE, wd)
-        w.addstr(h - 1, 1, keys[: wd - 2])
-        return h, wd
+    def __init__(self, look):
+        self.look = look
+
+    def step(self, at, header, keys, **frame):
+        self.look.frame(f"Install › {STEPS[at]}", keys, **frame)
+        self.look.steps(STEPS, at)
+        self.look.header(header)
 
     def already(self, found):
         """True: install again. Restarts the machine otherwise."""
+        rows = [("Restart", "starts OpenVIBES"), ("Install again", "erases it and starts over")]
+        helps = ["If you have just installed it, remove the USB stick first.", ""]
+        at = 0
         while True:
-            self.frame(0, "Enter restart   i install again")
-            self.win.addstr(3, 1, "OpenVIBES is already installed here:")
-            for i, (disk, date) in enumerate(found):
-                self.win.addstr(5 + i, 3, f"{disk:<8} installed {date}")
-            y = 6 + len(found)
-            self.win.addstr(y, 1, "If you have just installed it, remove the USB stick and restart: the")
-            self.win.addstr(y + 1, 1, "machine then starts OpenVIBES. Install again only to erase it and start over.")
-            k = self.win.get_wch()
-            if k in ("i", "I"):
+            self.look.frame("Install", [("Enter", "Choose")], back=None)
+            self.look.header("OpenVIBES is already installed here", 8)
+            for i, (disk, date) in enumerate(found[:3]):
+                self.look.put(10 + i, [("", f"{disk:<22} "), ("d", f"installed {date}")])
+            self.look.rows(rows, at, 0, y=15)
+            self.look.help(helps[at])
+            k = self.look.key()
+            at = moved(at, k, len(rows))
+            if k in ENTER and at == 1:
                 return True
             if k in ENTER:
                 subprocess.run(["systemctl", "reboot"])
                 return False
-
-    def draw_keyboard(self, shown, typed, pick, full):
-        esc = "Esc back" if full else "Esc power off"
-        h, wd = self.frame(1, f"type to filter   ↑↓ choose   Enter next   {esc}")
-        self.win.addstr(3, 1, "Choose the keyboard layout: every layout." if full else
-                        "Choose the keyboard layout. It applies now, so the password is typed in it.")
-        self.win.addstr(5, 3, f"Filter  {typed}_")
-        if not shown:
-            self.win.addstr(7, 3, "No layout matches. Backspace to change the filter.", curses.color_pair(2))
-        rows = h - 10
-        top = min(max(0, pick - rows // 2), max(0, len(shown) - rows))
-        for i, (_, label) in enumerate(shown[top: top + rows]):
-            attr = curses.color_pair(1) if top + i == pick else 0
-            self.win.addstr(7 + i, 3, f" {label:<40}"[: wd - 4], attr)
 
     def keyboard(self, named, every, current):
         """The named layouts and Other layout…, which opens every keymap;
@@ -247,101 +224,83 @@ class Screen:
 
     def layouts(self, rows, every, current, full):
         """One list: the chosen keymap, OTHER's, or None on Esc."""
-        typed = ""
+        typed, top = "", 0
         keys = [m for m, _ in rows]
         pick = keys.index(current) if current in keys else 0
         while True:
             shown = shown_layouts(rows, every, typed)
             pick = max(0, min(pick, len(shown) - 1))
-            self.draw_keyboard(shown, typed, pick, full)
-            k = self.win.get_wch()
+            self.step(0, "Keyboard layout: every layout" if full else "Keyboard layout", [("Enter", "Next")],
+                      back="Back" if full else "Power off")
+            self.look.put(11, [("", f"{'Type to filter':<22} "), ("b", tail(typed, 40))])
+            top = self.look.rows([(label, "") for _, label in shown], pick, top, y=13, shown=6, gap=1)
+            self.look.help("It applies now, so the password is typed in it.",
+                           None if shown else "No layout matches. Backspace changes the filter.")
+            k = self.look.key()
             if k in ENTER and shown:
                 return shown[pick][0]
             if k == ESC:
                 return None
-            if k in (curses.KEY_UP, curses.KEY_DOWN):
-                pick += 1 if k == curses.KEY_DOWN else -1
+            if k in ARROWS:
+                pick = moved(pick, k, len(shown))
             elif (new := edited(typed, k)) is not None:
                 typed, pick = new, 0
 
-    def draw_disks(self, found, pick, usable):
-        self.frame(2, "↑↓ choose   Enter next   Esc back")
-        self.win.addstr(3, 1, "Choose the disk to install on. Everything on it is erased.")
-        if not usable:
-            self.win.addstr(5, 3, "No disk of 30 GB or more was found.", curses.color_pair(2))
-        for i, (name, size, model, small) in enumerate(found):
-            line = f" {name:<8}{gb(size):>9}   {model}"
-            attr = curses.color_pair(1) if i == pick else 0
-            if small:
-                line, attr = line + "   (30 GB is the minimum)", curses.A_DIM
-            self.win.addstr(6 + i, 3, line, attr)
-
     def disk(self, found, pick):
-        usable = [i for i, d in enumerate(found) if not d[3]]
+        usable, top = [i for i, d in enumerate(found) if not d[3]], 0
+        rows = [(name, " · ".join(part for part in (gb(size), model, small and "too small: 30 GB or more") if part))
+                for name, size, model, small in found]
         while True:
-            self.draw_disks(found, pick, usable)
-            k = self.win.get_wch()
+            self.step(1, "Disk to install on", [("Enter", "Next")])
+            top = self.look.rows(rows, pick if pick in usable else -1, top)
+            self.look.help("Everything on it is erased, after you confirm.",
+                           None if usable else "No disk of 30 GB or more was found.")
+            k = self.look.key()
             if k == ESC:
                 return None
             if k in ENTER and pick in usable:
                 return pick
             pick = nearest(usable, pick, k)
 
-    def field(self, y, x, value, secret, active):
-        shown = "*" * len(value) if secret else value
-        self.win.addstr(y, x, shown + ("_" if active else " "), curses.A_BOLD if active else 0)
-
-    def draw_admin(self, values, at, problem):
-        self.frame(3, "Tab next field   Enter next   Esc back")
-        self.win.addstr(3, 1, "The administrator signs in on this console and over SSH, and runs")
-        self.win.addstr(4, 1, "openvibes-admin. root stays locked.")
-        for i, label in enumerate(["Name", "Password", "Again"]):
-            self.win.addstr(6 + i, 3, f"{label:<11}")
-            self.field(6 + i, 14, values[i], i > 0, i == at)
-        self.win.addstr(10, 3, f"At least {MIN_PASSWORD} characters.")
-        if problem:
-            self.win.addstr(12, 3, problem, curses.color_pair(2))
-
     def admin(self, name):
         values, at, problem = [name, "", ""], 0, None
+        helps = ["Signs in on this console and over SSH. root stays locked.",
+                 f"At least {MIN_PASSWORD} characters.", "The same password again.", ""]
         while True:
-            self.draw_admin(values, at, problem)
-            k = self.win.get_wch()
+            shown = [values[0], "•" * len(values[1]), "•" * len(values[2])]
+            rows = [(label, tail(text, 44) if i == at else text[-44:])
+                    for i, (label, text) in enumerate(zip(["Name", "Password", "Password again"], shown))]
+            self.step(2, "Administrator", [("Enter", "Next")])
+            self.look.rows(rows + [("Next", "to Network")], at, 0)
+            self.look.help(helps[at], problem)
+            k = self.look.key()
             if k == ESC:
                 return None
-            moves = {"\t": 1, curses.KEY_DOWN: 1, curses.KEY_UP: -1}
-            if k in moves:
-                at = (at + moves[k]) % 3
-            elif k in ENTER and at < 2:
+            if k in ARROWS or k == "\t":
+                at = (at + ARROWS.get(k, 1)) % 4
+            elif k in ENTER and at < 3:
                 at += 1
             elif k in ENTER:
                 problem = name_problem(values[0]) or password_problem(values[1], values[2])
                 if not problem:
                     return values[0], values[1]
                 at = 0 if name_problem(values[0]) else 1
-                values[1] = values[2] = ""
-            elif (new := edited(values[at], k)) is not None:
-                values[at] = new
+                if at:
+                    values[1] = values[2] = ""
+            elif at < 3 and (new := edited(values[at], k)) is not None:
+                values[at], problem = new, None
 
-    def draw_confirm(self, disk, admin, want, typed):
-        self.frame(4, "Enter install   Esc back")
-        self.win.addstr(3, 1, "Ready to install:")
-        what = ", ".join(part for part in (disk[0], gb(disk[1]), disk[2]) if part)
-        self.win.addstr(5, 3, f"Disk            {what}: ERASED")
-        self.win.addstr(6, 3, f"Administrator   {admin}")
-        self.win.addstr(7, 3, "Network         DHCP (a static address is set in Setup afterwards)")
-        self.win.addstr(9, 3, "Type  ")
-        self.win.addstr(want, curses.A_BOLD)
-        self.win.addstr("  to start.")
-        self.win.addstr(11, 3, f"> {typed}_")
-        self.win.addstr(13, 1, "The machine restarts when the install is done: remove the USB stick then,")
-        self.win.addstr(14, 1, "or it starts this installer again.")
-
-    def confirm(self, disk, admin):
+    def confirm(self, disk, rows):
         typed, want = "", f"erase {disk[0]}"
+        what = " · ".join(part for part in (disk[0], gb(disk[1]), disk[2]) if part)
         while True:
-            self.draw_confirm(disk, admin, want, typed)
-            k = self.win.get_wch()
+            self.step(4, "Ready to install", [("Enter", "Install")], move=False)
+            self.look.put(12, [("", f"{'Disk':<22} "), ("d", what[:34] + " · "), ("r", "erased")])
+            for i, (name, value) in enumerate(rows):
+                self.look.row(13 + i, name, value, False)
+            self.look.put(14 + len(rows), [("", "Type "), ("b", want), ("", " to start:  "), ("b", tail(typed, 30))])
+            self.look.help("The machine restarts when it is done: remove the USB stick then.")
+            k = self.look.key()
             if k == ESC:
                 return False
             if k in ENTER and typed == want:
@@ -351,56 +310,65 @@ class Screen:
 
 
 class Flow:
-    """The four screens in order; Esc goes one back. Each step returns the
-    next one (1 to 4), or 0 when the answers are complete."""
+    """The screens in order; Esc goes one back. Each step returns the next
+    one, or None when the answers are complete."""
 
-    def __init__(self, screen):
-        self.s = screen
+    def __init__(self, look):
+        self.s = Screens(look)
         (self.named, self.every), self.found = keymaps(), disks()
         self.keymap, self.name, self.password = "us", "", ""
         self.pick = next((i for i, d in enumerate(self.found) if not d[3]), 0)
+        self.net = Settings(devices())
+        self.net.ask()  # answered by the time the Network step opens
+        self.network = Network(self.s, self.net)
 
-    def keyboard(self):
+    def keyboard_step(self):
         chosen = self.s.keyboard(self.named, self.every, self.keymap)
         if chosen is None:
             subprocess.run(["systemctl", "poweroff"])
             raise SystemExit(1)
         self.keymap = chosen
         subprocess.run(["loadkeys", chosen], capture_output=True)
-        return 2
+        return 1
 
-    def disk(self):
+    def disk_step(self):
         chosen = self.s.disk(self.found, self.pick)
         if chosen is None:
-            return 1
+            return 0
         self.pick = chosen
-        return 3
+        return 2
 
-    def admin(self):
+    def admin_step(self):
         got = self.s.admin(self.name)
         if got is None:
-            return 2
+            return 1
         self.name, self.password = got
-        return 4
+        return 3
 
-    def confirm(self):
-        return 0 if self.s.confirm(self.found[self.pick], self.name) else 3
+    def network_step(self):
+        return 4 if self.network.run() else 2
+
+    def confirm_step(self):
+        rows = [("Administrator", self.name)] + self.network.summary()
+        return None if self.s.confirm(self.found[self.pick], rows) else 3
 
     def run(self):
-        steps = {1: self.keyboard, 2: self.disk, 3: self.admin, 4: self.confirm}
-        step = 1
-        while step:
+        steps = [self.keyboard_step, self.disk_step, self.admin_step, self.network_step, self.confirm_step]
+        step = 0
+        while step is not None:
             step = steps[step]()
-        return kickstart(self.keymap, self.found[self.pick][0], self.name, crypt(self.password))
+        self.net.stop()
+        return kickstart(self.keymap, self.found[self.pick][0], self.name, crypt(self.password),
+                         self.net.kickstart())
 
 
 def run(win):
     curses.set_escdelay(25)  # Esc answers at once, not after 1 s
-    s = Screen(win)
+    look = Look(win)
     there = installed(medium())
-    if there and not s.already(there):
+    if there and not Screens(look).already(there):
         return None
-    return Flow(s).run()
+    return Flow(look).run()
 
 
 def self_test():
@@ -415,9 +383,11 @@ def self_test():
     assert shown_layouts(named + [OTHER], every, "") == named + [OTHER]
     assert shown_layouts(named + [OTHER], every, "dvo") == [("dvorak", "dvorak")]
     assert shown_layouts(named + [OTHER], every, "ca") == [("ca", "Canadian        ca")]
-    ks = kickstart("se", "vda", "lime", "$6$salt$hash")
+    ks = kickstart("se", "vda", "lime", "$6$salt$hash", ["network --bootproto=dhcp"])
     assert "keyboard --vckeymap=se\n" in ks and "--drives=vda\n" in ks
-    assert "user --name=lime --groups=wheel --iscrypted --password='$6$salt$hash'" in ks
+    assert "user --name=lime --groups=wheel --iscrypted --password='$6$salt$hash'\nnetwork --bootproto=dhcp\n" in ks
+    openvibes_look.self_test()
+    openvibes_network.self_test()
     print("ok")
 
 
