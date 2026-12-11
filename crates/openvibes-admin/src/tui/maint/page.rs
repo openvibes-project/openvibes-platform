@@ -37,7 +37,7 @@ impl Page {
             Page::Repair => "Repair",
             Page::Ports => "Ports and addresses",
             Page::Certificates => "Certificates",
-            Page::Names => "Certificates › Agent names",
+            Page::Names => "Certificates › Names",
             Page::Replace => "Certificates › Replace",
             Page::Console | Page::ConsoleUse => "Certificates › Console",
             Page::Uninstall => "Uninstall",
@@ -69,7 +69,7 @@ impl Page {
                 "Enter on a port types a new one; Apply moves it and opens the new port."
             }
             Page::Certificates => {
-                "Agent certificates renew by themselves. Agent names sets their names; Replace the agent CA makes a new one; Web certificate uses your own."
+                "Agent certificates renew by themselves. Names sets the names they cover; Replace the agent CA makes a new one; Web certificate uses your own."
             }
             Page::Replace => "A new agent CA, trusted beside the old one until agents move over.",
             Page::Console => {

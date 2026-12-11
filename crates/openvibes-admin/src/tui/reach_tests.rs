@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use super::{Found, judge};
+use super::{Found, Seen, judge};
 use crate::tui::{
     app::{App, Key},
     install::{Stage, steps},
@@ -29,6 +29,13 @@ fn on(stage: Stage, dns: Option<&[&str]>) -> App<SetupHost> {
     app.nav.screen = Screen::Install(stage);
     app.tick(Instant::now());
     app
+}
+
+fn seen(found: Found) -> Seen {
+    Seen {
+        own: Some(IP.into()),
+        found: Some(found),
+    }
 }
 
 fn has(app: &App<SetupHost>, wanted: &[&str]) {
@@ -64,7 +71,7 @@ fn quick_install_says_the_name_leads_here_on_its_own_row() {
     let mut app = on(Stage::Quick, Some(&[IP]));
     has(&app, &["✓ DNS leads to this host (192.168.1.50)."]);
     app.key(Key::Down);
-    has(&app, &["More names agents may use, comma-separated."]);
+    has(&app, &["More names browsers may use, comma-separated."]);
 }
 
 #[test]
@@ -72,7 +79,7 @@ fn a_name_not_in_dns_warns_on_every_row_and_install_still_starts() {
     let mut app = on(Stage::Quick, Some(&[]));
     let warning = [
         "▲ DNS does not know this name. Add it with the address 192.168.1.50,",
-        "  or let agents use the address.",
+        "  or open the console at https://192.168.1.50.",
     ];
     has(&app, &warning);
     app.key(Key::Down);
@@ -87,13 +94,20 @@ fn a_name_not_in_dns_warns_on_every_row_and_install_still_starts() {
 }
 
 #[test]
+fn the_console_is_opened_at_its_own_port() {
+    let mut app = on(Stage::Quick, Some(&[]));
+    app.install.console_port = "8443".into();
+    has(&app, &["or open the console at https://192.168.1.50:8443."]);
+}
+
+#[test]
 fn another_address_is_named_beside_this_hosts() {
     let app = on(Stage::Quick, Some(&["192.168.1.20"]));
     has(
         &app,
         &[
             "▲ DNS gives 192.168.1.20, not this host (192.168.1.50). Correct it there,",
-            "  unless that is your proxy: agents then use the address.",
+            "  unless that is your proxy.",
         ],
     );
 }
@@ -101,7 +115,10 @@ fn another_address_is_named_beside_this_hosts() {
 #[test]
 fn no_answer_from_dns_says_nothing() {
     let app = on(Stage::Quick, None);
-    has(&app, &["The name agents and browsers use."]);
+    has(
+        &app,
+        &["The name browsers use. Agents use this host's address, 192.168.1.50."],
+    );
     assert!(!screen(&app).contains("DNS"));
 }
 
@@ -143,13 +160,16 @@ fn a_slow_answer_is_taken_when_it_comes_and_only_for_its_name() {
     let (name, old) = names.try_recv().unwrap();
     assert_eq!(name, "openvibes-va.lime.lab");
     assert!(names.try_recv().is_err(), "asked once");
-    has(&app, &["The name agents and browsers use."]);
+    has(
+        &app,
+        &["The name browsers use. Agents use this host's address."],
+    );
 
     app.install.hostname = "new.lime.lab".into();
     app.tick(Instant::now());
     let (_, new) = names.try_recv().unwrap();
-    assert!(old.send(Some(Found::Missing(None))).is_err());
-    new.send(Some(Found::Here(IP.into()))).unwrap();
+    assert!(old.send(seen(Found::Missing(None))).is_err());
+    new.send(seen(Found::Here(IP.into()))).unwrap();
     app.tick(Instant::now());
     has(&app, &["✓ DNS leads to this host"]);
 }
@@ -166,17 +186,13 @@ fn the_names_step_warns_and_next_goes_on() {
 }
 
 #[test]
-fn agent_names_warns_but_apply_says_what_it_does() {
+fn names_warns_but_apply_says_what_it_does() {
     let mut app = with_dns(certs_tests::app_with(certs_tests::pems(10)), Some(&[]));
     app.open_page(Page::Names);
     app.tick(Instant::now());
     has(
         &app,
-        &[
-            "› Agent names",
-            "▲ DNS does not know this name.",
-            "· automatic",
-        ],
+        &["› Names", "▲ DNS does not know this name.", "· automatic"],
     );
     // A changed host name is looked up too, before Apply.
     app.key(Key::Enter);

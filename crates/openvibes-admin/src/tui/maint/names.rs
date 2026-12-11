@@ -1,4 +1,4 @@
-//! Maintenance › Certificates › Agent names (maint2b.py #19-23): the host name and
+//! Maintenance › Certificates › Names (maint2b.py #19-23): the host name and
 //! the other names the server certificates cover. Enter on a name types
 //! it, checked as you type; Apply saves the whole plan and issues new
 //! certificates. The host's own addresses are listed too: the certificates
@@ -69,6 +69,10 @@ impl Names {
     pub fn host_shown(&self, row: usize) -> Option<&str> {
         let now = self.now.as_ref().filter(|_| !self.typing() || row != 0)?;
         Some(&now.hostname)
+    }
+
+    pub fn console_port(&self) -> u16 {
+        self.now.as_ref().map_or(443, |now| now.console_port)
     }
 
     fn changed(&self) -> bool {
@@ -260,12 +264,12 @@ fn help<H: Host>(app: &App<H>, names: &Names, at: Option<At>) -> Vec<Line<'stati
         return lines;
     }
     let text = match at {
-        Some(At::Host) => "The name this host is known by.".to_owned(),
-        Some(At::Other(_)) => "A name or address agents and browsers may use.".into(),
+        Some(At::Host) => app.name_help(),
+        Some(At::Other(_)) => "A name or address browsers may use.".into(),
         Some(At::Address(_)) => {
             "This host's own address: always included, and kept up to date.".into()
         }
-        Some(At::Add) => "Names agents and browsers may use to reach this host.".into(),
+        Some(At::Add) => "More names browsers may use to reach this host.".into(),
         Some(At::Apply) => match names.gone().as_slice() {
             [] => "Agents keep working; browsers see the new names.".into(),
             [old] => {
@@ -307,7 +311,7 @@ pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
             _ => Bar::keys(&[("Enter", "Apply")]),
         }
     };
-    let area = frame::draw(frame, t, head, Some("Agent names"), &app.bar(bar));
+    let area = frame::draw(frame, t, head, Some("Names"), &app.bar(bar));
     if let Some(error) = &names.error {
         let lines = failure(t, error, "Nothing was changed.");
         return frame.render_widget(Paragraph::new(lines), area);

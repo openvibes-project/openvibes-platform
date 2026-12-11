@@ -168,11 +168,8 @@ fn draw_names<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
                 .map_err(|why| format!("✗ Other names: {why}"))
         })
         .err();
-    let help = [
-        "The name agents and browsers use.",
-        "More names agents may use, comma-separated.",
-        "Go on to the ports.",
-    ][row.min(2)];
+    let name = app.name_help();
+    let help = [&name, super::quick::OTHER_NAMES, "Go on to the ports."][row.min(2)];
     let step = Step {
         at: NAMES,
         rows: vec![

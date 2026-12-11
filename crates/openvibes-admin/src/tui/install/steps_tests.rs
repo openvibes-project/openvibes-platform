@@ -82,7 +82,10 @@ fn names_edits_in_place_and_flags_a_bad_name() {
     for row in ["Host name", "limebox.lan", "Other names", "ports"] {
         assert!(text.contains(row), "{row}\n{text}");
     }
-    assert!(text.contains("The name agents and browsers use."), "{text}");
+    assert!(
+        text.contains("The name browsers use. Agents use this host's address"),
+        "{text}"
+    );
     assert!(text.contains("Enter  Change"), "{text}");
     // Empty Other names read "none", as on Quick install, until typed.
     let none = |text: &str| {

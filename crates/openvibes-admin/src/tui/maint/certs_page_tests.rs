@@ -76,13 +76,13 @@ pub(super) fn page_body(rows: &[(&str, String)], quick: bool, row: usize) -> Str
     lines.push(String::new());
     lines.extend(menu(
         &[
-            ("Agent names", "add or remove a name agents use".into()),
+            ("Names", "add or remove a name".into()),
             ("Replace the agent CA", replace.into()),
             ("Web certificate", "use your own".into()),
         ],
         row,
     ));
-    let enter = ["Agent names", "Replace the agent CA", "Web certificate"][row];
+    let enter = ["Names", "Replace the agent CA", "Web certificate"][row];
     framed("Certificates", lines, &keys(enter))
 }
 
@@ -99,7 +99,7 @@ fn certificates_page_own_ca_matches_certs2() {
             "Agent certificates",
             format!("renewed automatically · next {}", day(50)),
         ),
-        ("Agent names", "limebox.lan, 192.168.1.10".into()),
+        ("Names", "limebox.lan, 192.168.1.10".into()),
         (
             "Agent CA",
             format!("signed by OpenVIBES Root CA · until {until}"),
@@ -124,7 +124,7 @@ pub(super) fn ours(pems: &[(&str, String)], previous: Option<&str>) -> Vec<(&'st
             "Agent certificates",
             format!("renewed automatically · next {}", day(50)),
         ),
-        ("Agent names", "limebox.lan, 192.168.1.10".into()),
+        ("Names", "limebox.lan, 192.168.1.10".into()),
         (
             "Agent CA",
             format!("signed by the OpenVIBES root · until {}", int_until(pems)),

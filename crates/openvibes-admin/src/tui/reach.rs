@@ -1,7 +1,8 @@
 //! Whether DNS leads from the host name to this host (#746, dnsname.py):
 //! said under the name on Quick install, the install's Names step and
-//! Certificates › Agent names. A warning, never a refusal: the name may be
-//! added to DNS later, and agents can use the address.
+//! Certificates › Names. The name is for browsers: agents always use the
+//! address (Decision #766). A warning, never a refusal: the name may be
+//! added to DNS later.
 
 use std::{
     net::IpAddr,
@@ -23,7 +24,17 @@ use crate::setup::plan::check_name;
 
 /// Looks a name up on another thread (`run` sets it; tests leave it out and
 /// `poll_reach` asks the TUI's own host): DNS may take half a minute to fail.
-pub type Lookup = Box<dyn Fn(String) -> Receiver<Option<Found>>>;
+pub type Lookup = Box<dyn Fn(String) -> Receiver<Seen>>;
+
+/// What a lookup brings back.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Seen {
+    /// This host's address, IPv4 first: the one agents use.
+    pub own: Option<String>,
+    /// `None`: DNS did not answer, or it names other addresses and the host
+    /// has none now, so there is nothing to say.
+    pub found: Option<Found>,
+}
 
 /// What DNS says of the name, beside the host's own address.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -41,22 +52,29 @@ pub enum Found {
 #[derive(Default)]
 pub struct Reach {
     name: String,
-    running: Option<Receiver<Option<Found>>>,
-    found: Option<Found>,
+    running: Option<Receiver<Seen>>,
+    seen: Seen,
 }
 
-/// `None`: DNS did not answer, or it names other addresses and the host has
-/// none now, so there is nothing to say.
-pub fn look_up<H: Host>(host: &H, name: &str) -> Option<Found> {
-    judge(&host.dns_lookup(name)?, &host.addresses())
+pub fn look_up<H: Host>(host: &H, name: &str) -> Seen {
+    let own = host.addresses();
+    Seen {
+        own: first(&own),
+        found: host.dns_lookup(name).and_then(|got| judge(&got, &own)),
+    }
+}
+
+fn parsed(text: &str) -> Option<IpAddr> {
+    text.parse().ok()
+}
+
+/// The first IPv4 address, else the first one.
+fn first(list: &[String]) -> Option<String> {
+    let v4 = list.iter().find(|a| parsed(a).is_some_and(|a| a.is_ipv4()));
+    v4.or(list.first()).cloned()
 }
 
 fn judge(got: &[String], own: &[String]) -> Option<Found> {
-    let parsed = |text: &String| text.parse::<IpAddr>().ok();
-    let first = |list: &[String]| {
-        let v4 = list.iter().find(|a| parsed(a).is_some_and(|a| a.is_ipv4()));
-        v4.or(list.first()).cloned()
-    };
     let Some(answer) = first(got) else {
         return Some(Found::Missing(first(own)));
     };
@@ -72,8 +90,21 @@ fn judge(got: &[String], own: &[String]) -> Option<Found> {
     }
 }
 
+fn url(address: &str, port: &str) -> String {
+    let host = if address.contains(':') {
+        format!("[{address}]")
+    } else {
+        address.to_owned()
+    };
+    match port {
+        "443" => format!("https://{host}"),
+        port => format!("https://{host}:{port}"),
+    }
+}
+
 impl Found {
-    fn lines(&self, t: &Theme) -> Vec<Line<'static>> {
+    /// `port`: the console's.
+    fn lines(&self, t: &Theme, port: &str) -> Vec<Line<'static>> {
         let (first, second) = match self {
             Found::Here(address) => {
                 return vec![Line::from(vec![
@@ -88,15 +119,18 @@ impl Found {
                     }
                     None => "DNS does not know this name. Add it with this host's address,".into(),
                 },
-                "or let agents use the address.",
+                address.as_ref().map_or_else(
+                    || "or open the console by address.".into(),
+                    |address| format!("or open the console at {}.", url(address, port)),
+                ),
             ),
             Found::Elsewhere { got, own } => (
                 format!("DNS gives {got}, not this host ({own}). Correct it there,"),
-                "unless that is your proxy: agents then use the address.",
+                "unless that is your proxy.".to_owned(),
             ),
         };
         let mut lines = wrap(&first, 72, 2);
-        lines.push(second.to_owned());
+        lines.push(second);
         lines
             .into_iter()
             .enumerate()
@@ -131,20 +165,20 @@ impl<H: Host> App<H> {
             return;
         };
         if self.reach.name != name {
-            let (running, found) = match &self.lookup {
-                Some(lookup) => (Some(lookup(name.clone())), None),
+            let (running, seen) = match &self.lookup {
+                Some(lookup) => (Some(lookup(name.clone())), Seen::default()),
                 None => (None, look_up(&self.host, &name)),
             };
             self.reach = Reach {
                 name,
                 running,
-                found,
+                seen,
             };
         }
         if let Some(rx) = &self.reach.running {
             match rx.try_recv() {
-                Ok(found) => {
-                    self.reach.found = found;
+                Ok(seen) => {
+                    self.reach.seen = seen;
                     self.reach.running = None;
                 }
                 Err(TryRecvError::Empty) => {}
@@ -156,8 +190,22 @@ impl<H: Host> App<H> {
     /// The lines in place of the help: a warning on every row, good news
     /// only on the host name's (row 0).
     pub(super) fn reach_lines(&self) -> Option<Vec<Line<'static>>> {
-        let found = self.reach.found.as_ref()?;
-        (self.nav.row == 0 || !matches!(found, Found::Here(_))).then(|| found.lines(&self.theme))
+        let found = self.reach.seen.found.as_ref()?;
+        (self.nav.row == 0 || !matches!(found, Found::Here(_))).then(|| {
+            let port = match self.nav.screen {
+                Screen::Install(_) => self.install.console_port.trim().to_owned(),
+                _ => self.maint.names.console_port().to_string(),
+            };
+            found.lines(&self.theme, &port)
+        })
+    }
+
+    /// The Host name row's help, until DNS has answered and when it does not.
+    pub(super) fn name_help(&self) -> String {
+        match &self.reach.seen.own {
+            Some(own) => format!("The name browsers use. Agents use this host's address, {own}."),
+            None => "The name browsers use. Agents use this host's address.".into(),
+        }
     }
 }
 

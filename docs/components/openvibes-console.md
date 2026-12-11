@@ -729,7 +729,7 @@ mode). Forward to `https://HOST:CONSOLE_PORT` (the console port from
 Maintenance › Ports and addresses) and keep the `Host` header as the
 browser sent it. This works at any console port: the console takes a
 certificate name without the port as well. Put the name the proxy serves
-under Maintenance › Certificates › Agent names, so the console takes
+under Maintenance › Certificates › Names, so the console takes
 requests for it (any other `Host` gets the 421 page) and its certificate
 covers it; or give the console your own certificate for that name
 (Maintenance › Certificates › Web certificate). Without your own, the proxy

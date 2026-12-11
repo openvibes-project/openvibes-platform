@@ -21,10 +21,7 @@ use crate::tui::{
 
 const NAMES: [&str; 2] = ["Host name", "Other names"];
 const INSTALL: usize = 2;
-const HELP: [&str; 2] = [
-    "The name agents and browsers use.",
-    "More names agents may use, comma-separated.",
-];
+pub(super) const OTHER_NAMES: &str = "More names browsers may use, comma-separated.";
 
 impl Install {
     fn field(&mut self, row: usize) -> &mut String {
@@ -69,7 +66,8 @@ pub(super) fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
         None => match (&install.port_note, app.nav.row) {
             (Some(note), INSTALL) => (note.clone(), false),
             (_, INSTALL..) => (install_help(app.host.needs_password()).to_owned(), false),
-            (_, row) => (HELP[row].to_owned(), false),
+            (_, 0) => (app.name_help(), false),
+            (_, _) => (OTHER_NAMES.to_owned(), false),
         },
     };
     let style = if red { t.red() } else { t.dim() };

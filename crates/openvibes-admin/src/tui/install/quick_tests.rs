@@ -96,9 +96,12 @@ fn quick_install_rows_and_help() {
     ] {
         assert!(text.contains(row), "{row}\n{text}");
     }
-    assert!(text.contains("The name agents and browsers use."), "{text}");
+    assert!(
+        text.contains("The name browsers use. Agents use this host's address"),
+        "{text}"
+    );
     for (n, help) in [
-        (1, "More names agents may use, comma-separated."),
+        (1, "More names browsers may use, comma-separated."),
         (2, "Starts the install; it asks for your password once."),
     ] {
         app.key(Key::Down);
