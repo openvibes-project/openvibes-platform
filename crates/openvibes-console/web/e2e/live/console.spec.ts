@@ -358,3 +358,18 @@ test("rule-set switches: a group is added, a failed change keeps the switch and 
   await expect(sam.getByRole("switch")).toHaveCount(0);
   await sam.close();
 });
+
+// #777: the picture dialog previews the chosen file through a blob: URL,
+// which the production CSP refused, so every file was "cannot show".
+test("Change picture previews the chosen file under the production CSP", async ({ page }) => {
+  const checks = await watch(page);
+  await signIn(page, "alex");
+  await page.getByRole("button", { name: "Account" }).click();
+  await page.getByRole("menuitem", { name: "Change picture" }).click();
+  const dialog = page.getByRole("dialog", { name: "Change picture" });
+  const onePixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC", "base64");
+  await dialog.getByLabel("Picture file").setInputFiles({ name: "me.png", mimeType: "image/png", buffer: onePixel });
+  await expect(dialog.locator(".picture-crop img")).toBeVisible();
+  await expect(dialog.getByText("Your browser cannot show that file")).toHaveCount(0);
+  expect(await checks.csp()).toEqual([]);
+});
