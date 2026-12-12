@@ -305,7 +305,7 @@ async fn agent_command(
         }
         Err(error) => return (Err(format!("{file}: {error}")), None),
     };
-    let root_cert = match std::fs::read_to_string(&install.root_cert_file) {
+    let root_cert = match tokio::fs::read_to_string(&install.root_cert_file).await {
         Ok(pem) => pem,
         Err(error) => {
             let file = install.root_cert_file.display();
@@ -327,7 +327,8 @@ async fn agent_command(
     };
     // The site's own rules (board #107): installers don't take them yet,
     // so the lines to paste, for agents that fetch rules.
-    let site = std::fs::read_to_string(crate::setup::SITE_KEY)
+    let site = tokio::fs::read_to_string(crate::setup::SITE_KEY)
+        .await
         .ok()
         .and_then(|trust| crate::setup::site_rules_block(&trust))
         .filter(|_| rules.is_some())
