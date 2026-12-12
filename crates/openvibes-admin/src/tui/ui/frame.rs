@@ -1,5 +1,6 @@
 //! One frame for every screen (spec §2): logo, location line, exactly one
-//! empty line, an optional title rule, the content, and the bar. The
+//! empty line, an optional title rule, the content, and the bar, as one
+//! 80×24 block in the middle of a larger screen (#757). The
 //! content starts on the line right after the rule (or the gap): a list's
 //! top line is the one empty line (or its scroll hint); screens that start
 //! with anything else add their own blank first.
@@ -49,7 +50,13 @@ pub fn draw(
     title: Option<&str>,
     bar: &Bar,
 ) -> Rect {
-    let area = frame.area();
+    let full = frame.area();
+    let area = Rect {
+        x: full.x + full.width.saturating_sub(MIN_WIDTH) / 2,
+        y: full.y + full.height.saturating_sub(MIN_HEIGHT) / 2,
+        width: full.width.min(MIN_WIDTH),
+        height: full.height.min(MIN_HEIGHT),
+    };
     let heading = u16::from(title.is_some());
     let [top, _gap, head, content, bottom] = Layout::vertical([
         Constraint::Length(logo::ROWS),
@@ -129,6 +136,17 @@ mod tests {
         assert_eq!(area.y, 9, "content starts right after the rule");
         assert_eq!(area.height, 24 - 9 - 3);
         assert!(rows[22].contains("Move"));
+    }
+
+    #[test]
+    fn a_larger_screen_holds_the_block_in_its_middle() {
+        let (rows, area) = render(100, 30, Some("Status"));
+        assert!(rows[3 + 6][10..].starts_with("    limebox · Status"));
+        assert!(rows[3 + 8][10..].starts_with("    ━━ Status ━━"));
+        assert_eq!((area.x, area.y, area.width), (10, 3 + 9, 80));
+        assert_eq!(area.height, 24 - 9 - 3, "the bar right under the content");
+        assert!(rows[3 + 22].contains("Move"));
+        assert_eq!(rows[3 + 24].trim(), "", "nothing below the block");
     }
 
     #[test]
