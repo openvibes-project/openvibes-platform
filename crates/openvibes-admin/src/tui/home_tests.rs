@@ -110,22 +110,41 @@ fn a_long_result_on_home_wraps_rather_than_cut() {
 fn status_columns_line_up_with_certificate_renewal() {
     let mut app = app(false);
     app.open_status();
-    app.services.push(ServiceStatus {
-        unit: Unit::Certificates,
-        installed: true,
-        enabled: true,
-        active: "active".into(),
-        ready: None,
-        since: None,
-        last_run_failed: false,
-    });
-    let text = screen(&app, 80, 40);
+    // First: the list is cut at the 80×24 block's height (#757).
+    app.services.insert(
+        0,
+        ServiceStatus {
+            unit: Unit::Certificates,
+            installed: true,
+            enabled: true,
+            active: "active".into(),
+            ready: None,
+            since: None,
+            last_run_failed: false,
+        },
+    );
+    // The services sit below the problems: scroll until both rows show
+    // in the 80×24 block (#757).
+    let shown = |text: &str| {
+        ["maintenance", "certificate renewal"]
+            .iter()
+            .all(|name| text.contains(&format!("● {name} ")))
+    };
+    let mut text = screen(&app, 80, 24);
+    for _ in 0..40 {
+        if shown(&text) {
+            break;
+        }
+        app.key(Key::Down);
+        text = screen(&app, 80, 24);
+    }
     let column = |name: &str| {
         let line = text
             .lines()
             .find(|l| l.contains(&format!("● {name} ")))
-            .unwrap();
-        line.find("running").unwrap()
+            .unwrap_or_else(|| panic!("{name}: {text}"));
+        // In characters: the highlight's ▸ is three bytes.
+        line[..line.find("running").unwrap()].chars().count()
     };
     assert_eq!(
         column("maintenance"),

@@ -28,7 +28,8 @@ command line is used as is.
 host-side work the web console deliberately does not do (admin TUI spec,
 `docs/specs/2026-09-27-admin-tui-design.md`). It runs as the invoking user,
 never listens on the network, needs no config file to open, and works over
-SSH at 80×24 with the keyboard only; states are written as text. Without a
+SSH at 80×24 with the keyboard only; states are written as text. On a
+larger screen every screen is the same 80×24 block in the middle (`ui/frame.rs`, #757). Without a
 terminal (a pipe, cron) it exits 2 with a message; subcommands work as
 before.
 
