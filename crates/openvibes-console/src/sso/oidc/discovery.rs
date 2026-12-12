@@ -77,7 +77,7 @@ fn get_json<T: serde::de::DeserializeOwned>(url: &str, what: &str) -> Result<T, 
         .call()
         .map_err(|error| match error {
             ureq::Error::StatusCode(code) => format!("{what} at {url} answered {code}"),
-            other => format!("{what} at {url} cannot be reached: {other}"),
+            other => format!("{what} at {url} cannot be reached: {}", cause(&other, url)),
         })?;
     response
         .body_mut()
@@ -89,6 +89,56 @@ fn get_json<T: serde::de::DeserializeOwned>(url: &str, what: &str) -> Result<T, 
         .ok_or_else(|| format!("{what} at {url} is not valid JSON"))
 }
 
+/// Why `url` could not be fetched, in words that point at what to check
+/// (#779): DNS, the connection, or the certificate. The library's own text
+/// is kept only when the kind is none of these.
+fn cause(error: &ureq::Error, url: &str) -> String {
+    use rustls::CertificateError as Cert;
+    use std::io::ErrorKind;
+    let host = url
+        .parse::<ureq::http::Uri>()
+        .ok()
+        .and_then(|u| u.host().map(str::to_owned))
+        .unwrap_or_else(|| url.to_owned());
+    let dns = || format!("{host} is not found in DNS: check the platform's DNS server");
+    match error {
+        ureq::Error::HostNotFound => dns(),
+        // std reports a failed name lookup only by this text (getaddrinfo).
+        ureq::Error::Io(e) if e.to_string().starts_with("failed to lookup address") => dns(),
+        ureq::Error::Timeout(ureq::Timeout::Resolve) => {
+            format!("the DNS server did not answer for {host}: check the platform's DNS server")
+        }
+        ureq::Error::Timeout(_) => {
+            format!("{host} did not answer within {} seconds", TIMEOUT.as_secs())
+        }
+        ureq::Error::Io(e) if e.kind() == ErrorKind::ConnectionRefused => {
+            format!("{host} refused the connection: check the address and port")
+        }
+        ureq::Error::Io(e)
+            if matches!(
+                e.kind(),
+                ErrorKind::HostUnreachable | ErrorKind::NetworkUnreachable
+            ) =>
+        {
+            format!("there is no route to {host}: check the platform's network")
+        }
+        ureq::Error::Rustls(rustls::Error::InvalidCertificate(c)) => match c {
+            Cert::UnknownIssuer => {
+                format!("{host}'s certificate is not signed by an authority the platform trusts")
+            }
+            Cert::NotValidForName | Cert::NotValidForNameContext { .. } => {
+                format!("{host}'s certificate is for another name")
+            }
+            Cert::Expired | Cert::ExpiredContext { .. } => {
+                format!("{host}'s certificate has expired")
+            }
+            other => format!("{host}'s certificate is not accepted ({other})"),
+        },
+        ureq::Error::Rustls(e) => format!("TLS with {host} failed ({e})"),
+        other => other.to_string(),
+    }
+}
+
 /// Fetches and checks the provider at `issuer` (blocking).
 pub(super) fn fetch(issuer: &str) -> Result<Provider, String> {
     if !allowed_url(issuer) {
@@ -98,7 +148,7 @@ pub(super) fn fetch(issuer: &str) -> Result<Provider, String> {
         "{}/.well-known/openid-configuration",
         issuer.trim_end_matches('/')
     );
-    let meta: Metadata = get_json(&well_known, "No OpenID configuration")?;
+    let meta: Metadata = get_json(&well_known, "The OpenID configuration")?;
     // The issuer it names must be the one configured, exactly (OpenID
     // Connect Discovery §4.3): otherwise tokens would be checked against
     // another provider's name.
@@ -212,7 +262,64 @@ pub(super) fn found(provider: &Provider) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::allowed_url;
+    use std::io::{Error, ErrorKind};
+
+    use super::{allowed_url, cause};
+
+    const URL: &str =
+        "https://auth.example:9443/application/o/app/.well-known/openid-configuration";
+
+    #[test]
+    fn a_failure_names_its_cause_and_the_host() {
+        let lookup =
+            Error::other("failed to lookup address information: Name or service not known");
+        for (error, want) in [
+            (
+                ureq::Error::Io(lookup),
+                "auth.example is not found in DNS: check the platform's DNS server",
+            ),
+            (
+                ureq::Error::HostNotFound,
+                "auth.example is not found in DNS: check the platform's DNS server",
+            ),
+            (
+                ureq::Error::Timeout(ureq::Timeout::Resolve),
+                "the DNS server did not answer for auth.example: check the platform's DNS server",
+            ),
+            (
+                ureq::Error::Timeout(ureq::Timeout::Global),
+                "auth.example did not answer within 10 seconds",
+            ),
+            (
+                ureq::Error::Io(Error::from(ErrorKind::ConnectionRefused)),
+                "auth.example refused the connection: check the address and port",
+            ),
+            (
+                ureq::Error::Io(Error::from(ErrorKind::HostUnreachable)),
+                "there is no route to auth.example: check the platform's network",
+            ),
+            (
+                ureq::Error::Rustls(rustls::Error::InvalidCertificate(
+                    rustls::CertificateError::UnknownIssuer,
+                )),
+                "auth.example's certificate is not signed by an authority the platform trusts",
+            ),
+            (
+                ureq::Error::Rustls(rustls::Error::InvalidCertificate(
+                    rustls::CertificateError::NotValidForName,
+                )),
+                "auth.example's certificate is for another name",
+            ),
+            (
+                ureq::Error::Rustls(rustls::Error::InvalidCertificate(
+                    rustls::CertificateError::Expired,
+                )),
+                "auth.example's certificate has expired",
+            ),
+        ] {
+            assert_eq!(cause(&error, URL), want);
+        }
+    }
 
     #[test]
     fn only_https_or_this_machine() {

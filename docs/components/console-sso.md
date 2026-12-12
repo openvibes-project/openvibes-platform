@@ -123,6 +123,12 @@ secret in `console_secrets`, which the console reads), and the claims
   every endpoint must be https (plain http only to this machine, for
   tests). It's kept for an hour and fetched again when a token names a key
   we don't have (at most once a minute).
+  A failed fetch reads "The OpenID configuration at URL cannot be reached:"
+  (or "The signing keys at …") and then names the cause with the host
+  (#779): not found in DNS, or the DNS server did not answer ("check the
+  platform's DNS server"); no answer within 10 s; connection refused; no
+  route; a certificate that isn't trusted, is for another name or has
+  expired. Any other failure keeps the library's own text.
 - **Check the provider** (`POST /api/v1/sso/oidc/check`, `settings.manage`):
   reads both now and answers `{ok, message}`, for example "Keycloak at … ·
   2 signing keys · PKCE supported · it lists a groups claim". Turning
