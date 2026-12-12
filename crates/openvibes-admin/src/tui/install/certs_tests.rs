@@ -7,7 +7,7 @@ use platform_host::HostError;
 
 use super::{
     Stage, Which,
-    steps_tests::{answer, calls, folder},
+    steps_tests::{answer, calls},
 };
 use crate::tui::{
     app::{App, Key},
@@ -133,8 +133,8 @@ fn paste_checked_at_once_then_use_it() {
         "Add the signed certificate",
         "Paste it",
         "paste the PEM text into this terminal",
-        "From a file on this host",
-        "copied here with scp or a USB stick",
+        "From the upload folder",
+        "a .pem file, uploaded over SFTP",
         "Enter  Paste it",
     ] {
         assert!(text.contains(row), "{row}\n{text}");
@@ -235,26 +235,42 @@ fn typed_lines_without_bracketed_paste_end_at_end_line() {
 #[test]
 fn file_pick_lists_files_and_reads_one() {
     let pki = pki();
-    let dir = folder("pick");
-    std::fs::create_dir_all(format!("{dir}/sub")).unwrap();
-    std::fs::write(format!("{dir}/signed.crt"), &pki.cert).unwrap();
-    let big = format!("{}{}", pki.cert, "x".repeat(100 * 1024));
-    std::fs::write(format!("{dir}/big.crt"), big).unwrap();
-    let mut app = replace_in(
-        &dir.to_string(),
-        &pki.root,
-        Ok(format!("request\n{}", pki.csr)),
-    );
+    let mut app = replace_in("/", &pki.root, Ok(format!("request\n{}", pki.csr)));
+    // Only the upload folder (#781): its certificate and key files, no
+    // folders, no `..`, no other file.
+    let up = crate::tui::script_host::uploads(&app);
+    std::fs::create_dir_all(up.join("sub")).unwrap();
+    std::fs::write(up.join("signed.crt"), &pki.cert).unwrap();
+    std::fs::write(
+        up.join("big.crt"),
+        format!("{}{}", pki.cert, "x".repeat(100 * 1024)),
+    )
+    .unwrap();
+    std::fs::write(up.join("openvibes-appliance-update-0.3.3.tar"), "tar").unwrap();
     app.nav.row = 1;
     app.key(Key::Enter);
     app.key(Key::Down);
     app.key(Key::Enter);
     let text = screen(&app);
-    for row in ["sub/", "signed.crt", "big.crt"] {
-        assert!(text.contains(row), "{row}\n{text}");
-    }
-    // .., sub/, then the files in order: big.crt, signed.crt.
-    let at = |name: &str| {
+    assert!(text.contains("Choose an uploaded file"), "{text}");
+    assert!(
+        text.contains("Deleted from the folder once used."),
+        "{text}"
+    );
+    let rows: Vec<String> = app
+        .install
+        .pick
+        .as_ref()
+        .unwrap()
+        .rows()
+        .into_iter()
+        .map(|(n, _)| n)
+        .collect();
+    let mut sorted = rows.clone();
+    sorted.sort();
+    assert_eq!(sorted, ["big.crt", "signed.crt"], "{text}");
+    assert!(text.contains("101 KB · uploaded "), "{text}");
+    let at = |app: &App<SetupHost>, name: &str| {
         app.install
             .pick
             .as_ref()
@@ -264,18 +280,55 @@ fn file_pick_lists_files_and_reads_one() {
             .position(|(n, _)| n == name)
             .unwrap()
     };
-    let (big, signed) = (at("big.crt"), at("signed.crt"));
-    app.nav.row = big;
+    // At most 64 KiB is read; the file is gone once picked.
+    app.nav.row = at(&app, "big.crt");
     app.key(Key::Enter);
     assert_eq!(app.install.paste.as_ref().unwrap().len(), 64 * 1024);
+    assert!(!up.join("big.crt").exists());
     app.key(Key::Esc);
     app.key(Key::Down);
     app.key(Key::Enter);
-    app.nav.row = signed;
+    app.nav.row = at(&app, "signed.crt");
     app.key(Key::Enter);
+    assert!(!up.join("signed.crt").exists());
+    assert!(up.join("openvibes-appliance-update-0.3.3.tar").exists());
     assert!(screen(&app).contains("✓ Matches the request"));
     app.key(Key::Enter);
     assert!(app.install.cert.is_some());
+}
+
+/// An empty upload folder says how to put a file there: with the drop off,
+/// where to turn it on; with it on, where to upload, and `r` looks again.
+#[test]
+fn an_empty_upload_folder_says_how_to_upload() {
+    let pki = pki();
+    let mut app = replace_in("/", &pki.root, Ok(format!("request\n{}", pki.csr)));
+    app.nav.row = 1;
+    app.key(Key::Enter);
+    app.key(Key::Down);
+    app.key(Key::Enter);
+    let text = screen(&app);
+    assert!(text.contains("No files uploaded yet."), "{text}");
+    assert!(
+        text.contains("turn on Appliance settings › Offline updates."),
+        "{text}"
+    );
+    app.key(Key::Esc);
+    put(&app, "/etc/ssh/sshd_config.d/20-openvibes-drop.conf", "");
+    app.key(Key::Enter);
+    let text = screen(&app);
+    assert!(
+        text.contains("Upload over SFTP: openvibes-drop @ "),
+        "{text}"
+    );
+    assert!(text.contains("r  Look again"), "{text}");
+    std::fs::write(
+        crate::tui::script_host::uploads(&app).join("signed.crt"),
+        &pki.cert,
+    )
+    .unwrap();
+    app.key(Key::Char('r'));
+    assert!(screen(&app).contains("signed.crt"));
 }
 
 #[test]

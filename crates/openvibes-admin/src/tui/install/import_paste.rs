@@ -19,7 +19,7 @@ use crate::{
     },
     tui::{
         app::{App, Key},
-        ca_request::{Picked, pick, read_bytes},
+        ca_request::{Picked, pick, read_bytes, take},
         password::{PasswordPrompt, Typed},
     },
 };
@@ -326,7 +326,21 @@ impl<H: Host> App<H> {
                 return;
             }
         };
+        let taken = |install: &mut Install, bytes: &mut Vec<u8>| match take(&path) {
+            Ok(()) => true,
+            Err(why) => {
+                bytes.zeroize();
+                if let Some(browse) = &mut install.pick {
+                    browse.refused = Some(why);
+                }
+                false
+            }
+        };
+        let mut bytes = bytes;
         if which == Which::Cert && platform_pki::is_p12(&bytes) {
+            if !taken(install, &mut bytes) {
+                return;
+            }
             install.pick = None;
             install.error = None;
             install.locked = Some(Locked::P12(path, bytes));
@@ -349,6 +363,7 @@ impl<H: Host> App<H> {
             _ => Some("That file holds no private key: pick the key."),
         };
         match (text, refused) {
+            (Ok(mut text), None) if !taken(install, &mut Vec::new()) => text.zeroize(),
             (Ok(text), None) => {
                 install.paste = Some(text);
                 install.paste_file = path

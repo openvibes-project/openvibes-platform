@@ -1,4 +1,4 @@
-//! Import from your PKI, "From a file on this host": a .p12 / .pfx opened
+//! Import from your PKI, "From the upload folder": a .p12 / .pfx opened
 //! with its password fills both rows; a key file goes in the key row; a
 //! binary file is never read as text.
 
@@ -20,10 +20,11 @@ fn flat(text: &str) -> String {
 
 const PFX: &[u8] = include_bytes!("../../../../platform-pki/tests/fixtures/modern.pfx");
 
-/// From the Replace page: open `which`'s From a file on this host in
+/// From the Replace page: open `which`'s From the upload folder in
 /// `dir`, and pick `name`.
 fn pick(app: &mut App<SetupHost>, which: Which, dir: &str, name: &str) {
-    app.install.home = Some(dir.to_owned());
+    // Uploaded: the picker lists only the upload folder (#781).
+    crate::tui::script_host::upload_all(app, dir);
     app.nav.row = if which == Which::Cert { 0 } else { 1 };
     app.key(Key::Enter);
     assert_eq!(app.nav.screen, Screen::Install(Stage::Add(which)));
@@ -45,9 +46,8 @@ fn a_pfx_asks_its_password_then_fills_both_rows() {
     let text = screen(&app);
     for line in [
         "Add the certificate",
-        "a .pem, or a .p12 / .pfx with the key in it",
-        // Under the operator's home: `~/…`, as everywhere.
-        "✓ ~/openvibes.pfx · a .p12 file: it is locked with a password",
+        "a .pem, or a .p12 / .pfx, uploaded over SFTP",
+        "✓ openvibes.pfx · a .p12 file: it is locked with a password",
         "Its password:",
         "Enter Open it",
     ] {
@@ -83,7 +83,7 @@ fn a_wrong_pfx_password_says_so() {
     let text = screen(&app);
     assert!(text.contains("Wrong password."), "{text}");
     assert!(
-        flat(&text).contains("✗ Wrong password for ~/openvibes.pfx."),
+        flat(&text).contains("✗ Wrong password for openvibes.pfx."),
         "{text}"
     );
     assert!(text.contains("Its password:"), "asked again\n{text}");
@@ -123,10 +123,10 @@ fn a_key_file_is_accepted_in_the_key_row() {
 #[test]
 fn a_binary_file_is_not_read_lossily() {
     let dir = folder("import-binary");
-    std::fs::write(format!("{dir}/blob.bin"), [0xff, 0xfe, 0x00, 0x2d, 0x2d]).unwrap();
+    std::fs::write(format!("{dir}/blob.pem"), [0xff, 0xfe, 0x00, 0x2d, 0x2d]).unwrap();
     std::fs::write(format!("{dir}/openvibes.pfx"), PFX).unwrap();
     let mut app = import();
-    pick(&mut app, Which::Cert, &dir.to_string(), "blob.bin");
+    pick(&mut app, Which::Cert, &dir.to_string(), "blob.pem");
     assert!(app.install.paste.is_none());
     assert!(
         screen(&app).contains("That file holds no certificate: pick the certificate."),

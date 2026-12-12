@@ -398,8 +398,7 @@ fn leaving_replace_forgets_the_key() {
 #[test]
 fn a_pfx_reads_as_at_install_under_replace() {
     let mut app = replace_page();
-    let home = app.root.join("home/lab");
-    std::fs::create_dir_all(&home).unwrap();
+    let home = crate::tui::script_host::uploads(&app);
     std::fs::write(home.join("ours.pfx"), fixture_bytes()).unwrap();
     app.install.home = Some(home.display().to_string());
     // The location itself, not its drawn line: a long host name cuts that.
@@ -418,7 +417,7 @@ fn a_pfx_reads_as_at_install_under_replace() {
     app.key(Key::Enter);
     let text = screen(&app);
     assert!(
-        text.contains("✓ ~/ours.pfx · a .p12 file: it is locked with a password"),
+        text.contains("✓ ours.pfx · a .p12 file: it is locked with a password"),
         "{text}"
     );
     type_text(&mut app, "correct horse");
@@ -430,7 +429,7 @@ fn a_pfx_reads_as_at_install_under_replace() {
         "{text}"
     );
     assert!(
-        text.contains("From ~/ours.pfx. Delete that file now: its key is kept here."),
+        text.contains("From ours.pfx · deleted from the upload folder."),
         "{text}"
     );
     app.nav.row = 1;

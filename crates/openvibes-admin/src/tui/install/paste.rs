@@ -1,4 +1,4 @@
-//! The paste box (ca2.py `paste`) and "From a file on this host": a
+//! The paste box (ca2.py `paste`) and "From the upload folder": a
 //! certificate pasted, typed line by line or read from a file, checked
 //! at once in-process (the same checks the helper runs again).
 //!
@@ -337,6 +337,11 @@ impl<H: Host> App<H> {
             (Ok(_), Some(why)) => {
                 if let Some(browse) = &mut self.install.pick {
                     browse.refused = Some(why.into());
+                }
+            }
+            (Ok(_), None) if let Err(why) = ca_request::take(&path) => {
+                if let Some(browse) = &mut self.install.pick {
+                    browse.refused = Some(why);
                 }
             }
             (Ok(text), None) => {

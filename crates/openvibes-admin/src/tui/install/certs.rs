@@ -131,10 +131,7 @@ pub(super) fn draw_add<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>, 
     );
     let rows = [
         Row::entry("Paste it", "paste the PEM text into this terminal"),
-        Row::entry(
-            "From a file on this host",
-            "copied here with scp or a USB stick",
-        ),
+        Row::entry("From the upload folder", "a .pem file, uploaded over SFTP"),
     ];
     let mut scroll = app.nav.scroll.get();
     let lines = list::lines(t, &rows, app.nav.row, &mut scroll, area.height, 26);
@@ -175,7 +172,7 @@ impl<H: Host> App<H> {
         }
     }
 
-    /// Add a certificate: Paste it, or From a file on this host.
+    /// Add a certificate: Paste it, or From the upload folder.
     pub(super) fn add_key(&mut self, which: Which, key: Key) {
         let import = matches!(which, Which::Cert | Which::Key);
         if self.install.secret.is_some() {
@@ -206,8 +203,7 @@ impl<H: Host> App<H> {
                 self.install.paste_file = None;
             }
             (Key::Enter, _) => {
-                let home = self.install.home.clone().unwrap_or_else(|| "/".into());
-                self.install.pick = Some(crate::tui::maint::folder::Browse::files_at(&home));
+                self.install.pick = Some(crate::tui::ca_request::uploads(self));
                 self.nav.row = 0;
             }
             _ => {}

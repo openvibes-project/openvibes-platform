@@ -30,7 +30,7 @@ use crate::{
     tui::{
         app::{App, Key, Question},
         ca_request::{self, Picked, pick},
-        install::{Stage, Which, steps::tilde},
+        install::{Stage, Which},
         nav::Screen,
         run::{Call, Kind, Run, Work},
         status::wrap,
@@ -63,7 +63,7 @@ pub struct Replace {
     readded: bool,
     /// The root key file picked, and its check.
     key: Option<(PathBuf, Result<(), String>)>,
-    pick: Option<Browse>,
+    pub(super) pick: Option<Browse>,
     /// Imported: the days agents take to move over, and the intermediate
     /// in use (its bundle).
     days: i64,
@@ -184,7 +184,6 @@ pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
     let row = app.nav.row;
     let quick = app.maint.certs.quick();
     let install = &app.install;
-    let home = install.home.as_deref();
     let root = replace
         .root
         .as_ref()
@@ -213,7 +212,11 @@ pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
                     Ok(()) => Span::styled("✓", t.green()),
                     Err(_) => Span::styled("✗", t.red()),
                 },
-                Span::raw(format!(" {}", tilde(&path.display().to_string(), home))),
+                Span::raw(format!(
+                    " {}",
+                    path.file_name()
+                        .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+                )),
             ],
         };
         let ready = replace.key_ok();
@@ -361,8 +364,7 @@ impl<H: Host> App<H> {
             (true, 1) if kept => self.ask_replace(),
             (true, _) if kept => {}
             (true, 0) => {
-                let home = self.install.home.clone().unwrap_or_else(|| "/".into());
-                self.maint.replace.pick = Some(Browse::files_at(&home));
+                self.maint.replace.pick = Some(crate::tui::ca_request::uploads(self));
                 self.nav.row = 0;
             }
             (true, _) if self.maint.replace.key_ok() => self.ask_replace(),
@@ -476,6 +478,13 @@ impl<H: Host> App<H> {
                 }
                 if offline {
                     done.push_str(" · put the key offline again");
+                }
+                // The root key file came from the upload folder (#781): it
+                // goes once the helper has used it.
+                if let Some((path, Ok(()))) = &self.maint.replace.key
+                    && let Err(why) = crate::tui::ca_request::take(path)
+                {
+                    done.push_str(&format!(" · {why}"));
                 }
             }
             _ => {}
