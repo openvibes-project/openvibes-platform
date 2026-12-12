@@ -12,6 +12,9 @@ use std::{
 
 use serde::de::DeserializeOwned;
 
+mod trusted_proxy;
+pub use trusted_proxy::{MAX_TRUSTED_PROXIES, TrustedProxy, TrustedProxyError};
+
 /// Largest accepted configuration file.
 const MAX_BYTES: u64 = 64 * 1024;
 

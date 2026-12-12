@@ -10,6 +10,8 @@ pub enum Page {
     Os,
     Repair,
     Ports,
+    /// A reverse proxy in front of the console (proxy.py, #749).
+    Proxy,
     Certificates,
     Names,
     /// Replace the agent CA (certs2.py, certs4a.py, #744 noca3.py).
@@ -36,6 +38,7 @@ impl Page {
             Page::Os => "Operating system",
             Page::Repair => "Repair",
             Page::Ports => "Ports and addresses",
+            Page::Proxy => "Reverse proxy",
             Page::Certificates => "Certificates",
             Page::Names => "Certificates › Names",
             Page::Replace => "Certificates › Replace",
@@ -67,6 +70,9 @@ impl Page {
             }
             Page::Ports => {
                 "Enter on a port types a new one; Apply moves it and opens the new port."
+            }
+            Page::Proxy => {
+                "Enter on a value types it; an empty one turns it off. Apply restarts the console."
             }
             Page::Certificates => {
                 "Agent certificates renew by themselves. Names sets the names they cover; Replace the agent CA makes a new one; Web certificate uses your own."

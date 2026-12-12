@@ -3,7 +3,7 @@
 //! cleared with it.
 
 use axum::{
-    extract::Extension,
+    extract::{ConnectInfo, Extension},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
@@ -22,7 +22,8 @@ pub(crate) const CLEARED: [&str; 3] = [
 ];
 
 /// Where the request came from, for the audit log and the throttle: the
-/// trusted proxy's client when there is one, else the socket.
+/// trusted proxy's client when there is one, else the socket (the proxy's
+/// own address when it names no readable client).
 pub(crate) fn source(
     peer: &crate::TrustedPeer,
     proxy_client: Option<&Extension<crate::server::TrustedProxyClient>>,
@@ -31,11 +32,18 @@ pub(crate) fn source(
         .and_then(|Extension(proxy)| proxy.source)
         .map(|address| address.to_string())
         .unwrap_or_else(|| peer.source_label());
-    let for_limit = match proxy_client {
-        Some(Extension(proxy)) => proxy.source.map(|address| address.to_string()),
-        None => Some(peer.source_label()),
-    };
+    // A proxy that names no readable client is limited as itself: a header
+    // the client may control never skips the per-address limit.
+    let for_limit = Some(label.clone());
     (label, for_limit)
+}
+
+/// [`source`]'s audit label, from a request's extensions; `None` without a
+/// socket (an in-process request).
+pub(crate) fn audit_source(extensions: &axum::http::Extensions) -> Option<String> {
+    let ConnectInfo(peer) = extensions.get::<ConnectInfo<crate::TrustedPeer>>()?;
+    let client = extensions.get::<crate::server::TrustedProxyClient>();
+    Some(source(peer, client.copied().map(Extension).as_ref()).0)
 }
 
 /// The session for `user_id` at `auth_generation`, as a 200 with

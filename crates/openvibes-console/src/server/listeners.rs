@@ -4,7 +4,7 @@
 use std::{
     collections::HashSet,
     io,
-    net::{IpAddr, SocketAddr},
+    net::SocketAddr,
     path::Path,
     pin::Pin,
     task::{Context, Poll},
@@ -15,6 +15,7 @@ use axum::{
     extract::connect_info::Connected,
     serve::{IncomingStream, Listener},
 };
+use platform_config::TrustedProxy;
 #[cfg(unix)]
 use std::{
     fs,
@@ -66,15 +67,16 @@ impl TrustedPeer {
     /// Returns a stable source label for throttling and audit metadata.
     pub fn source_label(self) -> String {
         match self.0 {
-            PeerIdentity::Tcp(address) => address.ip().to_string(),
+            // An IPv4 peer on a socket for both families is said as IPv4.
+            PeerIdentity::Tcp(address) => address.ip().to_canonical().to_string(),
             #[cfg(unix)]
             PeerIdentity::UnixUid(uid) => format!("unix-uid:{uid}"),
         }
     }
 
-    pub(super) fn is_allowed(self, addresses: &HashSet<IpAddr>, uids: &HashSet<u32>) -> bool {
+    pub(super) fn is_allowed(self, addresses: &[TrustedProxy], uids: &HashSet<u32>) -> bool {
         match self.0 {
-            PeerIdentity::Tcp(address) => addresses.contains(&address.ip()),
+            PeerIdentity::Tcp(address) => addresses.iter().any(|a| a.contains(address.ip())),
             #[cfg(unix)]
             PeerIdentity::UnixUid(uid) => uids.contains(&uid),
         }

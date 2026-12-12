@@ -58,7 +58,9 @@ fn keep<R: Runner>(
     now: DateTime<Utc>,
 ) -> Result<platform_pki::ServerCert, String> {
     let (certs, key) = split(bundle)?;
-    let cert = platform_pki::check_server_cert(&certs, &certificate_names(ctx), now)
+    let mut names = certificate_names(ctx);
+    names.extend(ctx.plan.public_host().map(str::to_owned));
+    let cert = platform_pki::check_server_cert(&certs, &names, now)
         .map_err(|e| console_cert_message(&e, "", None))?;
     let say = |e: ServerCertError| console_cert_message(&e, &cert.name, None);
     // PKCS#8 only (the TUI decrypts and converts); this checks it again.

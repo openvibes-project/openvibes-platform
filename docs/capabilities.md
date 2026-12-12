@@ -81,7 +81,7 @@ The platform in detail, service by service, as of release 0.3.0. The
   Status (problems first, each with its fix), Service (start, stop, logs)
   and Help; Maintenance holds Database, Back up, Update (with a backup
   first, and recovery from a half-done update), Repair, Ports and
-  addresses, Certificates and Names, Console
+  addresses (with a reverse proxy in front of the console), Certificates and Names, Console
   sign-in (reset the admin password), a logged Shell, and Uninstall. Members
   of `openvibes-operators` use it without root. `setup --quick` installs
   unattended.

@@ -398,10 +398,7 @@ pub(crate) async fn logout(
         Err(_) => return auth_unavailable(),
     };
     let now = Utc::now();
-    let source = request
-        .extensions()
-        .get::<ConnectInfo<crate::TrustedPeer>>()
-        .map(|ConnectInfo(address)| address.source_label());
+    let source = super::issue::audit_source(request.extensions());
     let user_agent = bounded_user_agent(headers);
     let audit = console_auth::AuditContext {
         request_id: None,

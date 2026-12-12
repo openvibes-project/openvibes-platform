@@ -46,6 +46,14 @@ wanted() {
         name=${name// /}
         [ -z "$name" ] || args+=(--san "$name")
     done
+    # A reverse proxy in front of the console (#749).
+    IFS=, read -ra proxies <<< "$(get OPENVIBES_TRUSTED_PROXIES)"
+    for proxy in "${proxies[@]}"; do
+        proxy=${proxy// /}
+        [ -z "$proxy" ] || args+=(--trusted-proxy "$proxy")
+    done
+    public=$(get OPENVIBES_PUBLIC_NAME)
+    [ -z "$public" ] || args+=(--public-name "$public")
     for port in console ingest distribution; do
         value=$(get "OPENVIBES_${port^^}_PORT")
         [ -z "$value" ] || args+=("--$port-port" "$value")

@@ -73,6 +73,8 @@ ones.
 | `OPENVIBES_CONSOLE_PORT` | 443 | the console; also the published port |
 | `OPENVIBES_INGEST_PORT` | 18423 | agents; also the published port |
 | `OPENVIBES_DISTRIBUTION_PORT` | 18424 | rule distribution; also the published port |
+| `OPENVIBES_TRUSTED_PROXIES` | none | reverse proxies in front of the console, addresses or networks, comma-separated: sign-ins through them are logged with the user's own address ([reverse-proxy.md](../reverse-proxy.md)) |
+| `OPENVIBES_PUBLIC_NAME` | none | the name people open through the proxy, `NAME` or `NAME:PORT`; links and single sign-on use it |
 | `OPENVIBES_CA_FILE` | none | a PEM file with a CA certificate chain and key from your PKI, mounted in the container; without it, OpenVIBES makes its own CA |
 
 Every start applies them: change one, run `docker compose up -d` (compose

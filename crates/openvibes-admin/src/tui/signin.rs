@@ -205,10 +205,7 @@ fn address() -> Option<String> {
 /// (#739): whoever stands at the screen sees the address only.
 fn reach_here() -> String {
     let plan = crate::setup::plan::Plan::load(std::path::Path::new("/")).ok();
-    let console = plan.as_ref().map(|plan| match plan.console_port {
-        443 => format!("https://{}", plan.hostname),
-        port => format!("https://{}:{port}", plan.hostname),
-    });
+    let console = plan.as_ref().map(crate::setup::plan::Plan::web_address);
     let port = plan.map_or(22, |plan| plan.ssh_port);
     let ssh = address().map(|ip| {
         if port == 22 {

@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 use axum::{
     extract::{Query, State},
-    http::{HeaderMap, HeaderValue, StatusCode, header},
+    http::{Extensions, HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use base64::{
@@ -212,9 +212,11 @@ pub(crate) struct Callback {
 pub(crate) async fn callback(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
+    extensions: Extensions,
     Query(query): Query<Callback>,
 ) -> Response {
-    let mut response = match sign_in(&state, &headers, query).await {
+    let source = crate::access::issue::audit_source(&extensions);
+    let mut response = match sign_in(&state, &headers, source.as_deref(), query).await {
         Ok(cookie) => {
             let mut response = go("/");
             if let Ok(value) = HeaderValue::from_str(&cookie) {
@@ -223,7 +225,7 @@ pub(crate) async fn callback(
             response
         }
         Err(reason) => {
-            record_refusal(&state, &headers, "oidc", reason).await;
+            record_refusal(&state, &headers, source.as_deref(), "oidc", reason).await;
             go(FAILED)
         }
     };
@@ -309,6 +311,7 @@ fn groups(claims: &Map<String, Value>, name: &str) -> Result<Vec<String>, &'stat
 async fn sign_in(
     state: &AuthHttpState,
     headers: &HeaderMap,
+    source: Option<&str>,
     query: Callback,
 ) -> Result<String, &'static str> {
     let now = Utc::now();
@@ -413,7 +416,7 @@ async fn sign_in(
     )
     .await
     .map_err(|_| "unavailable")?;
-    open_session(&mut client, headers, outcome, "oidc", now).await
+    open_session(&mut client, headers, source, outcome, "oidc", now).await
 }
 
 #[cfg(test)]

@@ -4,6 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use platform_config::{MAX_TRUSTED_PROXIES, TrustedProxy};
 use serde::Deserialize;
 
 use crate::ConsoleError;
@@ -44,9 +45,11 @@ pub struct ConsoleConfig {
     /// Absolute PEM server private key for direct TLS 1.3.
     #[serde(default)]
     pub server_key_file: Option<PathBuf>,
-    /// Exact loopback IP addresses allowed to connect in reverse-proxy mode.
+    /// Reverse proxies whose `X-Forwarded-For` is believed: addresses or
+    /// networks. With direct TLS anyone else may connect too, as themselves;
+    /// in reverse-proxy mode only these may, and all must be loopback.
     #[serde(default)]
-    pub trusted_proxy_addresses: Vec<IpAddr>,
+    pub trusted_proxy_addresses: Vec<TrustedProxy>,
     /// Absolute Unix socket path used instead of `development_listen` in proxy mode.
     #[serde(default)]
     pub unix_socket_file: Option<PathBuf>,
@@ -171,17 +174,11 @@ impl ConsoleConfig {
         let proxy_mode = self.transport_mode == ConsoleTransportMode::ReverseProxy;
         let proxy_addresses_valid = if proxy_mode {
             let tcp_valid = !self.trusted_proxy_addresses.is_empty()
-                && self.trusted_proxy_addresses.len() <= 64
+                && self.trusted_proxy_addresses.len() <= MAX_TRUSTED_PROXIES
                 && self
                     .trusted_proxy_addresses
                     .iter()
-                    .all(|address| address.is_loopback())
-                && self
-                    .trusted_proxy_addresses
-                    .iter()
-                    .collect::<std::collections::HashSet<_>>()
-                    .len()
-                    == self.trusted_proxy_addresses.len()
+                    .all(TrustedProxy::is_loopback)
                 && self.unix_socket_file.is_none()
                 && self.trusted_proxy_uids.is_empty();
             let unix_valid = self.trusted_proxy_addresses.is_empty()
@@ -199,7 +196,9 @@ impl ConsoleConfig {
                     == self.trusted_proxy_uids.len();
             tcp_valid || unix_valid
         } else {
-            self.trusted_proxy_addresses.is_empty()
+            // With direct TLS, proxies on other machines (#749).
+            (self.trusted_proxy_addresses.is_empty()
+                || tls_configured && self.trusted_proxy_addresses.len() <= MAX_TRUSTED_PROXIES)
                 && self.unix_socket_file.is_none()
                 && self.trusted_proxy_uids.is_empty()
         };
@@ -402,6 +401,27 @@ mod tests {
         };
         assert!(valid.validate().is_ok());
         assert!(!format!("{valid:?}").contains("secret"));
+
+        // A proxy on another machine: with direct TLS only (#749).
+        let proxied = ConsoleConfig {
+            trusted_proxy_addresses: vec!["192.168.1.20".parse().unwrap()],
+            ..valid.clone()
+        };
+        assert!(proxied.validate().is_err());
+        let direct = ConsoleConfig {
+            transport_mode: ConsoleTransportMode::DirectTls,
+            public_origin: Some("https://vibes.example.com".into()),
+            server_certificate_file: Some("/tls/crt".into()),
+            server_key_file: Some("/tls/key".into()),
+            ..proxied.clone()
+        };
+        assert!(direct.validate().is_ok());
+        let cleartext = ConsoleConfig {
+            transport_mode: ConsoleTransportMode::ReverseProxy,
+            public_origin: Some("https://vibes.example.com".into()),
+            ..proxied
+        };
+        assert!(cleartext.validate().is_err());
 
         let invalid = ConsoleConfig {
             database_url: Some("postgresql://localhost/console".into()),

@@ -19,7 +19,7 @@ use super::listeners::bind_unix_listener;
 use super::{
     listeners::{CappedListener, MAX_PUBLIC_CONNECTIONS, PublicListener, TrustedPeer},
     tls::{certificate_hosts, load_tls_acceptor, plain_http, read_tls_pem},
-    trusted_proxy::{TrustedProxyPeers, trusted_proxy_only},
+    trusted_proxy::{TrustedProxyPeers, proxied_client, trusted_proxy_only},
 };
 use crate::{
     ConsoleConfig, ConsoleError, ConsoleTransportMode, Readiness, development_router, health_router,
@@ -184,7 +184,7 @@ async fn run_with_router(
     public_listener: PublicListener,
     health_listener: TcpListener,
     transport_mode: ConsoleTransportMode,
-    trusted_proxy_addresses: Vec<std::net::IpAddr>,
+    trusted_proxy_addresses: Vec<platform_config::TrustedProxy>,
     trusted_proxy_uids: Vec<u32>,
     public_router: Router,
     readiness_pool: Option<platform_store::Pool>,
@@ -206,16 +206,18 @@ async fn run_with_router(
         return Err(ConsoleError::Config);
     }
 
-    let public_router = if transport_mode == ConsoleTransportMode::ReverseProxy {
-        public_router.layer(middleware::from_fn_with_state(
-            std::sync::Arc::new(TrustedProxyPeers {
-                addresses: trusted_proxy_addresses.into_iter().collect(),
-                uids: trusted_proxy_uids.into_iter().collect(),
-            }),
-            trusted_proxy_only,
-        ))
-    } else {
-        public_router
+    let proxies = std::sync::Arc::new(TrustedProxyPeers {
+        addresses: trusted_proxy_addresses,
+        uids: trusted_proxy_uids.into_iter().collect(),
+    });
+    let public_router = match transport_mode {
+        ConsoleTransportMode::Development => public_router,
+        ConsoleTransportMode::DirectTls => {
+            public_router.layer(middleware::from_fn_with_state(proxies, proxied_client))
+        }
+        ConsoleTransportMode::ReverseProxy => {
+            public_router.layer(middleware::from_fn_with_state(proxies, trusted_proxy_only))
+        }
     };
     let public_router = if transport_mode != ConsoleTransportMode::Development {
         public_router.layer(middleware::map_response(hsts_header))

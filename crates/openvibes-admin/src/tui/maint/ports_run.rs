@@ -54,6 +54,10 @@ pub(super) fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>, run:
                 "Nothing was changed. Try again saves the names and goes on.",
                 "The names are saved. Try again goes on from here.",
             ),
+            Kind::Proxy { .. } => (
+                "Nothing was changed. Try again saves the settings and goes on.",
+                "The settings are saved. Try again goes on from here.",
+            ),
             _ => (
                 "Nothing was changed. Try again saves the ports and goes on.",
                 "The ports are saved. Try again goes on from here.",

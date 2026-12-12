@@ -70,6 +70,11 @@ pub enum Kind {
         /// The result line, without how long it took.
         done: String,
     },
+    /// A reverse proxy in front of the console (#749).
+    Proxy {
+        /// The result line, without how long it took.
+        done: String,
+    },
     /// New certificates for changed names; `what` is the title.
     Names {
         what: String,
@@ -131,6 +136,7 @@ impl Kind {
             Kind::Ca { accept: true } => "Adding the certificates".into(),
             Kind::Ports { what, .. } => what.clone(),
             Kind::Names { what, .. } => what.clone(),
+            Kind::Proxy { .. } => "Changing the reverse proxy".into(),
             Kind::Replace { .. } => "Replacing the agent CA".into(),
             Kind::ConsoleCert { set: true, .. } => "Using your certificate".into(),
             Kind::ConsoleCert { set: false, .. } => {
@@ -174,7 +180,7 @@ impl Kind {
             Kind::Ca { accept: false } => "Request made".into(),
             Kind::Ca { accept: true } => "Certificates added".into(),
             Kind::Ports { done, .. } => done.clone(),
-            Kind::Names { done, .. } => done.clone(),
+            Kind::Names { done, .. } | Kind::Proxy { done } => done.clone(),
             Kind::Replace { done } | Kind::ConsoleCert { done, .. } => done.clone(),
             Kind::Os(OsAction::Check) => "Checked".into(),
             Kind::Os(OsAction::Update { packages, .. }) => format!("{packages} packages updated"),
@@ -212,7 +218,7 @@ impl Kind {
             Kind::Ca { accept: false } => "The request failed".into(),
             Kind::Ca { accept: true } => "The certificates were refused".into(),
             Kind::Ports { .. } => "The move stopped".into(),
-            Kind::Names { .. } => "The change stopped".into(),
+            Kind::Names { .. } | Kind::Proxy { .. } => "The change stopped".into(),
             Kind::Replace { .. } => "The replacement stopped".into(),
             Kind::ConsoleCert { .. } => "The console's certificate did not change".into(),
             Kind::Os(OsAction::Check) => "The check failed".into(),
@@ -256,7 +262,7 @@ impl Kind {
             Kind::Install => "Install",
             Kind::Ca { accept: false } => "Continue",
             Kind::Ca { accept: true } => "Add",
-            Kind::Ports { .. } | Kind::Names { .. } => "Apply",
+            Kind::Ports { .. } | Kind::Names { .. } | Kind::Proxy { .. } => "Apply",
             Kind::Replace { .. } => "Replace",
             Kind::ConsoleCert { set: true, .. } => "Use it",
             Kind::ConsoleCert { set: false, .. } => "Go back",
