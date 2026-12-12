@@ -245,7 +245,7 @@ impl Bar {
             }
             Bar::Busy { text, tick } => (
                 vec![
-                    Span::styled(theme.spinner(tick), theme.teal()),
+                    Span::styled(theme.spinner(*tick), theme.teal()),
                     Span::raw(format!(" {text}")),
                 ],
                 Vec::new(),
