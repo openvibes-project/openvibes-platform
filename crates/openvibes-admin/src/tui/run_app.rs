@@ -11,7 +11,6 @@ use super::{
     app::{App, Key, Question},
     password::{PasswordPrompt, Typed},
     run::{Asking, Run, Work, work_through},
-    ui::bar::SPINNER,
 };
 
 impl<H: Host> App<H> {
@@ -193,7 +192,7 @@ impl<H: Host> App<H> {
         let t = &self.theme;
         Some(if run.running() {
             vec![
-                Span::styled(SPINNER[self.tick_count % SPINNER.len()], t.teal()),
+                Span::styled(t.spinner(self.tick_count), t.teal()),
                 Span::raw(format!(" {}…", run.work.kind.doing())),
             ]
         } else if run.ok() {

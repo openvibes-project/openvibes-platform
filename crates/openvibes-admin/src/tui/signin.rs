@@ -243,6 +243,7 @@ pub fn run() -> ExitCode {
         ..SignIn::default()
     };
     let mut terminal = ratatui::init();
+    theme.set_palette();
     // The Linux console has no alternate screen (#549).
     let _ = terminal.clear();
     loop {
@@ -250,6 +251,7 @@ pub fn run() -> ExitCode {
             .draw(|frame| draw(frame, &theme, &hostname, &screen))
             .is_err()
         {
+            theme.reset_palette();
             ratatui::restore();
             return ExitCode::FAILURE;
         }
@@ -276,6 +278,7 @@ pub fn run() -> ExitCode {
         }
         screen.refused();
     }
+    theme.reset_palette();
     ratatui::restore();
     let _ = terminal.clear();
     let error = login(&screen.account);

@@ -23,7 +23,7 @@ use crate::tui::{
     kind::OsAction,
     run::{Call, Kind, Run, Work},
     ui::{
-        bar::{Bar, SPINNER},
+        bar::Bar,
         frame,
         list::{self, Row},
         logo::Header,
@@ -161,7 +161,7 @@ fn info<H: Host>(app: &App<H>, os: &OsInfo) -> Vec<Line<'static>> {
         None => Line::styled("    Check again asks dnf what is waiting.", t.dim()),
         Some(found) if found.total > 0 => {
             let mut spans = vec![
-                Span::styled("    ▲ ", t.yellow()),
+                Span::styled(format!("    {} ", t.warn()), t.yellow()),
                 Span::raw(format!("{} available", plural(found.total, "update"))),
             ];
             if found.security > 0 {
@@ -177,14 +177,14 @@ fn info<H: Host>(app: &App<H>, os: &OsInfo) -> Vec<Line<'static>> {
             Line::from(spans)
         }
         Some(found) if found.restart => Line::from(vec![
-            Span::styled("    ▲ ", t.yellow()),
+            Span::styled(format!("    {} ", t.warn()), t.yellow()),
             Span::raw("A restart is needed for the updates already installed."),
         ]),
         Some(_) => Line::styled("    ✓ Up to date", t.green()),
     };
     let second = if os.running {
         Line::from(vec![
-            Span::styled("    ▲ ", t.yellow()),
+            Span::styled(format!("    {} ", t.warn()), t.yellow()),
             Span::raw("An update is running now. Check back in a few minutes."),
         ])
     } else {
@@ -247,7 +247,7 @@ fn draw_run<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>, run: &Run) 
         return;
     };
     let title = "Operating system";
-    let spin = SPINNER[app.tick_count % SPINNER.len()];
+    let spin = app.theme.spinner(app.tick_count);
     let mut lines = vec![Line::raw("")];
     let bar = if run.running() {
         let (now, more) = match what {
@@ -297,7 +297,7 @@ fn draw_run<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>, run: &Run) 
                 "the updates"
             };
             lines.push(Line::from(vec![
-                Span::styled("    ▲ ", t.yellow()),
+                Span::styled(format!("    {} ", t.warn()), t.yellow()),
                 Span::raw(format!("A restart is needed for {reason}.")),
             ]));
             lines.push(Line::styled(

@@ -20,7 +20,7 @@ use crate::tui::{
     run::{Call, Kind, Run, Work},
     status::wrap,
     ui::{
-        bar::{Bar, SPINNER},
+        bar::Bar,
         frame,
         list::{self, Row},
         logo::Header,
@@ -218,7 +218,7 @@ pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
         )),
         Mode::Checking => lines.push(Line::from(vec![
             Span::raw("    "),
-            Span::styled(SPINNER[app.tick_count % SPINNER.len()], t.teal()),
+            Span::styled(t.spinner(app.tick_count), t.teal()),
             Span::raw(" Checking every step…"),
         ])),
         Mode::Fixing(run) => lines.extend(steps::lines(
@@ -307,8 +307,8 @@ pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
                 // Wrapped under its own column, as the ✗ view wraps.
                 for (i, part) in part.into_iter().enumerate() {
                     let (mark, title) = match i {
-                        0 => ("▲ ", step.title()),
-                        _ => ("  ", ""),
+                        0 => (format!("{} ", t.warn()), step.title()),
+                        _ => ("  ".to_owned(), ""),
                     };
                     lines.push(Line::from(vec![
                         Span::raw("    "),

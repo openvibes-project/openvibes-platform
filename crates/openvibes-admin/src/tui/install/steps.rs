@@ -46,7 +46,9 @@ fn steps_line(t: &Theme, at: u8) -> Line<'static> {
                 spans.push(Span::styled("●", t.teal()));
                 spans.push(Span::styled(format!(" {name} "), t.bold()));
             }
-            std::cmp::Ordering::Greater => spans.push(Span::styled(format!("○ {name} "), t.dim())),
+            std::cmp::Ordering::Greater => {
+                spans.push(Span::styled(format!("{} {name} ", t.ahead()), t.dim()))
+            }
         }
     }
     Line::from(spans)

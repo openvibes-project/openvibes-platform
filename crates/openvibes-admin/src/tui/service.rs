@@ -116,7 +116,7 @@ pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>, unit: Unit)
     ];
     if status.is_some_and(|s| s.last_run_failed) {
         lines.push(Line::from(vec![
-            Span::styled("    ▲ ", t.yellow()),
+            Span::styled(format!("    {} ", t.warn()), t.yellow()),
             Span::raw("The last renewal failed: see Full log."),
         ]));
     }

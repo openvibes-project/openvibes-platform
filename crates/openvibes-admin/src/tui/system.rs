@@ -18,7 +18,7 @@ use super::{
     nav::Screen,
     run::{Call, Kind, Run, Work},
     ui::{
-        bar::{Bar, SPINNER},
+        bar::Bar,
         frame,
         list::{self, Row},
         logo::Header,
@@ -89,7 +89,7 @@ pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
     if let Some(run) = power_run(app) {
         let mut lines = vec![Line::raw("")];
         let bar = if run.running() {
-            let spin = SPINNER[app.tick_count % SPINNER.len()];
+            let spin = app.theme.spinner(app.tick_count);
             lines.push(Line::from(vec![
                 Span::styled(format!("    {spin} "), t.teal()),
                 Span::raw(format!("{}…", run.work.kind.doing())),

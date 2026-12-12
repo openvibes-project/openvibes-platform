@@ -1,12 +1,12 @@
 //! A run's steps (spec §2 "Work in progress"): ✓ done, the spinner on the
-//! one running, ✗ on the one that failed, – skipped (with why), · to come.
+//! one running (the titles line up with it: on the console it is four cells), ✗ on the one that failed, – skipped (with why), · to come.
 //! More steps than room: the leading done ones fold into one line, and
 //! the rest is cut with "· N more steps".
 
 use platform_host::StepState;
 use ratatui::text::{Line, Span};
 
-use super::{bar::SPINNER, theme::Theme};
+use super::theme::Theme;
 
 fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
@@ -21,32 +21,33 @@ pub fn lines(
     room: usize,
 ) -> Vec<Line<'static>> {
     let state = |i: usize| states.get(i).cloned().flatten();
+    let pad = theme.pad();
     let row = |i: usize| -> Line<'static> {
         let title = titles[i].clone();
         if running == Some(i) {
             return Line::from(vec![
                 Span::raw("    "),
-                Span::styled(SPINNER[tick % SPINNER.len()], theme.teal()),
+                Span::styled(theme.spinner(tick), theme.teal()),
                 Span::raw(" "),
                 Span::styled(title, theme.bold()),
             ]);
         }
         match state(i) {
             Some(StepState::Skipped(why)) => {
-                Line::styled(format!("    – {title}  {why}"), theme.dim())
+                Line::styled(format!("    –{pad} {title}  {why}"), theme.dim())
             }
             Some(s) if s.finished() => Line::from(vec![
                 Span::raw("    "),
                 Span::styled("✓", theme.green()),
-                Span::raw(format!(" {title}")),
+                Span::raw(format!("{pad} {title}")),
             ]),
             Some(_) => Line::from(vec![
                 Span::raw("    "),
                 Span::styled("✗", theme.red()),
-                Span::raw(" "),
+                Span::raw(format!("{pad} ")),
                 Span::styled(title, theme.bold()),
             ]),
-            None => Line::styled(format!("    · {title}"), theme.dim()),
+            None => Line::styled(format!("    ·{pad} {title}"), theme.dim()),
         }
     };
     let n = titles.len();
@@ -61,7 +62,7 @@ pub fn lines(
         out.push(Line::from(vec![
             Span::raw("    "),
             Span::styled("✓", theme.green()),
-            Span::raw(format!(" {} done", plural(done, "step", "steps"))),
+            Span::raw(format!("{pad} {} done", plural(done, "step", "steps"))),
         ]));
     }
     let left = room.saturating_sub(out.len());
@@ -71,7 +72,7 @@ pub fn lines(
         let shown = left.saturating_sub(1);
         out.extend((done..done + shown).map(row));
         out.push(Line::styled(
-            format!("    · {} more steps", n - done - shown),
+            format!("    ·{pad} {} more steps", n - done - shown),
             theme.dim(),
         ));
     }

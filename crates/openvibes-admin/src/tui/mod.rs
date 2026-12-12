@@ -96,6 +96,7 @@ fn init() -> DefaultTerminal {
     let mut terminal = ratatui::init();
     // A terminal without bracketed paste ignores it: lines arrive as keys.
     let _ = execute!(std::io::stdout(), EnableBracketedPaste);
+    ui::theme::Theme::from_env().set_palette();
     // The Linux console has no alternate screen: without a clear, the first
     // frame is drawn over the login text (the appliance's console, #549),
     // and after the shell over what it left.
@@ -107,6 +108,7 @@ fn init() -> DefaultTerminal {
 /// the terminal back (quit, the shell, the new version) goes through here.
 fn restore() {
     let _ = execute!(std::io::stdout(), DisableBracketedPaste);
+    ui::theme::Theme::from_env().reset_palette();
     ratatui::restore();
 }
 
@@ -183,6 +185,7 @@ pub fn run() -> ExitCode {
     let hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let _ = execute!(std::io::stdout(), DisableBracketedPaste);
+        ui::theme::Theme::from_env().reset_palette();
         hook(info);
     }));
     let mut refreshed = Instant::now();
@@ -193,7 +196,8 @@ pub fn run() -> ExitCode {
             return ExitCode::FAILURE;
         }
         let mut pressed = None;
-        match event::poll(Duration::from_millis(250)) {
+        // 100 ms: the spinner's frame rate.
+        match event::poll(Duration::from_millis(100)) {
             Ok(true) => {
                 let key = match event::read() {
                     // A whole paste (ruling 9).
