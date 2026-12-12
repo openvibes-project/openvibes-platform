@@ -55,7 +55,7 @@ pub(crate) async fn authenticated_assistant_status(
     response
 }
 
-#[utoipa::path(post, path="/api/v1/assistant/messages", tag="assistant", request_body=crate::assistant::AssistantMessageRequest, responses((status=200,description="Answer with verified citations",body=crate::assistant::AssistantMessageResponse),(status=403,description="Permission denied",body=ProblemDetails),(status=503,description="Local model is unavailable",body=ProblemDetails)))]
+#[utoipa::path(post, path="/api/v1/assistant/messages", tag="assistant", request_body=crate::assistant::AssistantMessageRequest, responses((status=200,description="Answer with verified citations",body=crate::assistant::AssistantMessageResponse),(status=403,description="Permission denied",body=ProblemDetails),(status=503,description="The model server is unavailable",body=ProblemDetails)))]
 pub(crate) async fn authenticated_assistant_message(
     State(state): State<AuthHttpState>,
     headers: HeaderMap,
@@ -158,14 +158,14 @@ pub(crate) async fn authenticated_assistant_message(
         return Ok(problem_response(ProblemDetails::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "assistant_unavailable",
-            "The local model is unavailable",
+            "The model server is unavailable",
         )));
     }
     let Some(mode) = *runtime.mode.read().await else {
         return Ok(problem_response(ProblemDetails::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "assistant_unavailable",
-            "The local model is unavailable",
+            "The model server is unavailable",
         )));
     };
     let backend = runtime
@@ -287,27 +287,27 @@ pub(crate) async fn authenticated_assistant_message(
                 platform_assistant::AnswerError::QuestionTooLong => (
                     StatusCode::UNPROCESSABLE_ENTITY,
                     "question_too_long",
-                    "The question is too long for the local model",
+                    "The question is too long for the model",
                 ),
                 platform_assistant::AnswerError::Backend(_) => (
                     StatusCode::BAD_GATEWAY,
                     "assistant_backend_error",
-                    "The local model could not answer this question",
+                    "The model could not answer this question",
                 ),
                 platform_assistant::AnswerError::Deadline => (
                     StatusCode::GATEWAY_TIMEOUT,
                     "assistant_timeout",
-                    "The local model took too long to answer",
+                    "The model took too long to answer",
                 ),
                 platform_assistant::AnswerError::NoAnswer => (
                     StatusCode::BAD_GATEWAY,
                     "assistant_no_answer",
-                    "The local model returned no usable answer",
+                    "The model returned no usable answer",
                 ),
                 platform_assistant::AnswerError::Truncated => (
                     StatusCode::BAD_GATEWAY,
                     "assistant_truncated",
-                    "The local model ran out of answer space before replying; if it is a thinking model, run it with --reasoning off",
+                    "The model ran out of answer space before replying; if it is a thinking model, turn its thinking off",
                 ),
             };
             let mut problem = ProblemDetails::new(status, code, message);

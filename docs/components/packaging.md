@@ -3,8 +3,8 @@
 `packaging/rpm/` builds Fedora packages from one spec,
 `openvibes-platform.spec`: **openvibes-ingest**, **openvibes-distribution**,
 **openvibes-vulns**, **openvibes-admin**, **openvibes-signer**,
-**openvibes-fetch** and **openvibes-feed** (the assistant's local model
-server, openvibes-llm, was discontinued in #734).
+**openvibes-fetch** and **openvibes-feed** (the assistant connects to
+your own model server or a provider's API; OpenVIBES ships none since #734).
 `scripts/build-rpm.sh` compiles the release binaries (with
 `rust-toolchain.toml` under rustup; CI uses Fedora's own `cargo`) and wraps
 them (`rpmbuild -bb`); the spec only installs files. The RPMs are for
@@ -662,8 +662,8 @@ refuses the whole set if any package is unsigned or signed by another key.
 ### Appliance ISO
 
 The same tag builds the appliance ISO, *OpenVIBES appliance* (decision
-#553). The ISO with the assistant model is on hold (decision #724): the
-builder keeps its `OPENVIBES_ISO_MODEL` option, but releases don't use it.
+#553). There is no ISO with an assistant model: OpenVIBES ships no model
+(#734, so decision #724 is moot).
 The jobs are the steps of CI's `almalinux`, `offline-kit-el10` and
 `appliance-iso` jobs, but signed with the project key instead of a
 throwaway one:

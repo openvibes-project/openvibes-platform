@@ -115,7 +115,7 @@ records. Each question is audited with actor, outcome, duration, and model.
 Questions are limited to 4,000 UTF-8 bytes; a chat to 20 turns; tool cycles to
 the platform assistant's configured maximum; the output budget follows the
 selected model profile; and each model call is capped at the backend's
-`deadline_seconds` (default 60 for a local model), so a whole question may take
+`deadline_seconds` (default 60), so a whole question may take
 one such deadline per call it makes (at most 15 minutes; a small model on a CPU
 needs tens of seconds just to read the prompt). A timed-out question returns
 504 `assistant_timeout`, never 408, which browsers silently resend. One question
@@ -123,8 +123,8 @@ may run per user at a time, with a global backend concurrency limit. If the
 browser stops waiting, an in-flight call may continue until its deadline, and
 keeps its per-user and global capacity permits until it finishes. A reply cut
 off by the output limit before any text (a thinking model spending its budget
-reasoning) returns 502 `assistant_truncated`: run the model with
-`--reasoning off` (the packaged unit does).
+reasoning) returns 502 `assistant_truncated`: turn the model's thinking off (llama.cpp's
+server: `--reasoning off`).
 
 ## Failure behavior
 

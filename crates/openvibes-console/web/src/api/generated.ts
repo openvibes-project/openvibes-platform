@@ -10903,7 +10903,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Local model is unavailable */
+            /** @description The model server is unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;
