@@ -1,4 +1,4 @@
-//! Maintenance › Uninstall, key by key (maint4.py, backupdefault.py).
+//! OpenVIBES › Uninstall, key by key (maint4.py, backupdefault.py).
 
 use crate::tui::{
     app::Key,

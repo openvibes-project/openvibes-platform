@@ -57,7 +57,7 @@ separate path and doesn't change.
    updates, #567) and refuses a command (`ssh host ls`) with "connect with
    ssh -t". Only the first account (`/etc/openvibes/first-account`, the
    administrator made at install) may use a password; every other account
-   uses keys (`00-openvibes.conf`, a `Match User` block; Appliance settings › SSH keeps
+   uses keys (`00-openvibes.conf`, a `Match User` block; Accounts › SSH sign-in keeps
    it that way).
 7. **SELinux stays enforcing.** The sign-in screen runs in agetty's domain
    (`getty_t`), which AlmaLinux's policy doesn't let check a password, so
@@ -142,7 +142,7 @@ beside the test ISO, for a lab walk over the SFTP drop.
     the first screen on: a NetworkManager connection that is not saved and is
     deleted again (`openvibes-probe-<port>`, 20 seconds at most). A fixed
     address writes DHCP's DNS servers, or your own, as fixed ones. Time
-    servers are written as Appliance settings › Time writes them
+    servers are written as Appliance › Time writes them
     (`/etc/chrony.d/50-openvibes.conf`, the distribution's own sources
     commented out), so the TUI shows and changes both afterwards.
 - `scripts/build-appliance-iso.sh KIT_TAR OUT_ISO [EXTRA_DIR]` (as root in `almalinux:10`):
@@ -170,7 +170,7 @@ beside the test ISO, for a lab walk over the SFTP drop.
 - Without a disk of 30 GB or more, the disk screen says so and offers nothing.
 - Without a wired port, a cable or a DHCP answer, the Network step says so
   and DHCP can still be chosen: the address comes when the network does, or is
-  set in Appliance settings › Network.
+  set in Appliance › Network.
 - `%post` refuses a system with no administrator in `wheel`. The screens
   always create one, so this only guards against a broken kickstart.
 - `%post` also fails the install if the sign-in module doesn't install, or

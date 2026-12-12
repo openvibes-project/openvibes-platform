@@ -141,11 +141,19 @@ pub enum HelperCommand {
         #[command(flatten)]
         args: crate::setup::ssh::SetArgs,
     },
-    /// Turns the appliance's SFTP drop for update files on or off (#568).
-    DropSet {
+    /// Adds an appliance account, administrator or upload, with its first
+    /// key and no password (#782).
+    AccountAdd {
         #[command(flatten)]
-        args: crate::setup::drop::SetArgs,
+        args: crate::setup::accounts::AddArgs,
     },
+    /// Adds or removes one key of an appliance account.
+    AccountKey {
+        #[command(flatten)]
+        args: crate::setup::accounts::KeyArgs,
+    },
+    /// Removes an appliance account.
+    AccountRemove { name: String },
     /// Saves the appliance's automatic updates (Appliance settings › Updates).
     UpdatesSet {
         #[command(flatten)]
@@ -155,7 +163,7 @@ pub enum HelperCommand {
     /// openvibes-auto-update.timer on the appliance); journal lines, exit 0.
     AutoUpdate,
     /// Does nothing and prints `done<TAB>opened`: sudo checks the password
-    /// and the call is journalled before Maintenance › Shell opens a shell.
+    /// and the call is journalled before OpenVIBES › Shell opens a shell.
     ShellOpen,
     #[command(flatten)]
     Ca(crate::helper_ca::CaCommand),
@@ -197,7 +205,9 @@ enum Verb {
     TimeSet(crate::setup::time::SetArgs),
     SshSet(crate::setup::ssh::SetArgs),
     UpdatesSet(crate::setup::auto_update::SetArgs),
-    DropSet(crate::setup::drop::SetArgs),
+    AccountAdd(crate::setup::accounts::AddArgs),
+    AccountKey(crate::setup::accounts::KeyArgs),
+    AccountRemove(String),
     AutoUpdate,
     LoginPassword,
     Ca(crate::helper_ca::CaVerb),
@@ -273,10 +283,9 @@ fn verb(command: &HelperCommand) -> Result<Verb, String> {
             Verb::UpdatesSet(args.clone())
         }
         HelperCommand::AutoUpdate => Verb::AutoUpdate,
-        HelperCommand::DropSet { args } => {
-            args.checked()?;
-            Verb::DropSet(args.clone())
-        }
+        HelperCommand::AccountAdd { args } => Verb::AccountAdd(args.clone()),
+        HelperCommand::AccountKey { args } => Verb::AccountKey(args.clone()),
+        HelperCommand::AccountRemove { name } => Verb::AccountRemove(name.clone()),
         HelperCommand::LoginPassword => Verb::LoginPassword,
         HelperCommand::Ca(command) => Verb::Ca(crate::helper_ca::verb(command)?),
         HelperCommand::UnitEnable { unit } => Verb::UnitFile(
@@ -390,10 +399,21 @@ pub fn run(command: &HelperCommand) -> ExitCode {
             os_result(crate::setup::auto_update::run_set(Path::new("/"), &args))
         }
         Verb::AutoUpdate => crate::setup::auto_update_now(),
-        Verb::DropSet(args) => os_result(crate::setup::drop::run_set(
+        Verb::AccountAdd(args) => os_result(crate::setup::accounts::run_add(
             &SystemRunner,
             Path::new("/"),
             &args,
+        )),
+        Verb::AccountKey(args) => os_result(crate::setup::accounts::run_key(
+            &SystemRunner,
+            Path::new("/"),
+            &args,
+        )),
+        Verb::AccountRemove(name) => os_result(crate::setup::accounts::run_remove(
+            &SystemRunner,
+            Path::new("/"),
+            &name,
+            std::env::var("SUDO_USER").ok().as_deref(),
         )),
         Verb::SshSet(args) => os_result(crate::setup::ssh::run_set(
             &SystemRunner,

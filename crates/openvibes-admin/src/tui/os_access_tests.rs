@@ -1,4 +1,4 @@
-//! Appliance settings › OS access (#566) against the mockup (osaccess.py).
+//! Home › Shell (#566, #782; was OS access) against the mockup (osaccess.py).
 
 use platform_host::shell::Access;
 
@@ -27,8 +27,8 @@ fn three_levels_each_with_its_help() {
     let mut app = os_access();
     let text = screen(&app);
     for line in [
-        "· Appliance settings › OS access",
-        "━━ OS access",
+        "· Shell",
+        "━━ Shell",
         "▸ Read only          look at everything, change nothing",
         "User               danger: a shell as",
         "Root               bigger danger: a shell as root",

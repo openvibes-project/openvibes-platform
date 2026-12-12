@@ -36,7 +36,7 @@ pub(super) struct SetupHost {
     /// Real certificates for `certificates()` (path, PEM); empty: the
     /// stand-in below.
     pub(super) pems: Vec<(&'static str, String)>,
-    /// `shell()` calls made (Maintenance › Shell; nothing is spawned).
+    /// `shell()` calls made (OpenVIBES › Shell; nothing is spawned).
     pub(super) shells: Cell<usize>,
     /// `shell()` fails, as when the login shell cannot start.
     pub(super) no_shell: bool,

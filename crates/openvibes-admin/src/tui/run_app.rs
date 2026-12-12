@@ -203,7 +203,7 @@ impl<H: Host> App<H> {
         } else {
             vec![
                 Span::styled("✗", t.red()),
-                Span::raw(format!(" {} · see Maintenance", run.work.kind.stopped())),
+                Span::raw(format!(" {} · see OpenVIBES", run.work.kind.stopped())),
             ]
         })
     }

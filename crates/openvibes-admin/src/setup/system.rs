@@ -321,7 +321,7 @@ pub fn job_guard(root: &Path, kind: &str) -> Result<(), String> {
                 "Uninstall"
             };
             Err(format!(
-                "an {other} is half done on this host: finish it first (Maintenance › {page}, or setup --{other})"
+                "an {other} is half done on this host: finish it first (OpenVIBES › {page}, or setup --{other})"
             ))
         }
         _ => Ok(()),

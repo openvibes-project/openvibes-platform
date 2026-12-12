@@ -57,6 +57,7 @@ mod update_run;
 #[cfg(test)]
 mod update_tests;
 
+pub(in crate::tui) use os::summary as os_summary;
 pub use page::Page;
 pub use update::half_done as update_half_done;
 
@@ -140,8 +141,9 @@ pub struct Maint {
     pub ssh: super::ssh::SshPage,
     /// Appliance settings › Updates: as saved and as chosen.
     pub updates: super::updates::UpdatesPage,
-    /// Appliance settings › Offline updates: the drop, as saved and chosen.
-    pub offline: super::offline::OfflinePage,
+    /// Accounts (#782): the accounts, read when the page opens, and the
+    /// adding screens.
+    pub accounts: super::accounts::AccountsPage,
     /// System › Login password: the two typed fields.
     pub login: super::login_password::LoginPage,
     /// The appliance's last release check (#674).
@@ -163,6 +165,7 @@ impl Maint {
             || self.login.typing()
             || self.replace.picking()
             || self.os_typed.is_some()
+            || self.accounts.adding.as_ref().is_some_and(|a| a.typing())
     }
 }
 
@@ -182,8 +185,9 @@ pub enum Then {
     SshApply,
     SshLockOut,
     UpdatesApply,
-    DropApply,
-    DropKeyRemove(usize),
+    /// Yes to removing the open account's key, or the account (#782).
+    AccountKeyRemove(usize),
+    AccountRemove,
     LoginPassword,
     Replace,
     ConsoleCertSet,
@@ -343,14 +347,15 @@ pub fn failure(theme: &Theme, why: &str, todo: &str) -> Vec<Line<'static>> {
     out
 }
 
-/// The menu's entries here: on the appliance without Shell, which OS
-/// access replaces (#566, approved.md 60).
+/// The menu's entries here: on the appliance without Shell, which Home's
+/// Shell replaces (#566, approved.md 60), and without Operating system,
+/// which is under Appliance (#782, approved.md 70).
 fn entries<H: Host>(app: &App<H>) -> Vec<(Entry, &'static str)> {
     let appliance = app.host.is_appliance();
     ENTRIES
         .iter()
         .copied()
-        .filter(|(entry, _)| !(appliance && matches!(entry, Entry::Shell)))
+        .filter(|(entry, _)| !(appliance && matches!(entry, Entry::Shell | Entry::Page(Page::Os))))
         // On the appliance, Uninstall is Reset (#667, approved.md 62).
         .map(|(entry, name)| match entry {
             Entry::Page(Page::Uninstall) if appliance => (Entry::Page(Page::Reset), "Reset"),
@@ -365,7 +370,7 @@ pub fn draw_menu<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
         .get(app.nav.row)
         .is_some_and(|(entry, _)| matches!(entry, Entry::Shell));
     let bar = app.bar(shell::menu_bar(app, on_shell));
-    let area = frame::draw(frame, &app.theme, head, Some("Maintenance"), &bar);
+    let area = frame::draw(frame, &app.theme, head, Some("OpenVIBES"), &bar);
     let rows: Vec<Row> = all
         .iter()
         .map(|(e, name)| Row::entry(name, &value(app, *e)))
@@ -500,8 +505,8 @@ impl<H: Host> App<H> {
             Then::SshApply => self.ssh_apply_yes(),
             Then::SshLockOut => self.ask_ssh_really(),
             Then::UpdatesApply => self.updates_apply_yes(),
-            Then::DropApply => self.drop_apply_yes(),
-            Then::DropKeyRemove(at) => self.drop_key_remove_yes(at),
+            Then::AccountKeyRemove(at) => self.account_key_remove_yes(at),
+            Then::AccountRemove => self.account_remove_yes(),
             Then::LoginPassword => self.login_password_yes(),
             Then::Ports => self.ports_yes(),
             Then::Proxy => self.proxy_yes(),

@@ -2,7 +2,7 @@
 Description=Hourly check for the appliance's automatic updates
 
 [Timer]
-# Hourly: the run itself checks the window chosen in Appliance settings ›
+# Hourly: the run itself checks the window chosen in Appliance ›
 # Updates and runs once inside it.
 OnCalendar=hourly
 RandomizedDelaySec=5min

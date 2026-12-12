@@ -1,4 +1,4 @@
-//! Maintenance › Certificates › Web certificate (certs4c.py #1-#11):
+//! OpenVIBES › Certificates › Web certificate (certs4c.py #1-#11):
 //! the Console row, your own certificate through 4b's rows, the question,
 //! the result line, and going back to self-signed.
 
@@ -109,7 +109,7 @@ fn the_page_and_its_rows_match_certs4c() {
     assert!(
         header(&app)
             .0
-            .ends_with(" · Maintenance › Certificates › Console")
+            .ends_with(" · OpenVIBES › Certificates › Console")
     );
 }
 
@@ -120,7 +120,7 @@ fn a_pasted_certificate_says_what_it_covers() {
     assert!(
         header(&app)
             .0
-            .ends_with(" · Maintenance › Certificates › Console › Certificate")
+            .ends_with(" · OpenVIBES › Certificates › Console › Certificate")
     );
     let text = screen(&app);
     for line in [

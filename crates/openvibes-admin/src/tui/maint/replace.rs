@@ -1,4 +1,4 @@
-//! Maintenance › Certificates › Replace the agent CA (certs2.py #3-4,
+//! OpenVIBES › Certificates › Replace the agent CA (certs2.py #3-4,
 //! certs4a.py #2-9, #744 noca3.py): a new intermediate, trusted beside
 //! the old one until agents move over (`helper ca-replace`). With your own
 //! CA the request, paste and file screens add the signed certificate, the

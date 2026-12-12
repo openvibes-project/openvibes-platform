@@ -1,4 +1,4 @@
-//! System › SSH, on the appliance (spec §7; system.py): whether keys,
+//! Accounts › SSH sign-in (#782; was System › SSH), on the appliance (spec §7; system.py): whether keys,
 //! passwords or both may sign in over SSH. Apply runs `ssh-set`, which
 //! checks the file with `sshd -t` before `sshd` reloads. Open sessions stay.
 
@@ -27,8 +27,6 @@ pub enum At {
 pub struct SshPage {
     /// As read when the page opened; `None`: no `sshd` to manage.
     pub info: Option<SshInfo>,
-    /// For System's menu line: read when System opens.
-    pub menu: Option<String>,
     pub keys: bool,
     pub passwords: bool,
     /// Said under the list.
@@ -43,7 +41,6 @@ impl SshPage {
         SshPage {
             keys: info.keys,
             passwords: info.passwords,
-            menu: Some(platform_host::ssh::menu_line(&info)),
             info: Some(info),
             said: None,
         }
@@ -132,12 +129,19 @@ fn row<H: Host>(app: &App<H>, page: &SshPage, at: At) -> Row {
 
 pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
     if let Some(run) = ssh_run(app) {
-        return draw_run(frame, head, app, run, "SSH", "Try again runs it once more.");
+        return draw_run(
+            frame,
+            head,
+            app,
+            run,
+            "SSH sign-in",
+            "Try again runs it once more.",
+        );
     }
     let t = &app.theme;
     let page = &app.maint.ssh;
     if page.info.is_none() {
-        let area = frame::draw(frame, t, head, Some("SSH"), &app.bar(Bar::act(&[])));
+        let area = frame::draw(frame, t, head, Some("SSH sign-in"), &app.bar(Bar::act(&[])));
         let lines = failure(t, "This host has no sshd to manage.", "");
         return frame.render_widget(Paragraph::new(lines), area);
     }
@@ -160,7 +164,7 @@ pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
         _ => ("At least one of the two stays on.", t.dim()),
     };
     let list_rows: Vec<Row> = rows.iter().map(|r| row(app, page, *r)).collect();
-    draw_page(frame, head, app, ("SSH", bar), note, &list_rows);
+    draw_page(frame, head, app, ("SSH sign-in", bar), note, &list_rows);
 }
 
 impl<H: Host> App<H> {

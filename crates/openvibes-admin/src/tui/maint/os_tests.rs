@@ -1,4 +1,4 @@
-//! Maintenance › Operating system, key by key (os2.py, osupdate.py).
+//! OpenVIBES › Operating system, key by key (os2.py, osupdate.py).
 
 use std::time::{SystemTime, UNIX_EPOCH};
 

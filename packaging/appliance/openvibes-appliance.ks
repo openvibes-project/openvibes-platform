@@ -114,7 +114,7 @@ install -d -m 0755 /etc/openvibes
 semodule -s targeted -X 200 -i /usr/share/selinux/packages/targeted/openvibes-signin.cil ||
     { echo "the SELinux module openvibes-signin did not install" >&2; exit 1; }
 # Automatic updates as shipped (#675): the hourly timer follows
-# Appliance settings › Updates (both on, security fixes, 03:00–05:00).
+# Appliance › Updates (both on, security fixes, 03:00–05:00).
 systemctl enable openvibes-auto-update.timer
 
 # SSH (#562): only the first account may sign in with a password; every

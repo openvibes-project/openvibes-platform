@@ -19,7 +19,7 @@ fn a_set_up_host_opens_home_with_the_frame() {
     assert_eq!(app.nav.screen, Screen::Home);
     let text = screen(&app, 80, 24);
     assert!(text.contains("██████╗"), "the logo:\n{text}");
-    for want in ["Status", "Maintenance", "Quit", " q  Quit", "⭡⭣  Move"] {
+    for want in ["Status", "OpenVIBES", "Quit", " q  Quit", "⭡⭣  Move"] {
         assert!(text.contains(want), "missing {want:?} in\n{text}");
     }
     assert!(!text.contains("[Setup]"), "no tab bar any more");
@@ -278,7 +278,7 @@ fn every_screen_has_exactly_one_empty_line_under_its_title() {
     app.key(Key::Esc);
     app.key(Key::Down);
     app.key(Key::Enter);
-    one_gap_after(&screen(&app, 80, 24), rule, "Maintenance");
+    one_gap_after(&screen(&app, 80, 24), rule, "OpenVIBES");
     // These pages need a readable plan, which the script host has.
     let mut app = super::script_host::set_up(vec![]);
     *app.host.os.borrow_mut() = Some(platform_host::os_updates::OsInfo {

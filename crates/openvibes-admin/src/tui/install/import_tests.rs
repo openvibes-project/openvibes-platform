@@ -1,4 +1,4 @@
-//! Import from your PKI's screens (certs4b.py), reached from Maintenance ›
+//! Import from your PKI's screens (certs4b.py), reached from OpenVIBES ›
 //! Certificates › Replace since the install asks nothing about the CA
 //! (Decision #743): the certificate chain and its key pasted and checked
 //! at once. Sending them is in `maint/replace_import_tests.rs`.

@@ -1,4 +1,4 @@
-//! Appliance settings › Updates, on the appliance (#675; updates.py #3 to
+//! Appliance › Updates, on the appliance (#675; updates.py #3 to
 //! #6, approved.md 61): new OpenVIBES releases, the operating system's
 //! updates (security fixes only · everything · none), the window they
 //! install in, and a restart when needed. The choice is in

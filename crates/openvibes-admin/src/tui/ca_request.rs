@@ -1,4 +1,4 @@
-//! What the install's Certificates step and Maintenance › Certificates ›
+//! What the install's Certificates step and OpenVIBES › Certificates ›
 //! Replace both need around the CA: the helper's refusal as a sentence,
 //! a file picked from the upload folder (#781), and reading it (at most `MAX`, or
 //! `MAX_FILE` bytes for Import from your PKI).
@@ -96,12 +96,13 @@ pub fn read_bytes(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
 }
 
 /// The picker of "From the upload folder" (#781): the SFTP drop's upload
-/// folder only, listed even with the drop off (it says how to turn it on).
+/// folder only, listed even with the drop off (no upload account yet: it
+/// says to add one under Accounts, #782).
 pub fn uploads<H: platform_host::Host>(app: &super::app::App<H>) -> Browse {
-    use platform_host::drop::{ACCOUNT, DropInfo, UPLOAD};
-    let sftp = DropInfo::load(&app.root).on.then(|| {
+    use platform_host::drop::{UPLOAD, is_on};
+    let sftp = is_on(&app.root).then(|| {
         let (host, port) = app.drop_address();
-        format!("{ACCOUNT} @ {host}, port {port}")
+        format!("an upload account @ {host}, port {port}")
     });
     Browse::uploads(app.root.join(UPLOAD.trim_start_matches('/')), sftp)
 }

@@ -103,7 +103,7 @@ mod tests {
 
     fn header(update: Option<&'static str>) -> Header<'static> {
         Header {
-            location: "limebox · Maintenance › Certificates",
+            location: "limebox · OpenVIBES › Certificates",
             version: "v0.2.8",
             update,
         }
@@ -115,7 +115,7 @@ mod tests {
         let text = text(&lines(&theme, &header(Some("0.2.9"))));
         assert_eq!(text.len(), 7);
         assert!(text[0].starts_with("     ██████╗ ██████╗"), "{:?}", text[0]);
-        assert!(text[6].starts_with("    limebox · Maintenance › Certificates"));
+        assert!(text[6].starts_with("    limebox · OpenVIBES › Certificates"));
         assert!(
             text[6].ends_with("v0.2.8  ▲ 0.2.9 available"),
             "{:?}",
@@ -135,7 +135,7 @@ mod tests {
     #[test]
     fn a_long_hostname_is_cut_so_the_update_notice_shows() {
         let theme = Theme::new(None, None);
-        let long = format!("{} · Maintenance", "h".repeat(60));
+        let long = format!("{} · OpenVIBES", "h".repeat(60));
         let head = Header {
             location: &long,
             ..header(Some("0.2.9"))

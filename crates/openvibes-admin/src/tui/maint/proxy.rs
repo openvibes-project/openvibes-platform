@@ -1,4 +1,4 @@
-//! Maintenance › Ports and addresses › Reverse proxy (proxy.py, #749): a
+//! OpenVIBES › Ports and addresses › Reverse proxy (proxy.py, #749): a
 //! web proxy on another machine in front of the console. Its address is
 //! whose word the console takes for who signs in; the public name is what
 //! people open. Apply saves the plan and restarts the console.
@@ -57,7 +57,7 @@ fn named(plan: &Plan) -> String {
     }
 }
 
-/// Maintenance › Ports and addresses' value for the Reverse proxy row.
+/// OpenVIBES › Ports and addresses' value for the Reverse proxy row.
 pub(super) fn summary(plan: &Plan) -> String {
     match (&plan.public_name, plan.trusted_proxies.is_empty()) {
         (None, true) => "none".into(),

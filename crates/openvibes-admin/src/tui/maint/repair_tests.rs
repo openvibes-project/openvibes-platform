@@ -1,4 +1,4 @@
-//! Maintenance › Repair, key by key (maint1.py).
+//! OpenVIBES › Repair, key by key (maint1.py).
 
 use platform_host::{HostError, Step, StepState};
 
@@ -208,7 +208,7 @@ fn an_uninstall_mark_is_named_as_an_uninstall() {
     let text = screen(&app);
     assert!(text.contains("An uninstall stopped half way"), "{text}");
     assert!(
-        text.contains("Maintenance › Uninstall") && !text.contains("x uninstall"),
+        text.contains("OpenVIBES › Uninstall") && !text.contains("x uninstall"),
         "{text}"
     );
     assert!(

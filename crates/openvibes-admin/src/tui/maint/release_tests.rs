@@ -133,10 +133,7 @@ fn without_internet_it_says_so_and_check_again_asks_once_more() {
     app.open_page(Page::Update);
     let text = screen(&app);
     assert!(text.contains("GitHub cannot be reached"), "{text}");
-    assert!(
-        text.contains("Appliance settings › Network shows it"),
-        "{text}"
-    );
+    assert!(text.contains("Appliance › Network shows it"), "{text}");
     assert!(!text.contains("Update now"), "{text}");
     // Check again is the last row.
     for _ in 0..5 {

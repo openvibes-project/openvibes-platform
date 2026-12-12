@@ -1,4 +1,4 @@
-//! Maintenance › Certificates › Web certificate (certs4c.py #2-#11):
+//! OpenVIBES › Certificates › Web certificate (certs4c.py #2-#11):
 //! your own certificate for the console in the browser, through the
 //! install's Certificate and Private key rows and screens (paste, file,
 //! .p12 with its password), checked at once for one of the console's

@@ -1,4 +1,4 @@
-//! Your own CA's screens (ca2.py), reached from Maintenance › Certificates
+//! Your own CA's screens (ca2.py), reached from OpenVIBES › Certificates
 //! › Replace since the install asks nothing about the CA (Decision #743):
 //! the request made, and the two certificates added by paste, typed lines
 //! or a file, checked at once.
@@ -297,8 +297,8 @@ fn file_pick_lists_files_and_reads_one() {
     assert!(app.install.cert.is_some());
 }
 
-/// An empty upload folder says how to put a file there: with the drop off,
-/// where to turn it on; with it on, where to upload, and `r` looks again.
+/// An empty upload folder says how to put a file there: with no upload
+/// account, to add one; with one, where to upload, and `r` looks again.
 #[test]
 fn an_empty_upload_folder_says_how_to_upload() {
     let pki = pki();
@@ -310,7 +310,7 @@ fn an_empty_upload_folder_says_how_to_upload() {
     let text = screen(&app);
     assert!(text.contains("No files uploaded yet."), "{text}");
     assert!(
-        text.contains("turn on Appliance settings › Offline updates."),
+        text.contains("add an upload account under Accounts."),
         "{text}"
     );
     app.key(Key::Esc);
@@ -318,7 +318,7 @@ fn an_empty_upload_folder_says_how_to_upload() {
     app.key(Key::Enter);
     let text = screen(&app);
     assert!(
-        text.contains("Upload over SFTP: openvibes-drop @ "),
+        text.contains("Upload over SFTP: an upload account @ "),
         "{text}"
     );
     assert!(text.contains("r  Look again"), "{text}");

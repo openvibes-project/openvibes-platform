@@ -34,7 +34,7 @@ fn confirm_and_ask(app: &mut App<SetupHost>) {
 fn on_the_appliance_uninstall_is_reset() {
     let mut app = appliance();
     app.nav.go(Screen::Maintenance);
-    app.nav.row = 8; // the last: Shell is not on the appliance
+    app.nav.row = 7; // the last: Shell and Operating system are not here
     let text = screen(&app);
     assert!(text.contains("Reset"), "{text}");
     assert!(!text.contains("Uninstall"), "{text}");
@@ -42,9 +42,9 @@ fn on_the_appliance_uninstall_is_reset() {
     assert_eq!(app.nav.screen, Screen::Maint(Page::Reset));
     let text = screen(&app);
     for want in [
-        "Maintenance › Reset",
+        "OpenVIBES › Reset",
         "Deletes findings, alarms, cases, users, certificates, keys, settings.",
-        "Stays: this menu, its accounts, Appliance settings, the packages.",
+        "Stays: this menu, its accounts, the appliance settings, the packages.",
         "[ ] Back up first",
         "[ ] Delete old backups",
     ] {

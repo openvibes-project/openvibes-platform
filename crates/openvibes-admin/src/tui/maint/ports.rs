@@ -1,4 +1,4 @@
-//! Maintenance › Ports and addresses (spec §6; maint2.py #4-6, maint2b.py
+//! OpenVIBES › Ports and addresses (spec §6; maint2.py #4-6, maint2b.py
 //! #13-17): every port the platform listens on. Enter on a port types a new
 //! one, checked as you type; Apply saves the whole plan, restarts, opens
 //! the new port and closes the old one.

@@ -274,7 +274,7 @@ fn a_half_done_update_blocks_other_setup_runs() {
         .mode();
     assert_eq!(dir_mode & 0o777, 0o755, "a umask cannot hide the mark");
     assert!(
-        refused.contains("Maintenance › Update OpenVIBES"),
+        refused.contains("OpenVIBES › Update OpenVIBES"),
         "{refused}"
     );
     assert!(crate::setup::system::job_guard(&fake.root, "update").is_ok());

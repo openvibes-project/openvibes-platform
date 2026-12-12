@@ -1,4 +1,4 @@
-//! Maintenance › Console sign-in, key by key (maint2b.py #24-25).
+//! OpenVIBES › Console sign-in, key by key (maint2b.py #24-25).
 
 use platform_host::HostError;
 

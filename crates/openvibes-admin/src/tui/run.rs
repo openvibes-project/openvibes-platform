@@ -82,8 +82,10 @@ pub enum Call {
     SshSet(Vec<String>),
     /// `updates-set ARGS`.
     UpdatesSet(Vec<String>),
-    /// `drop-set ARGS`.
-    DropSet(Vec<String>),
+    /// `account-add ARGS`, `account-key ARGS`, `account-remove NAME` (#782).
+    AccountAdd(Vec<String>),
+    AccountKey(Vec<String>),
+    AccountRemove(String),
     /// `login-password`; the new password goes on stdin.
     LoginPassword(Bundle),
 }
@@ -217,7 +219,9 @@ pub fn execute<H: Host>(host: &H, call: &Call, secret: &Secret) -> Result<String
         Call::TimeSet(args) => host.privileged(Privileged::TimeSet(args), secret),
         Call::SshSet(args) => host.privileged(Privileged::SshSet(args), secret),
         Call::UpdatesSet(args) => host.privileged(Privileged::UpdatesSet(args), secret),
-        Call::DropSet(args) => host.privileged(Privileged::DropSet(args), secret),
+        Call::AccountAdd(args) => host.privileged(Privileged::AccountAdd(args), secret),
+        Call::AccountKey(args) => host.privileged(Privileged::AccountKey(args), secret),
+        Call::AccountRemove(name) => host.privileged(Privileged::AccountRemove(name), secret),
         Call::LoginPassword(new) => {
             let new = Secret::new(String::clone(&new.0));
             host.privileged(Privileged::LoginPassword(&new), secret)
@@ -253,7 +257,9 @@ pub fn state_of(call: &Call, result: &Result<String, HostError>) -> StepState {
             | Call::TimeSet(_)
             | Call::SshSet(_)
             | Call::UpdatesSet(_)
-            | Call::DropSet(_)
+            | Call::AccountAdd(_)
+            | Call::AccountKey(_)
+            | Call::AccountRemove(_)
             | Call::LoginPassword(_),
             Ok(out),
         ) => StepState::parse(out.trim_end()).unwrap_or_else(|| {

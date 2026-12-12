@@ -116,7 +116,7 @@ pub(super) fn chain_lost<R: Runner>(ctx: &Ctx<R>) -> Option<StepState> {
 }
 
 /// Why, when `CHAIN` is gone and our intermediate is not signed by the
-/// root itself (Setup, Status and Maintenance › Certificates say it).
+/// root itself (Setup, Status and OpenVIBES › Certificates say it).
 pub fn lost(intermediate: &str, root: &str) -> Option<String> {
     let ours = platform_pki::first_certificate(intermediate).ok()?;
     platform_pki::verify_signed_by(&ours, root)

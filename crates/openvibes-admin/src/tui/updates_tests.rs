@@ -1,4 +1,4 @@
-//! Appliance settings › Updates, key by key (updates.py #2 to #6).
+//! Appliance › Updates, key by key (updates.py #2 to #6).
 
 use platform_host::updates::{OsChoice, Updates};
 
@@ -40,7 +40,7 @@ fn as_shipped_both_are_on_with_security_fixes_from_three_to_five() {
     let mut app = opened();
     let text = screen(&app);
     for want in [
-        "Appliance settings › Updates",
+        "Appliance › Updates",
         "[x] New OpenVIBES releases",
         "backed up first, then installed",
         "security fixes only",

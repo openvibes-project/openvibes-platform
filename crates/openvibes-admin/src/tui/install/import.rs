@@ -7,7 +7,7 @@
 //! after a refusal). The helper checks everything again.
 //! The decrypted key is forgotten once the helper has it, or when Import or
 //! the step is left. The boxes' checks and the password bar's keys are in
-//! `import_paste.rs`. Maintenance › Certificates › Console reuses the rows
+//! `import_paste.rs`. OpenVIBES › Certificates › Console reuses the rows
 //! and screens for the console's own certificate (`Install::server`).
 
 use std::path::PathBuf;

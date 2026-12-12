@@ -1,4 +1,4 @@
-//! Your own CA's screens (ca2.py), which Maintenance › Certificates ›
+//! Your own CA's screens (ca2.py), which OpenVIBES › Certificates ›
 //! Replace uses since the install asks nothing about the CA (Decision
 //! #743): the request made (`ca-request`) and shown to copy, and the two
 //! certificates added (`paste.rs`); once both are, the helper checks and

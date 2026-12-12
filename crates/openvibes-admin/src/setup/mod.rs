@@ -3,6 +3,7 @@
 //! `setup --quick` (as root). Every step checks first, so re-running is
 //! safe and resumes.
 
+pub(crate) mod accounts;
 pub(crate) mod admin_reset;
 mod appliance_fw;
 pub(crate) mod appliance_update;

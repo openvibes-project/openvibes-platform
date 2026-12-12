@@ -128,7 +128,7 @@ pub struct Install {
     pub unlocked: Option<zeroize::Zeroizing<String>>,
     /// The helper's `imported` line once it kept the import: Next goes on.
     pub import_done: Option<String>,
-    /// The console's names while Maintenance › Certificates › Console adds
+    /// The console's names while OpenVIBES › Certificates › Console adds
     /// your own certificate: the Certificate and Private key rows then
     /// check a server certificate for them, not an intermediate.
     pub server: Option<Vec<String>>,

@@ -76,7 +76,7 @@ pub fn uncovered(
                 check(
                     true,
                     format!(
-                        "{path}: does not cover {} (this host): run Repair in Maintenance",
+                        "{path}: does not cover {} (this host): run Repair in OpenVIBES",
                         missing.join(", ")
                     ),
                 )
@@ -125,7 +125,7 @@ pub fn checks(
                     let (limit, advice) = if *path == INTERMEDIATE {
                         (
                             INTERMEDIATE_WARN_DAYS,
-                            "replace the intermediate in Maintenance › Certificates",
+                            "replace the intermediate in OpenVIBES › Certificates",
                         )
                     } else {
                         (
@@ -188,7 +188,7 @@ pub fn checks(
             if distribution && sets.is_empty() {
                 checks.push(check(
                     true,
-                    "no rule set published: agents get no rules; run Repair in Maintenance, \
+                    "no rule set published: agents get no rules; run Repair in OpenVIBES, \
                      or publish one (rules publish)"
                         .into(),
                 ));

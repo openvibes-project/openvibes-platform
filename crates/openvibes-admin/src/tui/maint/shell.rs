@@ -1,4 +1,4 @@
-//! Maintenance › Shell (shell.py, shellflow.py): the operating system's
+//! OpenVIBES › Shell (shell.py, shellflow.py): the operating system's
 //! command line, for experts. Asked on the menu; the password is sudo's
 //! (ruling 4), checked by the helper's `shell-open`, which is journalled;
 //! then the main loop hands the terminal to the operator's login shell

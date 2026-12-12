@@ -1,4 +1,4 @@
-//! `helper sso-off`, `passwords-on` and `two-step-reset` (Maintenance ›
+//! `helper sso-off`, `passwords-on` and `two-step-reset` (OpenVIBES ›
 //! Console sign-in): single sign-on off, password sign-in on again, the
 //! admin's two-step sign-in reset. The CLI does the write and the audit;
 //! this only runs it as `openvibes-admin` and puts the answer on one line.

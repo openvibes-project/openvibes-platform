@@ -1,4 +1,4 @@
-//! Maintenance › Certificates › Names (maint2b.py #19-23): the host name and
+//! OpenVIBES › Certificates › Names (maint2b.py #19-23): the host name and
 //! the other names the server certificates cover. Enter on a name types
 //! it, checked as you type; Apply saves the whole plan and issues new
 //! certificates. The host's own addresses are listed too: the certificates

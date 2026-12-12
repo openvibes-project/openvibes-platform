@@ -125,7 +125,7 @@ fn row<H: Host>(app: &App<H>, page: &LoginPage, at: At) -> Row {
 }
 
 pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
-    let title = "Login password";
+    let title = "Password";
     if let Some(run) = login_run(app) {
         return draw_run(frame, head, app, run, title, "Try again runs it once more.");
     }

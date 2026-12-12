@@ -1,4 +1,4 @@
-//! Maintenance › Database (spec §6, maint3.py): a report only. Migrations
+//! OpenVIBES › Database (spec §6, maint3.py): a report only. Migrations
 //! run in Update, and the clean-up runs by itself every night (the
 //! maintenance timer), so neither has a button (spec §1.5).
 
@@ -205,7 +205,7 @@ mod tests {
         assert_eq!(app.nav.screen, Screen::Maint(Page::Database));
         let text = screen(&app, 80, 24);
         for want in [
-            "Maintenance › Database",
+            "OpenVIBES › Database",
             &format!("{SCHEMA_VERSION} · up to date"),
             "42 MB on a 100 GB disk (40% used)",
             "90 days (set in the console)",
