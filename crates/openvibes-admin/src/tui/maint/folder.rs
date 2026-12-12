@@ -209,9 +209,14 @@ pub fn bar() -> Bar {
 pub struct Browse {
     pub dir: PathBuf,
     pub folders: Vec<String>,
-    /// The files too, to pick one ("From a file on this host").
+    /// The upload folder's files, to pick one ("From the upload folder",
+    /// #781): no folders and no `..` then.
     pub show_files: bool,
     pub files: Vec<String>,
+    /// Each file's size and upload time, beside its name.
+    pub notes: Vec<String>,
+    /// Where to upload over SFTP, while the drop is on.
+    pub sftp: Option<String>,
     pub error: Option<String>,
     /// Why the file picked was refused, a sentence of its own.
     pub refused: Option<String>,
@@ -231,31 +236,15 @@ impl Browse {
         Browse::open(dir)
     }
     pub fn open(dir: PathBuf) -> Browse {
-        Browse::list(dir, false)
-    }
-    /// As `open`, with the files: Enter on one picks it.
-    pub fn open_files(dir: PathBuf) -> Browse {
-        Browse::list(dir, true)
-    }
-    /// `open_files` at `path`, else its nearest parent that exists, else /.
-    pub fn files_at(path: &str) -> Browse {
-        let at = Browse::at(path);
-        Browse::open_files(at.dir)
-    }
-    fn list(dir: PathBuf, show_files: bool) -> Browse {
-        let (mut folders, mut files) = (Vec::new(), Vec::new());
+        let mut folders = Vec::new();
         let error = match std::fs::read_dir(&dir) {
             Ok(entries) => {
                 for entry in entries.filter_map(Result::ok) {
                     let Ok(name) = entry.file_name().into_string() else {
                         continue;
                     };
-                    // A symbolic link is not offered: the helper refuses them.
-                    match entry.file_type() {
-                        _ if name.starts_with('.') => {}
-                        Ok(t) if t.is_dir() => folders.push(name),
-                        Ok(t) if t.is_file() && show_files => files.push(name),
-                        _ => {}
+                    if !name.starts_with('.') && entry.file_type().is_ok_and(|t| t.is_dir()) {
+                        folders.push(name);
                     }
                 }
                 None
@@ -263,18 +252,19 @@ impl Browse {
             Err(error) => Some(error.to_string()),
         };
         folders.sort();
-        files.sort();
         Browse {
             dir,
             folders,
-            show_files,
-            files,
+            show_files: false,
+            files: Vec::new(),
+            notes: Vec::new(),
+            sftp: None,
             error,
             refused: None,
         }
     }
-    fn up(&self) -> Option<&Path> {
-        self.dir.parent()
+    pub(in crate::tui) fn up(&self) -> Option<&Path> {
+        self.dir.parent().filter(|_| !self.show_files)
     }
     /// Use this folder (not when picking a file), `..` (unless at /), the
     /// folders, then the files.
@@ -291,7 +281,7 @@ impl Browse {
                 .iter()
                 .map(|f| (format!("{f}/"), String::new())),
         );
-        rows.extend(self.files.iter().map(|f| (f.clone(), String::new())));
+        rows.extend(self.files.iter().cloned().zip(self.notes.iter().cloned()));
         rows
     }
 
@@ -332,17 +322,31 @@ pub fn draw_browse<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>, brow
         _ => "Open",
     };
     let title = if browse.show_files {
-        "Choose a file"
+        "Choose an uploaded file"
     } else {
         "Choose a folder"
     };
-    let area = frame::draw(
-        frame,
-        t,
-        head,
-        Some(title),
-        &app.bar(Bar::keys(&[("Enter", enter)])),
-    );
+    let empty = browse.show_files && browse.files.is_empty();
+    let keys: &[(&str, &str)] = match (empty, &browse.sftp) {
+        (false, _) => &[("Enter", enter)],
+        (true, Some(_)) => &[("r", "Look again")],
+        (true, None) => &[],
+    };
+    let area = frame::draw(frame, t, head, Some(title), &app.bar(Bar::keys(keys)));
+    if empty && browse.error.is_none() {
+        let how = browse.sftp.as_deref().map_or_else(
+            || "Upload over SFTP: turn on Appliance settings › Offline updates.".to_owned(),
+            |at| format!("Upload over SFTP: {at}."),
+        );
+        let lines = vec![
+            Line::raw(""),
+            Line::styled("    No files uploaded yet.", t.yellow()),
+            Line::raw(""),
+            Line::raw(format!("    {how}")),
+        ];
+        frame.render_widget(Paragraph::new(lines), area);
+        return;
+    }
     let rows: Vec<Row> = browse
         .rows()
         .iter()
@@ -364,9 +368,7 @@ pub fn draw_browse<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>, brow
             format!("    {} cannot be read: {error}", browse.dir.display()),
             t.yellow(),
         ),
-        _ if browse.show_files => {
-            Line::styled("    Enter opens a folder or picks a file.", t.dim())
-        }
+        _ if browse.show_files => Line::styled("    Deleted from the folder once used.", t.dim()),
         _ => Line::styled(
             "    Enter opens a folder; Use this folder picks the one shown.",
             t.dim(),

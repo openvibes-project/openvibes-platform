@@ -272,24 +272,7 @@ impl<H: Host> App<H> {
             self.run = None;
         }
         let saved = DropInfo::load(&self.root);
-        let host = self
-            .host
-            .network_info()
-            .map(|n| {
-                n.now_address
-                    .split('/')
-                    .next()
-                    .unwrap_or_default()
-                    .to_owned()
-            })
-            .filter(|ip| !ip.is_empty())
-            .unwrap_or_else(|| self.hostname.clone());
-        let port = self
-            .host
-            .setup_plan()
-            .ok()
-            .and_then(|text| toml::from_str::<crate::setup::plan::Plan>(&text).ok())
-            .map_or(22, |plan| plan.ssh_port);
+        let (host, port) = self.drop_address();
         self.maint.offline = OfflinePage {
             on: saved.on,
             keys: saved.keys.clone(),
@@ -370,6 +353,30 @@ impl<H: Host> App<H> {
     /// The paste box takes a bracketed paste whole.
     pub(super) fn offline_takes_paste(&self) -> bool {
         self.nav.screen == Screen::OfflineKeys && self.maint.offline.paste.is_some()
+    }
+
+    /// Where the SFTP drop takes uploads: this host's address (the host
+    /// name without one) and the SSH port (Setup's, else 22).
+    pub(in crate::tui) fn drop_address(&self) -> (String, u16) {
+        let host = self
+            .host
+            .network_info()
+            .map(|n| {
+                n.now_address
+                    .split('/')
+                    .next()
+                    .unwrap_or_default()
+                    .to_owned()
+            })
+            .filter(|ip| !ip.is_empty())
+            .unwrap_or_else(|| self.hostname.clone());
+        let port = self
+            .host
+            .setup_plan()
+            .ok()
+            .and_then(|text| toml::from_str::<crate::setup::plan::Plan>(&text).ok())
+            .map_or(22, |plan| plan.ssh_port);
+        (host, port)
     }
 }
 

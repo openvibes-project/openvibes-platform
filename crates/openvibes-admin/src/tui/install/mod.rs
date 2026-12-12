@@ -110,7 +110,7 @@ pub struct Install {
     /// The name of the file the box's text was read from; `None` when
     /// pasted.
     pub paste_file: Option<String>,
-    /// The file browser of "From a file on this host", while it is open.
+    /// The picker of "From the upload folder", while it is open.
     pub pick: Option<Browse>,
     /// Why the helper refused the request or the certificates (or why a
     /// #87 plan did not read).

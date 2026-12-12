@@ -257,6 +257,25 @@ fn built(
     app
 }
 
+/// The SFTP drop's upload folder under the app's root, made: what
+/// "From the upload folder" lists (#781).
+pub(super) fn uploads(app: &App<SetupHost>) -> std::path::PathBuf {
+    let dir = app.root.join("var/lib/openvibes-drop/upload");
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// Moves every file of `dir` into the upload folder (a move keeps a file
+/// that cannot be read as it is).
+pub(super) fn upload_all(app: &App<SetupHost>, dir: &str) {
+    let to = uploads(app);
+    for entry in std::fs::read_dir(dir).unwrap().filter_map(Result::ok) {
+        if entry.file_type().unwrap().is_file() {
+            std::fs::rename(entry.path(), to.join(entry.file_name())).unwrap();
+        }
+    }
+}
+
 pub(super) fn screen(app: &App<SetupHost>) -> String {
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
     terminal.draw(|frame| render(frame, app)).unwrap();

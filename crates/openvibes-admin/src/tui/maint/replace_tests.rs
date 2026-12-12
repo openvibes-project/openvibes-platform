@@ -64,15 +64,29 @@ fn done_body(steps: &[&str], result: &str) -> String {
     framed("Replacing the agent CA", lines, "  Enter  Back")
 }
 
+/// The row of `name` in the open picker.
+fn pick_row(app: &App<SetupHost>, name: &str) -> usize {
+    let rows = app.maint.replace.pick.as_ref().unwrap().rows();
+    rows.iter().position(|(n, _)| n == name).unwrap()
+}
+
 #[test]
 fn replace_quick_wrong_key_then_right_key_then_runs() {
     let (pems, root) = pki(10);
     let mut app = app_with(pems.clone());
     put(&app, ROOT, &root.cert_pem);
-    put(&app, "/media/usb/openvibes-root.key", &root.key_pem);
+    put(
+        &app,
+        "/var/lib/openvibes-drop/upload/openvibes-root.key",
+        &root.key_pem,
+    );
     let other = generate_root(Utc::now()).unwrap();
-    put(&app, "/media/usb/other.key", &other.key_pem);
-    let usb = app.root.join("media/usb");
+    put(
+        &app,
+        "/var/lib/openvibes-drop/upload/other.key",
+        &other.key_pem,
+    );
+    let usb = app.root.join("var/lib/openvibes-drop/upload");
     app.install.home = Some(usb.display().to_string());
     app.host.answers.borrow_mut().push_back(replaced(0));
     app.open_page(Page::Certificates);
@@ -88,14 +102,17 @@ fn replace_quick_wrong_key_then_right_key_then_runs() {
         quick_body(&empty, 0, "", &keys("Pick the file"))
     );
 
-    // The file browser: .., openvibes-root.key, other.key.
+    // The upload folder's files (#781).
     app.key(Key::Enter);
-    assert!(screen(&app).contains("Choose a file"), "{}", screen(&app));
-    app.key(Key::Down);
-    app.key(Key::Down);
+    assert!(
+        screen(&app).contains("Choose an uploaded file"),
+        "{}",
+        screen(&app)
+    );
+    app.nav.row = pick_row(&app, "other.key");
     app.key(Key::Enter);
     let wrong = [
-        ("Root key file", "✗ ~/other.key".to_owned()),
+        ("Root key file", "✗ other.key".to_owned()),
         ("Replace", "once the root key file is added".into()),
     ];
     let red = "✗ Not the key of this host's root: pick the root key kept at install.";
@@ -110,11 +127,11 @@ fn replace_quick_wrong_key_then_right_key_then_runs() {
 
     app.key(Key::Up);
     app.key(Key::Enter);
-    app.key(Key::Down);
+    app.nav.row = pick_row(&app, "openvibes-root.key");
     app.key(Key::Enter);
     let key = usb.join("openvibes-root.key").display().to_string();
     let right = [
-        ("Root key file", "✓ ~/openvibes-root.key".to_owned()),
+        ("Root key file", "✓ openvibes-root.key".to_owned()),
         ("Replace", "a new agent CA, signed here".into()),
     ];
     let green = "✓ The key matches the OpenVIBES root on this host.";
@@ -140,6 +157,9 @@ fn replace_quick_wrong_key_then_right_key_then_runs() {
     assert_eq!(calls(&app), [format!("ca-replace --root-key {key}")]);
     let done = "Replaced · agents move over in 30 days · put the key offline again";
     assert_eq!(body(&app), done_body(&STEPS, done));
+    // The helper has used the key: it is gone from the upload folder (#781).
+    assert!(!usb.join("openvibes-root.key").exists());
+    assert!(usb.join("other.key").exists());
 
     // Back on the page, the old intermediate is still trusted.
     let until = Utc::now() + Duration::days(31);
@@ -351,8 +371,17 @@ fn quick_replacing(answer: Option<Result<String, HostError>>, progress: &str) ->
     let (pems, root) = pki(10);
     let mut app = app_with(pems);
     put(&app, ROOT, &root.cert_pem);
-    put(&app, "/media/usb/openvibes-root.key", &root.key_pem);
-    app.install.home = Some(app.root.join("media/usb").display().to_string());
+    put(
+        &app,
+        "/var/lib/openvibes-drop/upload/openvibes-root.key",
+        &root.key_pem,
+    );
+    app.install.home = Some(
+        app.root
+            .join("var/lib/openvibes-drop/upload")
+            .display()
+            .to_string(),
+    );
     match answer {
         Some(answer) => app.host.answers.borrow_mut().push_back(answer),
         // A helper still running: the worker never answers.

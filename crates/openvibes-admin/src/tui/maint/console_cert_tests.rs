@@ -263,8 +263,7 @@ fn no_sends_nothing() {
 #[test]
 fn a_pfx_fills_both_rows() {
     let mut app = use_page();
-    let home = app.root.join("home/lab");
-    std::fs::create_dir_all(&home).unwrap();
+    let home = crate::tui::script_host::uploads(&app);
     std::fs::write(
         home.join("console.pfx"),
         include_bytes!("../../../../platform-pki/tests/fixtures/server.pfx"),
@@ -285,7 +284,7 @@ fn a_pfx_fills_both_rows() {
     assert!(text.contains("✓ added · *.limebox.se"), "{text}");
     assert!(text.contains("✓ added · matches the certificate"), "{text}");
     assert!(
-        text.contains("From ~/console.pfx. Delete that file now: its key is kept here."),
+        text.contains("From console.pfx · deleted from the upload folder."),
         "{text}"
     );
     assert_eq!(app.nav.row, 2);

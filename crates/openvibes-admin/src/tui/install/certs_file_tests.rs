@@ -1,4 +1,4 @@
-//! Step 3 with your own CA, "From a file on this host": the box says
+//! Step 3 with your own CA, "From the upload folder": the box says
 //! where its text came from, and a private key is never read into it.
 
 use super::{
@@ -8,10 +8,11 @@ use super::{
 };
 use crate::tui::{app::Key, script_host::SetupHost, script_host::screen};
 
-/// From the request rows: open `which`'s From a file on this host in
+/// From the request rows: open `which`'s From the upload folder in
 /// `dir`, and pick `name`.
 fn pick(app: &mut crate::tui::app::App<SetupHost>, which: Which, dir: &str, name: &str) {
-    app.install.home = Some(dir.to_owned());
+    // Uploaded: the picker lists only the upload folder (#781).
+    crate::tui::script_host::upload_all(app, dir);
     app.nav.row = if which == Which::Signed { 1 } else { 2 };
     app.key(Key::Enter);
     app.key(Key::Down);
@@ -73,10 +74,9 @@ fn a_file_holding_a_private_key_is_refused_and_never_read_in() {
     assert!(!text.contains(&body[..20]), "{text}");
 }
 
-/// A refusal is for the file picked: the next pick, or another folder,
-/// says its own.
+/// A refusal is for the file picked: the next pick says its own.
 #[test]
-fn a_refusal_is_cleared_by_the_next_pick_or_folder() {
+fn a_refusal_is_cleared_by_the_next_pick() {
     use std::os::unix::fs::PermissionsExt;
     let pki = pki();
     let dir = folder("file-next");
@@ -85,7 +85,6 @@ fn a_refusal_is_cleared_by_the_next_pick_or_folder() {
     let locked = format!("{dir}/locked.crt");
     std::fs::write(&locked, &pki.root).unwrap();
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
-    std::fs::create_dir_all(format!("{dir}/sub")).unwrap();
     let mut app = requested(&pki);
     pick(&mut app, Which::Root, &dir.to_string(), "root.key");
     let row = |app: &crate::tui::app::App<SetupHost>, name: &str| {
@@ -93,7 +92,7 @@ fn a_refusal_is_cleared_by_the_next_pick_or_folder() {
         rows.iter().position(|(n, _)| n == name).unwrap()
     };
     // Root reads any file: only a user is refused the locked one.
-    if std::fs::read(&locked).is_err() {
+    if std::fs::read(crate::tui::script_host::uploads(&app).join("locked.crt")).is_err() {
         app.nav.row = row(&app, "locked.crt");
         app.key(Key::Enter);
         let text = screen(&app);
@@ -103,9 +102,6 @@ fn a_refusal_is_cleared_by_the_next_pick_or_folder() {
     app.nav.row = row(&app, "root.key");
     app.key(Key::Enter);
     assert!(screen(&app).contains("private key"));
-    app.nav.row = row(&app, "sub/");
-    app.key(Key::Enter);
-    assert!(!screen(&app).contains("private key"), "{}", screen(&app));
 }
 
 /// Only a file holding a certificate reaches the box.
@@ -113,9 +109,9 @@ fn a_refusal_is_cleared_by_the_next_pick_or_folder() {
 fn a_file_holding_no_certificate_is_refused() {
     let pki = pki();
     let dir = folder("file-none");
-    std::fs::write(format!("{dir}/notes.txt"), "my CA notes").unwrap();
+    std::fs::write(format!("{dir}/notes.pem"), "my CA notes").unwrap();
     let mut app = requested(&pki);
-    pick(&mut app, Which::Root, &dir.to_string(), "notes.txt");
+    pick(&mut app, Which::Root, &dir.to_string(), "notes.pem");
     assert!(app.install.paste.is_none());
     let text = screen(&app);
     assert!(

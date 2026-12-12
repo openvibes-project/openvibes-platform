@@ -110,17 +110,17 @@ impl Install {
         self.import_done = None;
     }
 
-    /// A file as the screens name it: `~/…` under the operator's home.
+    /// A file as the screens name it: its name, as it is always in the
+    /// upload folder (#781).
     pub(super) fn shown(&self, path: &std::path::Path) -> String {
-        super::steps::tilde(&path.display().to_string(), self.home.as_deref())
+        path.file_name()
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
     }
 
     /// The help line after a .p12 filled both rows (Replace's too).
     pub(in crate::tui) fn p12_hint(&self) -> Option<String> {
         let file = self.imported.as_ref()?.from.as_ref()?;
-        Some(format!(
-            "From {file}. Delete that file now: its key is kept here."
-        ))
+        Some(format!("From {file} · deleted from the upload folder."))
     }
 
     /// Closes the paste box; its text is wiped, as it may be a key.
@@ -211,8 +211,8 @@ pub(super) fn draw_how<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>, 
             [
                 ("Paste it", "PEM text: ours first, then the CAs above it"),
                 (
-                    "From a file on this host",
-                    "a .pem, or a .p12 / .pfx with the key in it",
+                    "From the upload folder",
+                    "a .pem, or a .p12 / .pfx, uploaded over SFTP",
                 ),
             ],
         ),
@@ -220,7 +220,10 @@ pub(super) fn draw_how<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>, 
             "Add the private key",
             [
                 ("Paste it", "the PEM text of the key"),
-                ("From a file on this host", "a .pem or .key file"),
+                (
+                    "From the upload folder",
+                    "a .pem or .key file, uploaded over SFTP",
+                ),
             ],
         ),
     };
