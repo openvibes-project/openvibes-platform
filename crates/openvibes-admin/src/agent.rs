@@ -291,10 +291,9 @@ async fn agent_command(
         agent_install: Option<openvibes_console::AgentInstallConfig>,
     }
     let file = config.display();
-    let settings = std::fs::read_to_string(config)
-        .map_err(|error| error.to_string())
-        .and_then(|text| toml::from_str::<Settings>(&text).map_err(|error| error.to_string()));
-    let install = match settings {
+    // The bounded loader (64 KiB, a regular file); its error never quotes
+    // the file.
+    let install = match platform_config::load::<Settings>(config) {
         Ok(Settings {
             agent_install: Some(install),
         }) => install,
