@@ -8,9 +8,6 @@ use platform_store::{
     health::HealthStatus,
 };
 
-/// Where Setup writes the console's settings, `agent_install` among them.
-const CONSOLE_CONFIG: &str = "/etc/openvibes/console.toml";
-
 fn health_arg(value: &str) -> Result<HealthStatus, String> {
     HealthStatus::parse(value)
         .ok_or_else(|| "one of: healthy, degraded, offline, unknown".to_owned())
@@ -50,6 +47,9 @@ pub enum AgentCommand {
         /// The address agents connect to (default: the console's first).
         #[arg(long)]
         platform: Option<String>,
+        /// The console's settings, whose `[agent_install]` is read.
+        #[arg(long, default_value = "/etc/openvibes/console.toml")]
+        config: std::path::PathBuf,
     },
 }
 
@@ -269,8 +269,8 @@ pub async fn run(
             };
             (revoked, target)
         }
-        AgentCommand::Command { platform } => {
-            agent_command(platform.as_deref(), client, actor).await
+        AgentCommand::Command { platform, config } => {
+            agent_command(platform.as_deref(), config, client, actor).await
         }
     }
 }
@@ -280,19 +280,31 @@ pub async fn run(
 /// console's first unless `platform` names another.
 async fn agent_command(
     platform: Option<&str>,
+    config: &std::path::Path,
     client: &platform_store::Client,
     actor: &str,
 ) -> (Result<String, String>, Option<String>) {
     use openvibes_console::agent_lines;
-    let config = match openvibes_console::load_config(std::path::Path::new(CONSOLE_CONFIG)) {
-        Ok(config) => config,
-        Err(error) => return (Err(format!("{CONSOLE_CONFIG}: {error}")), None),
-    };
-    let Some(install) = config.agent_install else {
-        return (
-            Err(format!("{CONSOLE_CONFIG} has no agent_install: run Setup")),
-            None,
-        );
+    /// Only `[agent_install]`: the rest is the console's to check.
+    #[derive(serde::Deserialize)]
+    struct Settings {
+        agent_install: Option<openvibes_console::AgentInstallConfig>,
+    }
+    let file = config.display();
+    let settings = std::fs::read_to_string(config)
+        .map_err(|error| error.to_string())
+        .and_then(|text| toml::from_str::<Settings>(&text).map_err(|error| error.to_string()));
+    let install = match settings {
+        Ok(Settings {
+            agent_install: Some(install),
+        }) => install,
+        Ok(_) => {
+            return (
+                Err(format!("{file} has no [agent_install]: run Setup")),
+                None,
+            );
+        }
+        Err(error) => return (Err(format!("{file}: {error}")), None),
     };
     let root_cert = match std::fs::read_to_string(&install.root_cert_file) {
         Ok(pem) => pem,

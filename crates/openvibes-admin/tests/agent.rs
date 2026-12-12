@@ -239,60 +239,54 @@ async fn agent_command_prints_the_install_line_with_the_standing_token() {
     let dir = common::scratch_dir("agent-command");
     let root = platform_pki::generate_root(Utc::now()).unwrap();
     std::fs::write(dir.join("root.crt"), &root.cert_pem).unwrap();
-    let out = stdout(&fixture.run(&[
-        "agent",
-        "command",
-        "--platform",
-        "platform.example.com",
-        "--root-cert",
-        dir.join("root.crt").to_str().unwrap(),
-    ]));
-    let line = out.lines().next().unwrap();
-    assert!(
-        line.starts_with(
-            "curl -fsSL https://openvibes-project.github.io/install.sh | sudo sh -s -- \
-             --agent --platform platform.example.com --token "
+    let config = dir.join("console.toml");
+    std::fs::write(
+        &config,
+        format!(
+            "[agent_install]\nplatform = \"192.0.2.7\"\nroot_cert_file = \"{}\"\n\
+             server_certificate_file = \"{}\"\n",
+            dir.join("root.crt").display(),
+            dir.join("missing.crt").display()
         ),
+    )
+    .unwrap();
+    let command = |platform: Option<&str>| {
+        let mut args = vec!["agent", "command", "--config", config.to_str().unwrap()];
+        if let Some(platform) = platform {
+            args.extend(["--platform", platform]);
+        }
+        fixture.run(&args)
+    };
+    // Without --platform, the console's first address (here its configured
+    // one: the agent server's certificate is missing).
+    let out = stdout(&command(None));
+    let line = out.lines().next().unwrap();
+    let start =
+        "curl -fsSL https://openvibes-project.github.io/install.sh | sudo sh -s -- 192.0.2.7 ";
+    assert!(line.starts_with(start), "{out}");
+    assert!(out.contains("never expires and has no use limit"), "{out}");
+    assert!(
+        out.contains("Windows, in PowerShell as administrator:\n& ([scriptblock]"),
         "{out}"
     );
-    assert!(line.contains(" --ca-sha256 "), "{out}");
-    assert!(out.contains("never expires and has no use limit"), "{out}");
-    let token_of = |out: &str| {
-        out.lines()
-            .next()
-            .unwrap()
-            .split(" --token ")
-            .nth(1)
-            .unwrap()
-            .split(' ')
-            .next()
-            .unwrap()
-            .to_owned()
-    };
+    // The key starts with the token (43 characters).
+    let token_of = |out: &str| out.lines().next().unwrap()[start.len()..][..43].to_owned();
     // Every later run shows the same token: no new row per install line.
-    let again = stdout(&fixture.run(&[
-        "agent",
-        "command",
-        "--platform",
-        "platform.example.com",
-        "--root-cert",
-        dir.join("root.crt").to_str().unwrap(),
-    ]));
-    assert_eq!(token_of(&again), token_of(&out));
+    let again = stdout(&command(Some("platform.example.com")));
+    assert!(
+        again.starts_with("curl -fsSL https://openvibes-project.github.io/install.sh | sudo sh -s -- platform.example.com "),
+        "{again}"
+    );
+    assert_eq!(
+        again.lines().next().unwrap()["curl -fsSL https://openvibes-project.github.io/install.sh | sudo sh -s -- platform.example.com ".len()..][..43],
+        token_of(&out)
+    );
     let list = stdout(&fixture.run(&["token", "list"]));
     assert_eq!(list.lines().count(), 1, "{list}");
     assert!(
         list.contains("standing") && list.contains("never"),
         "{list}"
     );
-    let refused = fixture.run(&[
-        "agent",
-        "command",
-        "--platform",
-        "Bad Name",
-        "--root-cert",
-        dir.join("root.crt").to_str().unwrap(),
-    ]);
-    assert!(!refused.status.success());
+    assert!(!command(Some("Bad Name")).status.success());
     fixture.drop().await;
 }
