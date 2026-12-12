@@ -166,7 +166,7 @@ fn an_upload_account_turns_the_drop_on_and_moves_the_old_keys() {
     assert!(!fake.root.join("etc/openvibes/drop-keys").exists());
     assert_eq!(
         mode(&fake, "/var/lib/openvibes-drop/upload"),
-        0o730,
+        0o1730,
         "write, not list"
     );
     assert!(fake.called(&[SSHD, "-T", "-C", "user=nas,host=localhost,addr=127.0.0.1"]));

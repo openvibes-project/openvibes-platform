@@ -145,7 +145,9 @@ pub(super) fn on<R: Runner>(runner: &R, root: &Path, user: &str) -> Result<(), S
         .map_err(fail(CHROOT))?;
     // The group may write into the folder and pass through it, not list it.
     chown(at(root, UPLOAD), None, Some(group)).map_err(fail(UPLOAD))?;
-    fs::set_permissions(at(root, UPLOAD), fs::Permissions::from_mode(0o730))
+    // Sticky: an upload account may rename only its own files (several
+    // share the folder; `remove` is denied anyway).
+    fs::set_permissions(at(root, UPLOAD), fs::Permissions::from_mode(0o1730))
         .map_err(fail(UPLOAD))?;
     let old_keys = at(root, KEYS_FILE);
     let moved = at(root, UPLOAD_KEYS).join(UPLOAD_GROUP);
