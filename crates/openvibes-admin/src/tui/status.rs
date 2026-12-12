@@ -165,9 +165,9 @@ pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
     for item in &items {
         if let Item::Problem { text, .. } = item {
             let (mark, style) = if red(item) {
-                ("■ ", t.red())
+                ("■ ".to_owned(), t.red())
             } else {
-                ("▲ ", t.yellow())
+                (format!("{} ", t.warn()), t.yellow())
             };
             rows.push(Row::Entry {
                 name: vec![Span::styled(mark, style), Span::raw(text.clone())],
@@ -352,16 +352,16 @@ impl<H: Host> App<H> {
         let any_red = items.iter().any(red);
         let installed = self.services.iter().filter(|s| s.installed).count();
         let (mark, style, text) = if let Some(error) = &self.message {
-            ("✗ ", self.theme.red(), error.clone())
+            ("✗ ".to_owned(), self.theme.red(), error.clone())
         } else if installed == 0 {
             (
-                "▲ ",
+                format!("{} ", self.theme.warn()),
                 self.theme.yellow(),
                 "No services installed · see Status".to_owned(),
             )
         } else if problems == 0 {
             (
-                "● ",
+                "● ".to_owned(),
                 self.theme.green(),
                 format!("All {installed} services running"),
             )
@@ -372,9 +372,9 @@ impl<H: Host> App<H> {
                 &format!("{problems} things need")
             };
             let (mark, style) = if any_red {
-                ("■ ", self.theme.red())
+                ("■ ".to_owned(), self.theme.red())
             } else {
-                ("▲ ", self.theme.yellow())
+                (format!("{} ", self.theme.warn()), self.theme.yellow())
             };
             (mark, style, format!("{things} attention · see Status"))
         };
@@ -389,7 +389,10 @@ impl<H: Host> App<H> {
         ];
         // The appliance: when a newer release installs by itself (#675).
         if let Some(note) = self.maint.updates.home_note() {
-            spans.push(Span::styled("   ▲ ", self.theme.yellow()));
+            spans.push(Span::styled(
+                format!("   {} ", self.theme.warn()),
+                self.theme.yellow(),
+            ));
             spans.push(Span::raw(note));
         }
         Line::from(spans)

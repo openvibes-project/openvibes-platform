@@ -135,7 +135,7 @@ impl Found {
             .into_iter()
             .enumerate()
             .map(|(i, l)| {
-                let mark = if i == 0 { "▲" } else { " " };
+                let mark = if i == 0 { t.warn() } else { " " };
                 Line::styled(format!("    {mark} {l}"), t.yellow())
             })
             .collect()

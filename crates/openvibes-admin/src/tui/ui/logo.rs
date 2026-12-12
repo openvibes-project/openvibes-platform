@@ -38,7 +38,7 @@ pub fn location_line(theme: &Theme, header: &Header) -> Line<'static> {
     let mut right = vec![Span::styled(header.version.to_owned(), theme.dim())];
     let mut right_len = header.version.chars().count();
     if let Some(update) = header.update {
-        let notice = format!("  ▲ {update} available");
+        let notice = format!("  {} {update} available", theme.warn());
         right_len += notice.chars().count();
         right.push(Span::styled(notice, theme.yellow()));
     }

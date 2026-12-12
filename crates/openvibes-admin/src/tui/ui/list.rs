@@ -115,7 +115,7 @@ fn layout(
                         Some(fg) => hl.fg(fg),
                         None => hl,
                     };
-                    spans.push(Span::styled("  ▸ ", hl));
+                    spans.push(Span::styled(format!("  {} ", theme.mark()), hl));
                     spans.extend(name.iter().map(|s| Span::styled(s.content.clone(), on(s))));
                     spans.push(Span::styled(pad, hl));
                     spans.extend(value.iter().map(|s| Span::styled(s.content.clone(), on(s))));

@@ -266,7 +266,7 @@ pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
     let mut lines = Vec::new();
     if net.keep.is_some() {
         lines.push(Line::from(vec![
-            Span::styled("    ▲ ", t.yellow()),
+            Span::styled(format!("    {} ", t.warn()), t.yellow()),
             Span::raw("The new settings are in use."),
         ]));
         lines.push(Line::styled(

@@ -106,7 +106,7 @@ fn row<H: Host>(app: &App<H>, page: &LoginPage, at: At) -> Row {
     let field = |name: &str, text: &str| {
         let live = page.typing.as_ref().filter(|(field, _)| *field == at);
         let value = match live {
-            Some((_, prompt)) => format!("{}▏", prompt.masked()),
+            Some((_, prompt)) => format!("{}{}", prompt.masked(), t.cursor()),
             None => "*".repeat(text.chars().count()),
         };
         Row::Entry {
