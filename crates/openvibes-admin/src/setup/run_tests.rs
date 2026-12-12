@@ -186,14 +186,14 @@ fn tokens_are_read_from_token_create() {
     // `token create`'s real output (token.rs): the id line also starts
     // with "token ".
     assert_eq!(
-        super::token_from(&format!(
+        super::run::token_from(&format!(
             "token id 7\ntoken {TOKEN}\nThe token is shown only now; store it safely.\n"
         ))
         .unwrap(),
         TOKEN
     );
-    assert!(super::token_from("token short\n").is_err());
-    assert!(super::token_from("nothing\n").is_err());
+    assert!(super::run::token_from("token short\n").is_err());
+    assert!(super::run::token_from("nothing\n").is_err());
 }
 
 #[test]
