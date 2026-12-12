@@ -47,9 +47,9 @@ pub enum AgentCommand {
         /// The address agents connect to (default: the console's first).
         #[arg(long)]
         platform: Option<String>,
-        /// The console's settings, whose `[agent_install]` is read.
-        #[arg(long, default_value = "/etc/openvibes/console.toml")]
-        config: std::path::PathBuf,
+        /// The root certificate agents will trust.
+        #[arg(long, default_value = "/etc/openvibes/pki/root.crt")]
+        root_cert: std::path::PathBuf,
     },
 }
 
@@ -269,9 +269,10 @@ pub async fn run(
             };
             (revoked, target)
         }
-        AgentCommand::Command { platform, config } => {
-            agent_command(platform.as_deref(), config, client, actor).await
-        }
+        AgentCommand::Command {
+            platform,
+            root_cert,
+        } => agent_command(platform.as_deref(), root_cert, client, actor).await,
     }
 }
 
@@ -280,41 +281,45 @@ pub async fn run(
 /// console's first unless `platform` names another.
 async fn agent_command(
     platform: Option<&str>,
-    config: &std::path::Path,
+    root_cert: &std::path::Path,
     client: &platform_store::Client,
     actor: &str,
 ) -> (Result<String, String>, Option<String>) {
     use openvibes_console::agent_lines;
-    /// Only `[agent_install]`: the rest is the console's to check.
-    #[derive(serde::Deserialize)]
-    struct Settings {
-        agent_install: Option<openvibes_console::AgentInstallConfig>,
-    }
-    let file = config.display();
-    // The bounded loader (64 KiB, a regular file); its error never quotes
-    // the file.
-    let install = match platform_config::load::<Settings>(config) {
-        Ok(Settings {
-            agent_install: Some(install),
-        }) => install,
-        Ok(_) => {
+    // What Setup writes into console.toml's [agent_install], from its plan:
+    // console.toml is the console's own (0640), the plan and the
+    // certificates are readable here.
+    let plan = crate::setup::plan::Plan::load(std::path::Path::new("/")).ok();
+    let install = openvibes_console::AgentInstallConfig {
+        platform: plan
+            .as_ref()
+            .map(|plan| plan.hostname.clone())
+            .unwrap_or_default(),
+        ingest_port: plan
+            .as_ref()
+            .map_or(crate::setup::ports::INGEST_DEFAULT, |plan| plan.ingest_port),
+        distribution_port: plan
+            .as_ref()
+            .map_or(crate::setup::ports::DISTRIBUTION_DEFAULT, |plan| {
+                plan.distribution_port
+            }),
+        root_cert_file: root_cert.to_owned(),
+        server_certificate_file: "/etc/openvibes/tls/ingest.crt".into(),
+        agent_packages_dir: "/usr/share/openvibes/agent-packages".into(),
+    };
+    let address = match (platform, &plan) {
+        (Some(platform), _) => platform.to_owned(),
+        (None, Some(_)) => agent_lines::offered(&install).swap_remove(0),
+        (None, None) => {
             return (
-                Err(format!("{file} has no [agent_install]: run Setup")),
+                Err("--platform is required (no Setup plan on this host)".into()),
                 None,
             );
         }
-        Err(error) => return (Err(format!("{file}: {error}")), None),
     };
-    let root_cert = match tokio::fs::read_to_string(&install.root_cert_file).await {
+    let root_cert = match tokio::fs::read_to_string(root_cert).await {
         Ok(pem) => pem,
-        Err(error) => {
-            let file = install.root_cert_file.display();
-            return (Err(format!("{file}: {error}")), None);
-        }
-    };
-    let address = match platform {
-        Some(platform) => platform.to_owned(),
-        None => agent_lines::offered(&install).swap_remove(0),
+        Err(error) => return (Err(format!("{}: {error}", root_cert.display())), None),
     };
     let (token, target) = match crate::token::fleet(client, actor).await {
         Ok((id, token, _)) => (zeroize::Zeroizing::new(token), Some(id)),

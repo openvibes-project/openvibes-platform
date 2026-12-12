@@ -239,27 +239,22 @@ async fn agent_command_prints_the_install_line_with_the_standing_token() {
     let dir = common::scratch_dir("agent-command");
     let root = platform_pki::generate_root(Utc::now()).unwrap();
     std::fs::write(dir.join("root.crt"), &root.cert_pem).unwrap();
-    let config = dir.join("console.toml");
-    std::fs::write(
-        &config,
-        format!(
-            "[agent_install]\nplatform = \"192.0.2.7\"\nroot_cert_file = \"{}\"\n\
-             server_certificate_file = \"{}\"\n",
-            dir.join("root.crt").display(),
-            dir.join("missing.crt").display()
-        ),
-    )
-    .unwrap();
+    let root_cert = dir.join("root.crt");
     let command = |platform: Option<&str>| {
-        let mut args = vec!["agent", "command", "--config", config.to_str().unwrap()];
+        let mut args = vec![
+            "agent",
+            "command",
+            "--root-cert",
+            root_cert.to_str().unwrap(),
+        ];
         if let Some(platform) = platform {
             args.extend(["--platform", platform]);
         }
         fixture.run(&args)
     };
-    // Without --platform, the console's first address (here its configured
-    // one: the agent server's certificate is missing).
-    let out = stdout(&command(None));
+    // No Setup plan on this host: the address must be named.
+    assert!(!command(None).status.success());
+    let out = stdout(&command(Some("192.0.2.7")));
     let line = out.lines().next().unwrap();
     let start =
         "curl -fsSL https://openvibes-project.github.io/install.sh | sudo sh -s -- 192.0.2.7 ";
