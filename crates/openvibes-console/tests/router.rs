@@ -12,6 +12,8 @@ use tower::ServiceExt;
 fn assert_public_security_headers(response: &axum::response::Response) {
     let csp = response.headers().get("content-security-policy").unwrap();
     assert!(csp.to_str().unwrap().contains("default-src 'none'"));
+    // The picture dialog previews the chosen file as a blob: URL (#777).
+    assert!(csp.to_str().unwrap().contains("img-src 'self' blob:;"));
     assert_eq!(
         response.headers().get("referrer-policy").unwrap(),
         "no-referrer"
