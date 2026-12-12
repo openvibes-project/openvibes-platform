@@ -56,7 +56,7 @@ pub struct ConsoleConfig {
     /// Exact Unix effective UIDs allowed to connect to `unix_socket_file`.
     #[serde(default)]
     pub trusted_proxy_uids: Vec<u32>,
-    /// Optional local model assistant. Omitted or disabled means no model connection.
+    /// Optional assistant, backed by your own model server or a provider's API. Omitted or disabled means no model connection.
     #[serde(default)]
     pub assistant: Option<platform_assistant::AssistantConfig>,
     /// Lets the About page ask GitHub for the latest release. Turn off on
