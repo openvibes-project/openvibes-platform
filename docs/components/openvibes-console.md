@@ -678,8 +678,8 @@ The Windows files are left out when the release carries no MSI or the
 distribution port is not 18424. When it carries no installer either (a
 development build), `install-linux.sh` uses the website's `install.sh`;
 `agent_version` is then null and the page does not say that the package needs
-no internet. `openvibes-admin agent command` still prints the long form of the
-line (#711).
+no internet. `openvibes-admin agent command` prints the same lines from the
+same code (#711).
 
 A non-loopback address, equal addresses, unpaired auth fields, non-loopback
 origin, unpaired TLS paths, relative TLS paths, or malformed file is refused at startup ("invalid console

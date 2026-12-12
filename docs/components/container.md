@@ -194,8 +194,8 @@ host's 443) and checks, with Docker or Podman, that:
 3a. on x86_64 (agent packages are x86_64 only), an agent on "another
    host" (a systemd container on the host's network, reaching the
    published agent ports on 127.0.0.1) is installed from the project's
-   website with the line `openvibes-admin agent command` prints, the
-   console's *CLI install*, in its long form; it enrolls, fetches its rules and reports
+   website with the line `openvibes-admin agent command --platform
+   localhost` prints, the console's *CLI install*; it enrolls, fetches its rules and reports
    a scan;
 3b. a new image (simulated: the recorded version is set to an older one)
    backs the database up to the backups volume as a readable dump with

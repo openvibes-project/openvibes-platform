@@ -12,7 +12,7 @@ const CONTAINER: &str = "/etc/openvibes/container-image";
 /// What `config` offers, never empty: the configured name is the last
 /// resort, when no address is known (a container is told its host's
 /// addresses in `OPENVIBES_EXTRA_NAMES`).
-pub(crate) fn offered(config: &AgentInstallConfig) -> Vec<String> {
+pub fn offered(config: &AgentInstallConfig) -> Vec<String> {
     let names = std::fs::read_to_string(&config.server_certificate_file)
         .ok()
         .and_then(|pem| platform_pki::subject_alt_names(&pem).ok())

@@ -153,7 +153,7 @@ ok "a new container on the same volumes keeps the CA and the database, starts th
 
 # 3a. An agent on "another host" (#611): a systemd container on the host's
 #     network, installed and enrolled with the line `agent command` prints
-#     (the long form of the console's CLI install), from the project's website. It
+#     (the console's CLI install), from the project's website. It
 #     enrolls, fetches its rules and reports a scan. Agent packages are
 #     x86_64 only.
 agent_id=
@@ -172,10 +172,11 @@ if [[ $(uname -m) == x86_64 ]]; then
     for _ in $(seq 60); do
         in_a 'systemctl is-system-running | grep -qE "^(starting|running|degraded)$"' 2> /dev/null && break; sleep 1
     done
-    line=$(admin 'agent command' | head -n 1)
+    # The published ports are on the host's loopback: name it.
+    line=$(admin 'agent command --platform localhost' | head -n 1)
     # Step 3 moved ingest, so the platform carries its port. The line holds
     # the enrollment token: never printed.
-    [[ $line == 'curl -fsSL https://openvibes-project.github.io/install.sh | sudo sh -s -- --agent --platform localhost:18500 '* ]] \
+    [[ $line == 'curl -fsSL https://openvibes-project.github.io/install.sh | sudo sh -s -- localhost:18500 '* ]] \
         || fail "agent command printed no install line for localhost:18500 (it begins: ${line:0:70})"
     # Root in the container: the line as printed, without sudo.
     in_a "${line/| sudo sh/| sh}" > /dev/null || {

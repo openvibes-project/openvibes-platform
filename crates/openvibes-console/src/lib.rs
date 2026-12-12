@@ -70,6 +70,14 @@ pub use hosts::{
     CreateEnrollmentTokenRequest, CreatedEnrollmentToken, EnrollmentTokenPage, EnrollmentTokenView,
     RevokeAgentRequest,
 };
+/// The Enrollment page's install lines, for `openvibes-admin agent command`.
+pub mod agent_lines {
+    pub use crate::hosts::agent_addresses::offered;
+    pub use crate::hosts::agent_package::{
+        PackageError, PackageSpec, RuleTrust, linux_line, windows_line,
+    };
+    pub use crate::hosts::install::served_rule_trust;
+}
 pub use http::error::ConsoleError;
 pub use http::openapi::{document as console_openapi, json as openapi_json};
 pub use http::pagination::{

@@ -26,7 +26,7 @@ use crate::{
 /// What the platform serves for rule set `set`: its trust line, only when a
 /// current, non-retired bundle is signed by a key the set trusts, so agents
 /// are never told to fetch what they cannot verify.
-async fn served_rule_trust(
+pub async fn served_rule_trust(
     client: &platform_store::Client,
     set: &str,
 ) -> Option<crate::hosts::agent_package::RuleTrust> {
