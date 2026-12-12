@@ -937,7 +937,7 @@ imported findings for six hosts) and starts the console on
 certificate; WebKit keeps the `__Host-` Secure session cookie only over
 HTTPS) and its production CSP. The tests check sign-in, every
 view (no error, no CSP violation, no third-party request), `/login` and
-retired `/assistant`, bulk triage, one host's accepted risk with an
+retired `/assistant`, Change picture's preview of the chosen file (a `blob:` URL, so the CSP's `img-src` allows `blob:`, #777), bulk triage, one host's accepted risk with an
 assignee and date (refused for an unknown assignee, shown again on
 reselect), a dashboard shared with a role and seen
 read-only, the two-team journey (`teams.spec.ts`), the Hosts journey
