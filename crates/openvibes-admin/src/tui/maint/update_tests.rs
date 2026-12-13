@@ -1,4 +1,4 @@
-//! Maintenance › Update OpenVIBES, key by key (maint1.py, flows.py,
+//! OpenVIBES › Update OpenVIBES, key by key (maint1.py, flows.py,
 //! backupfolder.py, backupdefault.py, general.py).
 
 use std::path::Path;

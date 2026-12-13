@@ -2,6 +2,11 @@
 //! arguments. Runs as the invoking user; acts on the host only through
 //! `platform_host::Host`.
 
+mod accounts;
+mod accounts_add;
+mod accounts_key;
+#[cfg(test)]
+mod accounts_tests;
 pub mod app;
 mod ca_request;
 mod console_cert_check;
@@ -21,9 +26,9 @@ mod nav;
 #[cfg(test)]
 mod nav_tests;
 mod network;
-mod offline;
 pub mod os_access;
 mod password;
+mod power;
 mod reach;
 mod run;
 mod run_app;

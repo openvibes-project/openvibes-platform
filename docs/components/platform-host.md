@@ -183,7 +183,7 @@ the RPM's polkit rule names exactly the units in `Unit::ALL`). The real rights a
 
 ## Automatic updates (appliance)
 
-`updates` (#675) holds Appliance settings › Updates: `Updates` (new releases,
+`updates` (#675) holds Appliance › Updates: `Updates` (new releases,
 `OsChoice` security fixes only · everything · none, the `Window` in minutes
 after midnight, restart when needed), its `UPDATES_FILE`
 (`/etc/openvibes/updates.toml`, `key = value`; absent means the defaults:
@@ -193,15 +193,21 @@ and the menu line. `Privileged::UpdatesSet` is the helper's `updates-set`.
 
 ## SFTP drop (appliance)
 
-`drop` (#568) holds the appliance's upload-only SFTP account: its names and
-paths (`ACCOUNT`, `CHROOT`, `UPLOAD`, `KEYS_FILE`, `DROP_IN`), `parse_key`
-(one public key line: ed25519, ecdsa or RSA of 3072 bits or more, checked
-against its blob), the keys file (`keys_text`, `keys_file`: each key under
-its `# added` date), `DropInfo` (on while the drop-in exists, the keys,
-the menu line), the `sshd` drop-in text and `waiting` (the update files in
-the upload folder, newest first, regular files only).
-`Privileged::DropSet` is the helper's `drop-set`; `Privileged::UpdateUse`
-takes `--from-drop`.
+`drop` (#568, #782) holds the appliance's upload-only SFTP drop: its paths
+(`CHROOT`, `UPLOAD`, `KEYS_FILE` of the first version's single account,
+`DROP_IN`), `parse_key` (one public key line: ed25519, ecdsa or RSA of 3072
+bits or more, checked against its blob; every account's keys go through
+it), the keys file (`keys_text`, `keys_file`: each key under its `# added`
+date), `is_on` (the drop-in exists), the `sshd` drop-in text (`Match Group
+openvibes-drop`, keys from `/etc/openvibes/upload-keys/%u`) and `waiting`
+(the update files in the upload folder, newest first, regular files only).
+`accounts` (#782) reads the appliance's accounts from `/etc/passwd`,
+`/etc/group` and `/etc/shadow` under a root: `load` (administrators,
+people in `wheel`; upload accounts, system accounts in `openvibes-drop`;
+never root), `Account::summary` and `keys_file`, and `check_name` (a new
+account's name). `Privileged::AccountAdd`, `AccountKey` and `AccountRemove`
+are the helper's `account-add`, `account-key` and `account-remove`;
+`Privileged::UpdateUse` takes `--from-drop`.
 
 ## Operating system updates
 

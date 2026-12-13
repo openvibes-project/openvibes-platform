@@ -322,6 +322,18 @@ impl<H: Host> App<H> {
         if self.nav.screen == Screen::LoginPassword && self.maint.login.typing() {
             return self.login_password_key(key);
         }
+        // Typing a name or a key, or leaving: the adding screens' (#782).
+        if self.nav.screen == Screen::AccountAdd
+            && (key == Key::Esc
+                || self
+                    .maint
+                    .accounts
+                    .adding
+                    .as_ref()
+                    .is_some_and(|a| a.typing()))
+        {
+            return self.adding_key(key);
+        }
         // Typing `root`: the same (#566).
         if self.nav.screen == Screen::OsAccess && self.maint.os_typed.is_some() {
             return self.os_access_key(key);
@@ -373,8 +385,10 @@ impl<H: Host> App<H> {
                 Screen::Time => self.time_key(key),
                 Screen::Ssh => self.ssh_key(key),
                 Screen::Updates => self.updates_key(key),
-                Screen::Offline => self.offline_key(key),
-                Screen::OfflineKeys => self.offline_keys_key(key),
+                Screen::Accounts => self.accounts_key(key),
+                Screen::Account(name) => self.account_key(&name, key),
+                Screen::AccountAdd => self.adding_key(key),
+                Screen::Power => self.power_key(key),
                 Screen::LoginPassword => self.login_password_key(key),
                 Screen::OsAccess => self.os_access_key(key),
                 Screen::Status => self.status_key(key),
@@ -396,7 +410,7 @@ impl<H: Host> App<H> {
 
     /// The paste box is open and nothing is asked in the bar.
     fn takes_paste(&self) -> bool {
-        if self.offline_takes_paste() && self.asking.is_none() {
+        if self.adding_takes_paste() && self.asking.is_none() {
             return true;
         }
         matches!(

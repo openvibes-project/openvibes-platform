@@ -1,4 +1,4 @@
-//! Maintenance › Operating system (spec §6; os2.py, osupdate.py): the
+//! OpenVIBES › Operating system (spec §6; os2.py, osupdate.py): the
 //! distribution, kernel and last check, what dnf says is waiting, and the
 //! actions as entries: Update everything (asks first), Check again,
 //! Restart now. A running update goes on when the screen is left. The
@@ -69,7 +69,7 @@ fn short(name: &str) -> &str {
 }
 
 /// The Maintenance menu's value for this entry.
-pub(super) fn summary<H: Host>(host: &H) -> String {
+pub(in crate::tui) fn summary<H: Host>(host: &H) -> String {
     let Some(os) = host.os_info() else {
         return "no package manager OpenVIBES knows".into();
     };

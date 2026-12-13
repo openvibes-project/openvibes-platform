@@ -1,4 +1,4 @@
-//! The list rows and the help line of Maintenance › Ports and addresses.
+//! The list rows and the help line of OpenVIBES › Ports and addresses.
 
 use platform_host::Host;
 use ratatui::text::{Line, Span};

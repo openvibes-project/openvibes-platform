@@ -9,7 +9,7 @@ use super::database::{Check, check};
 
 /// Days before it ends that Status (and Certificates) warns.
 pub const WARN_DAYS: i64 = 30;
-const HELP: &str = "Use a new one in Maintenance › Certificates.";
+const HELP: &str = "Use a new one in OpenVIBES › Certificates.";
 
 /// The console's names: the plan's, the name people open, then this host's
 /// addresses. Names come
@@ -102,7 +102,7 @@ mod tests {
         );
         assert_eq!(
             line.help.as_deref(),
-            Some("Use a new one in Maintenance › Certificates.")
+            Some("Use a new one in OpenVIBES › Certificates.")
         );
     }
 

@@ -1,9 +1,10 @@
-//! System › Login password, key by key.
+//! Accounts › ACCOUNT › Password (#782; was System › Login password), key
+//! by key. Where it is listed: `accounts_tests.rs`.
 
 use crate::tui::{
     app::{App, Key, Question},
     nav::Screen,
-    script_host::{SetupHost, body, screen, set_up, type_text},
+    script_host::{SetupHost, screen, set_up, type_text},
 };
 
 fn app_with(answers: Vec<Result<String, platform_host::HostError>>) -> App<SetupHost> {
@@ -13,10 +14,6 @@ fn app_with(answers: Vec<Result<String, platform_host::HostError>>) -> App<Setup
 }
 
 fn open(app: &mut App<SetupHost>) {
-    app.open_system();
-    app.nav.row = 0;
-    let at = app.nav.row;
-    assert_eq!(at, 0);
     app.open_login_password();
     app.nav.go(Screen::LoginPassword);
 }
@@ -25,16 +22,6 @@ fn field(app: &mut App<SetupHost>, text: &str) {
     app.key(Key::Enter);
     type_text(app, text);
     app.key(Key::Enter);
-}
-
-#[test]
-fn system_lists_it_on_the_appliance_only() {
-    let mut app = app_with(vec![]);
-    app.open_system();
-    assert!(body(&app).contains("Login password"));
-    let mut plain = set_up(vec![]);
-    plain.open_system();
-    assert!(!body(&plain).contains("Login password"));
 }
 
 #[test]
@@ -91,7 +78,7 @@ fn apply_runs_login_password_with_no_argument() {
     assert_eq!(calls, [("login-password".to_owned(), "sudo-pw".to_owned())]);
     let text = screen(&app);
     assert!(
-        text.contains("Login password changed") && !text.contains("horse"),
+        text.contains("Password changed") && !text.contains("horse"),
         "{text}"
     );
     app.key(Key::Enter);

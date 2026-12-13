@@ -1,4 +1,4 @@
-//! Maintenance › Console sign-in (maint2b.py; mfa.py, approved.md 64): a
+//! OpenVIBES › Console sign-in (maint2b.py; mfa.py, approved.md 64): a
 //! new one-time password for the console's `admin`, shown once; single
 //! sign-on off; password sign-in on again; the admin's two-step sign-in
 //! reset. Over SSH or at the console, the way back when single sign-on

@@ -174,8 +174,7 @@ impl<H: Host> App<H> {
                     Span::styled("GitHub cannot be reached", t.red()),
                     checked,
                 ],
-                "No network, or it blocks github.com. Appliance settings › Network shows it."
-                    .into(),
+                "No network, or it blocks github.com. Appliance › Network shows it.".into(),
             ),
             (Some(Ok(_)), Some(r)) if r.from_drop => (
                 vec![

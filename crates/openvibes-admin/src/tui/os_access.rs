@@ -1,4 +1,4 @@
-//! Appliance settings › OS access, on the appliance only (#566, ruling
+//! Home › Shell (#782; was Appliance settings › OS access), on the appliance only (#566, ruling
 //! #554; osaccess.py, approved.md 60): the operating system's command
 //! line at three levels. Read only asks (Yes first), User asks (No
 //! first: danger), Root asks nothing but a typed `root` (bigger danger).
@@ -61,7 +61,7 @@ pub fn draw<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>) {
         },
         None => Bar::keys(&[("Enter", "Open")]),
     };
-    let area = frame::draw(frame, t, head, Some("OS access"), &app.bar(bar));
+    let area = frame::draw(frame, t, head, Some("Shell"), &app.bar(bar));
     let mut scroll = app.nav.scroll.get();
     let mut lines = list::lines(t, &rows(app), row, &mut scroll, 7, 18);
     app.nav.scroll.set(scroll);
@@ -160,19 +160,15 @@ pub fn header_for(access: Access, user: &str, now: DateTime<Local>) -> [String; 
     let at = now.format("%H:%M");
     match access {
         Access::ReadOnly => [
-            format!(
-                "OS access, read only · type exit to go back to the menu. Logged as {user}, {at}."
-            ),
+            format!("Shell, read only · type exit to go back to the menu. Logged as {user}, {at}."),
             "Everything can be read; nothing can be written, started or stopped.".into(),
         ],
         Access::User => [
-            format!("OS access as {user} · type exit to go back to the menu. Logged, {at}."),
+            format!("Shell as {user} · type exit to go back to the menu. Logged, {at}."),
             "Danger: what you change here, OpenVIBES does not know about.".into(),
         ],
         Access::Root => [
-            format!(
-                "OS access as root · type exit to go back to the menu. Logged as {user}, {at}."
-            ),
+            format!("Shell as root · type exit to go back to the menu. Logged as {user}, {at}."),
             "Bigger danger: everything can be changed, and nothing undoes it.".into(),
         ],
     }

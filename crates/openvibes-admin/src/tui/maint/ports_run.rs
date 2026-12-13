@@ -1,4 +1,4 @@
-//! The run screen of Maintenance › Ports and addresses and › Certificates ›
+//! The run screen of OpenVIBES › Ports and addresses and › Certificates ›
 //! Names: the step rows, then the result or what failed.
 
 use platform_host::{Host, StepState};

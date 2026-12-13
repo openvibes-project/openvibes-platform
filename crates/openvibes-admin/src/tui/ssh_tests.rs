@@ -28,18 +28,20 @@ fn both() -> SshInfo {
 }
 
 fn open(app: &mut App<SetupHost>) {
-    app.open_system();
+    app.open_accounts();
+    // SSH sign-in is Accounts' last entry (#782).
+    app.nav.row = app.maint.accounts.all.len() + 1;
     app.key(Key::Enter);
     assert_eq!(app.nav.screen, Screen::Ssh);
 }
 
 #[test]
-fn system_lists_ssh_with_the_ways_in() {
+fn accounts_lists_ssh_sign_in_with_the_ways_in() {
     let mut app = app_with(both(), vec![]);
-    app.open_system();
+    app.open_accounts();
     let text = body(&app);
     assert!(
-        text.contains("SSH") && text.contains("keys and passwords"),
+        text.contains("SSH sign-in") && text.contains("keys and passwords"),
         "{text}"
     );
 }

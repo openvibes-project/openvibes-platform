@@ -137,7 +137,7 @@ fn a_certificate_missing_one_of_the_hosts_addresses_is_a_problem() {
     assert!(moved[0].problem);
     assert_eq!(
         moved[0].text,
-        "/c.crt: does not cover 192.168.1.23 (this host): run Repair in Maintenance"
+        "/c.crt: does not cover 192.168.1.23 (this host): run Repair in OpenVIBES"
     );
 }
 
@@ -274,7 +274,7 @@ fn distribution_with_no_rule_set_published_is_a_problem() {
     assert!(
         empty.iter().any(|c| c.problem
             && c.text
-                == "no rule set published: agents get no rules; run Repair in Maintenance, \
+                == "no rule set published: agents get no rules; run Repair in OpenVIBES, \
                         or publish one (rules publish)"),
         "{empty:?}"
     );
@@ -332,7 +332,7 @@ fn an_intermediate_within_60_days_says_replace_it() {
     assert_eq!(problem, "true");
     assert!(
         text.starts_with("/etc/openvibes/pki/intermediate.crt: expires in 50 days (")
-            && text.ends_with("): replace the intermediate in Maintenance › Certificates"),
+            && text.ends_with("): replace the intermediate in OpenVIBES › Certificates"),
         "{text}"
     );
     assert!(certificate_line("/etc/openvibes/pki/intermediate.crt", 70).starts_with("false|"));

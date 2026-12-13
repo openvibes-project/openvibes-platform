@@ -1,7 +1,7 @@
 """The appliance installer's network step (#742): the wired devices, what
 DHCP hands them, the rules for what is typed, and the kickstart lines. The
 rules and words are the admin TUI's (crates/platform-host/src/network.rs and
-timesync.rs): what is set here shows up in Appliance settings as set there.
+timesync.rs): what is set here shows up under Appliance as set there.
 IPv4 only, as there."""
 
 import ipaddress
@@ -149,7 +149,7 @@ def ntp_problem(text):
     return None
 
 
-# The same files Appliance settings › Time writes (setup/time.rs): a drop-in,
+# The same files Appliance › Time writes (setup/time.rs): a drop-in,
 # and the distribution's own sources commented out so it can put them back.
 CHRONY = r"""%post --erroronfail
 set -e

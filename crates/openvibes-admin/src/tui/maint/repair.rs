@@ -1,4 +1,4 @@
-//! Maintenance › Repair (spec §6; maint1.py): it checks every step first
+//! OpenVIBES › Repair (spec §6; maint1.py): it checks every step first
 //! and lists what it found (a report; nothing changes); Fix N problems
 //! runs every step in repair mode (never a new CA), then checks again;
 //! Check again re-reads. The steps that pass fold into one line (plan
@@ -160,7 +160,7 @@ pub(super) fn half_note(kind: &str) -> (String, &'static str) {
         "update" => ("An update stopped half way:".into(), " finish it first."),
         "uninstall" => (
             "An uninstall stopped half way:".into(),
-            " finish it from Maintenance › Uninstall first.",
+            " finish it from OpenVIBES › Uninstall first.",
         ),
         other => (format!("An {other} stopped half way:"), " finish it first."),
     }

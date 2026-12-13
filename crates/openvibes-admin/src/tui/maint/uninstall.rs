@@ -1,4 +1,4 @@
-//! Maintenance › Uninstall (spec §6; maint4.py, backupdefault.py): Keep
+//! OpenVIBES › Uninstall (spec §6; maint4.py, backupdefault.py): Keep
 //! the data (default) or Remove everything (type the host name, ✓ when it
 //! matches; nothing is left behind); Back up first as in Update; the
 //! standard question. The tool removes itself last, so once it is done,

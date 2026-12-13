@@ -1,67 +1,35 @@
-//! The appliance's SFTP drop (#568, approved.md 63): `drop-set --on yes
-//! --key LINE…` makes the account `openvibes-drop` (no shell, no home of
-//! its own), its chroot and upload folder (root's; the account may write
-//! into the folder but not list it), its keys file and its `sshd` drop-in,
-//! checked with `sshd -t` and `sshd -T` before `sshd` reloads: the previous
-//! drop-in comes back when a check fails. `--on no` takes all of it away,
-//! uploads included. Before Setup too: no plan is needed.
+//! The appliance's SFTP drop (#568, approved.md 63; #782): the upload
+//! folder and the `sshd` drop-in for upload accounts, made with the first
+//! upload account and taken away with the last (`accounts.rs`). Root owns
+//! the chroot and the folder; the upload group may write into the folder
+//! but not list it. The drop-in is checked with `sshd -t` and `sshd -T`
+//! before `sshd` reloads: the previous one comes back when a check fails.
+//! The first version's single account keeps working: its keys move to
+//! their new place once the new drop-in is in force.
 
 use std::{
     fs,
     os::unix::fs::{PermissionsExt, chown},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 use platform_host::{
-    drop::{
-        ACCOUNT, CHROOT, DROP_IN, DropKey, KEYS_FILE, MAX_KEYS, UPLOAD, drop_in, keys_file,
-        keys_text, parse_key,
-    },
+    accounts::{UPLOAD_GROUP, UPLOAD_KEYS},
+    drop::{CHROOT, DROP_IN, KEYS_FILE, UPLOAD, drop_in},
     runner::{
-        Program::{Sshd, Systemctl, Useradd, Userdel},
+        Program::{Sshd, Systemctl},
         Runner,
     },
-    ssh::parse_word,
 };
 
 use super::net::tail;
 
-/// What `drop-set` takes, all text until it is checked.
-#[derive(clap::Args, Clone, Debug)]
-pub struct SetArgs {
-    /// `yes` or `no`: the drop account is on.
-    #[arg(long)]
-    pub on: String,
-    /// A public key that may upload (repeat for each).
-    #[arg(long = "key")]
-    pub keys: Vec<String>,
-}
-
-impl SetArgs {
-    /// On or off, and the keys, checked.
-    pub fn checked(&self) -> Result<(bool, Vec<DropKey>), String> {
-        let on = parse_word(&self.on)?;
-        if on && self.keys.is_empty() {
-            return Err("Add a key first: the drop takes keys only".into());
-        }
-        if self.keys.len() > MAX_KEYS {
-            return Err(format!("At most {MAX_KEYS} keys"));
-        }
-        let keys = self
-            .keys
-            .iter()
-            .map(|k| parse_key(k))
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok((on, keys))
-    }
-}
-
-fn at(root: &Path, abs: &str) -> std::path::PathBuf {
+pub(super) fn at(root: &Path, abs: &str) -> PathBuf {
     root.join(abs.trim_start_matches('/'))
 }
 
 /// The numeric id of `name` in `/etc/group`.
-fn gid(root: &Path, name: &str) -> Option<u32> {
+pub(super) fn gid(root: &Path, name: &str) -> Option<u32> {
     fs::read_to_string(at(root, "/etc/group"))
         .ok()?
         .lines()
@@ -71,43 +39,54 @@ fn gid(root: &Path, name: &str) -> Option<u32> {
         })
 }
 
-fn has_account(root: &Path) -> bool {
-    fs::read_to_string(at(root, "/etc/passwd"))
-        .unwrap_or_default()
-        .lines()
-        .any(|line| line.starts_with(&format!("{ACCOUNT}:")))
-}
-
-fn write(path: &Path, text: &str, mode: u32) -> Result<(), String> {
+/// Writes `text` through a `.new` file and a rename, with `mode`.
+pub(super) fn write(path: &Path, text: &str, mode: u32) -> Result<(), String> {
     let fail = |error: std::io::Error| format!("{}: {error}", path.display());
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(fail)?;
     }
     let new = path.with_extension("new");
-    fs::write(&new, text).map_err(fail)?;
+    // Never through a link left there (a person's own `.ssh`): a new file.
+    remove(&new)?;
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&new)
+        .and_then(|mut file| std::io::Write::write_all(&mut file, text.as_bytes()))
+        .map_err(fail)?;
     fs::set_permissions(&new, fs::Permissions::from_mode(mode)).map_err(fail)?;
     fs::rename(&new, path).map_err(fail)
+}
+
+/// Removes a file or a folder; one that is not there is fine.
+pub(super) fn remove(path: &Path) -> Result<(), String> {
+    let result = if path.is_dir() {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
+    };
+    match result {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            Err(format!("{}: {error}", path.display()))
+        }
+        _ => Ok(()),
+    }
 }
 
 fn put_back(path: &Path, previous: Option<&str>) -> Result<(), String> {
     match previous {
         Some(text) => write(path, text, 0o600),
-        None => match fs::remove_file(path) {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                Err(format!("{}: {error}", path.display()))
-            }
-            _ => Ok(()),
-        },
+        None => remove(path),
     }
 }
 
-/// `sshd -t`, then (on) what `sshd -T` says the account gets, then the
-/// reload; the previous drop-in comes back on any failure.
+/// `sshd -t`, then (with `user`, an upload account) what `sshd -T` says it
+/// gets, then the reload; the previous drop-in comes back on any failure.
 fn check_and_reload<R: Runner>(
     runner: &R,
     path: &Path,
     previous: Option<&str>,
-    on: bool,
+    user: Option<&str>,
 ) -> Result<(), String> {
     let run = |args: &[&str]| {
         runner
@@ -122,8 +101,8 @@ fn check_and_reload<R: Runner>(
             tail(&checked.stderr)
         ));
     }
-    if on {
-        let context = format!("user={ACCOUNT},host=localhost,addr=127.0.0.1");
+    if let Some(user) = user {
+        let context = format!("user={user},host=localhost,addr=127.0.0.1");
         let shown = run(&["-T", "-C", &context])?;
         let text = shown.stdout.to_ascii_lowercase();
         let has = |line: &str| text.lines().any(|l| l.trim().starts_with(line));
@@ -152,105 +131,48 @@ fn check_and_reload<R: Runner>(
     Ok(())
 }
 
-/// `drop-set --on yes|no [--key LINE]…`: prints `done<TAB>on` or `done<TAB>off`.
-pub(crate) fn run_set<R: Runner>(
-    runner: &R,
-    root: &Path,
-    args: &SetArgs,
-) -> Result<String, String> {
-    let (on, keys) = args.checked()?;
-    let path = at(root, DROP_IN);
-    let previous = fs::read_to_string(&path).ok();
-    if !on {
-        put_back(&path, None)?;
-        check_and_reload(runner, &path, previous.as_deref(), false)?;
-        // sshd no longer lets it in: the account, its folder and keys go.
-        if has_account(root) {
-            let out = runner
-                .run(Userdel, &[ACCOUNT])
-                .map_err(|error| format!("{}: {error}", Userdel.path()))?;
-            if out.status != 0 {
-                return Err(format!("userdel {ACCOUNT}: {}", tail(&out.stderr)));
-            }
-        }
-        for gone in [CHROOT, KEYS_FILE] {
-            let p = at(root, gone);
-            let result = if p.is_dir() {
-                fs::remove_dir_all(&p)
-            } else {
-                fs::remove_file(&p)
-            };
-            if let Err(error) = result
-                && error.kind() != std::io::ErrorKind::NotFound
-            {
-                return Err(format!("{gone}: {error}"));
-            }
-        }
-        return Ok("done\toff".into());
-    }
-    if !has_account(root) {
-        // A system account in its own group; the chroot's upload folder is
-        // where the session starts.
-        let out = runner
-            .run(
-                Useradd,
-                &[
-                    "--system",
-                    "--user-group",
-                    "--no-create-home",
-                    "--home-dir",
-                    "/upload",
-                    "--shell",
-                    "/sbin/nologin",
-                    "--comment",
-                    "OpenVIBES update drop",
-                    ACCOUNT,
-                ],
-            )
-            .map_err(|error| format!("{}: {error}", Useradd.path()))?;
-        if out.status != 0 {
-            return Err(format!("useradd {ACCOUNT}: {}", tail(&out.stderr)));
-        }
-    }
-    let group = gid(root, ACCOUNT).ok_or_else(|| format!("{ACCOUNT} has no group"))?;
+/// The drop for `user`, an upload account that exists: the chroot and the
+/// folder, the first version's keys copied to their new place, and the
+/// drop-in, checked. The old keys file goes once the drop-in is in force.
+pub(super) fn on<R: Runner>(runner: &R, root: &Path, user: &str) -> Result<(), String> {
+    let group = gid(root, UPLOAD_GROUP).ok_or_else(|| format!("{UPLOAD_GROUP} has no group"))?;
     let fail = |p: &'static str| move |error: std::io::Error| format!("{p}: {error}");
     // sshd requires a chroot owned by root and writable by nobody else;
-    // the account passes through it by its group, others get nothing.
+    // the group passes through it, others get nothing.
     fs::create_dir_all(at(root, UPLOAD)).map_err(fail(UPLOAD))?;
     chown(at(root, CHROOT), None, Some(group)).map_err(fail(CHROOT))?;
     fs::set_permissions(at(root, CHROOT), fs::Permissions::from_mode(0o750))
         .map_err(fail(CHROOT))?;
-    // The account may write into the folder and pass through it, not list it.
-    // Root made it; only its group changes.
+    // The group may write into the folder and pass through it, not list it.
     chown(at(root, UPLOAD), None, Some(group)).map_err(fail(UPLOAD))?;
-    fs::set_permissions(at(root, UPLOAD), fs::Permissions::from_mode(0o730))
+    // Sticky: an upload account may rename only its own files (several
+    // share the folder; `remove` is denied anyway).
+    fs::set_permissions(at(root, UPLOAD), fs::Permissions::from_mode(0o1730))
         .map_err(fail(UPLOAD))?;
-    let keys_path = at(root, KEYS_FILE);
-    let old_keys = fs::read_to_string(&keys_path).ok();
-    // A key already there keeps the day it was added.
-    let before = keys_text(old_keys.as_deref().unwrap_or_default());
-    let keys: Vec<DropKey> = keys
-        .into_iter()
-        .map(|mut key| {
-            key.added = before
-                .iter()
-                .find(|b| b.line == key.line)
-                .and_then(|b| b.added.clone());
-            key
-        })
-        .collect();
-    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
-    write(&keys_path, &keys_file(&keys, &today), 0o644)?;
-    write(&path, &drop_in(), 0o600)?;
-    if let Err(error) = check_and_reload(runner, &path, previous.as_deref(), true) {
-        // The keys as they were, too: nothing changed.
-        let _ = match old_keys {
-            Some(text) => write(&keys_path, &text, 0o644),
-            None => fs::remove_file(&keys_path).map_err(|e| e.to_string()),
-        };
-        return Err(error);
+    let old_keys = at(root, KEYS_FILE);
+    let moved = at(root, UPLOAD_KEYS).join(UPLOAD_GROUP);
+    if old_keys.exists() && !moved.exists() {
+        let text = fs::read_to_string(&old_keys).map_err(fail(KEYS_FILE))?;
+        write(&moved, &text, 0o644)?;
     }
-    Ok("done\ton".into())
+    let path = at(root, DROP_IN);
+    let previous = fs::read_to_string(&path).ok();
+    write(&path, &drop_in(), 0o600)?;
+    check_and_reload(runner, &path, previous.as_deref(), Some(user))?;
+    remove(&old_keys)
+}
+
+/// No upload account is left: the drop-in, then the chroot (uploads
+/// included) and the keys go.
+pub(super) fn off<R: Runner>(runner: &R, root: &Path) -> Result<(), String> {
+    let path = at(root, DROP_IN);
+    let previous = fs::read_to_string(&path).ok();
+    put_back(&path, None)?;
+    check_and_reload(runner, &path, previous.as_deref(), None)?;
+    for gone in [CHROOT, KEYS_FILE, UPLOAD_KEYS] {
+        remove(&at(root, gone))?;
+    }
+    Ok(())
 }
 
 /// How long a file may wait in the drop (user, 2026-12-05).
@@ -292,5 +214,28 @@ pub(crate) fn expire(root: &Path, now: std::time::SystemTime) -> Vec<String> {
 }
 
 #[cfg(test)]
-#[path = "drop_tests.rs"]
-mod tests;
+mod tests {
+    use crate::setup::fake::Fake;
+
+    #[test]
+    fn files_older_than_a_day_leave_the_drop() {
+        let fake = Fake::new("drop-expire");
+        let up = fake.root.join("var/lib/openvibes-drop/upload");
+        std::fs::create_dir_all(&up).unwrap();
+        for name in ["openvibes-appliance-update-0.3.3.tar", "half.part"] {
+            let file = std::fs::File::create(up.join(name)).unwrap();
+            // A time set back (as an uploader may) changes nothing: the
+            // inode's change time counts.
+            file.set_modified(std::time::SystemTime::UNIX_EPOCH)
+                .unwrap();
+        }
+        let now = std::time::SystemTime::now();
+        assert!(super::expire(&fake.root, now).is_empty(), "just changed");
+        let tomorrow = now + std::time::Duration::from_secs(25 * 3600);
+        assert_eq!(
+            super::expire(&fake.root, tomorrow),
+            ["half.part", "openvibes-appliance-update-0.3.3.tar"]
+        );
+        assert!(super::expire(&fake.root.join("nowhere"), now).is_empty());
+    }
+}

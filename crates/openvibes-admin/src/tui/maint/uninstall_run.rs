@@ -1,4 +1,4 @@
-//! Maintenance › Uninstall while it runs and once it ends: the steps, then
+//! OpenVIBES › Uninstall while it runs and once it ends: the steps, then
 //! what stayed or what to do. Split from `uninstall.rs` (size).
 
 use platform_host::{Host, RemoveStep, StepState};

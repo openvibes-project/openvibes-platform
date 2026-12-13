@@ -1,4 +1,4 @@
-//! Maintenance › Ports and addresses, key by key (maint2.py #4-6,
+//! OpenVIBES › Ports and addresses, key by key (maint2.py #4-6,
 //! maint2b.py #13-17).
 
 use platform_host::Step;

@@ -1,4 +1,4 @@
-//! Maintenance › Ports and addresses › Reverse proxy, key by key
+//! OpenVIBES › Ports and addresses › Reverse proxy, key by key
 //! (proxy.py, #749).
 
 use crate::{
@@ -54,7 +54,7 @@ fn the_page_says_what_each_value_is() {
     has(
         &app,
         &[
-            "Maintenance › Reverse proxy",
+            "OpenVIBES › Reverse proxy",
             "Proxy address          none",
             "Public name            platform.example.com · the host name",
             "Where the proxy connects from. Sign-ins through it show the user's own",

@@ -50,7 +50,7 @@ after 3 seconds, and five screens follow:
   over SSH.
 - **Network:** DHCP, with the address it handed out, or a fixed address you
   type. DNS and time servers can be your own. All of it can be changed later
-  under Appliance settings.
+  under Appliance.
 - **Confirm:** nothing is written until you type `erase` and the disk's
   name.
 

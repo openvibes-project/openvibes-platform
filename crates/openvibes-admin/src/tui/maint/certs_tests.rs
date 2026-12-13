@@ -1,4 +1,4 @@
-//! Maintenance › Certificates and Names, key by key (maint2b.py #18-23).
+//! OpenVIBES › Certificates and Names, key by key (maint2b.py #18-23).
 
 use chrono::{Duration, Utc};
 use platform_pki::{Issuer, KeyAndCert, generate_root, intermediate_request, sign_intermediate};
@@ -97,7 +97,7 @@ fn the_names_page_lists_the_host_and_the_other_names() {
     let app = names_page();
     let text = screen(&app);
     for want in [
-        "Maintenance › Certificates › Names",
+        "OpenVIBES › Certificates › Names",
         "Host name",
         "limebox.lan",
         "Other name",

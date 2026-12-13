@@ -1,6 +1,6 @@
 //! `openvibes-admin two-step`: a console user's two-step sign-in (#691),
 //! and the way to reset it without the console, for an admin who lost the
-//! app and the recovery codes (Maintenance › Console sign-in).
+//! app and the recovery codes (OpenVIBES › Console sign-in).
 
 use chrono::Utc;
 use clap::Subcommand;

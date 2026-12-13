@@ -21,23 +21,26 @@ pub enum Screen {
     Log(Unit),
     Maintenance,
     Maint(super::maint::Page),
-    /// The appliance's System page.
+    /// The appliance's Appliance page (#782; was Appliance settings).
     System,
-    /// System › Network.
+    /// Appliance › Network.
     Network,
-    /// System › Time.
+    /// Appliance › Time.
     Time,
-    /// System › SSH.
-    Ssh,
-    /// Appliance settings › Updates (#675).
+    /// Appliance › Updates (#675).
     Updates,
-    /// Appliance settings › Offline updates (#568), and its Keys.
-    Offline,
-    OfflineKeys,
-    /// System › Login password.
+    /// Accounts (#782), an account's page, and Add an account / Add a key.
+    Accounts,
+    Account(String),
+    AccountAdd,
+    /// Accounts › SSH sign-in.
+    Ssh,
+    /// Accounts › ACCOUNT › Password: the signed-in account's.
     LoginPassword,
-    /// Appliance settings › OS access (#566).
+    /// Home › Shell (#566; was OS access).
     OsAccess,
+    /// Home › Power: Restart and Shut down (#782).
+    Power,
     Help(Box<Screen>),
     /// The first install (sub-project 3).
     Install(super::install::Stage),
@@ -98,17 +101,29 @@ pub fn header<H: Host>(app: &App<H>) -> (String, Option<String>) {
         Screen::Home => String::new(),
         Screen::Status => " · Status".into(),
         Screen::Service(unit) | Screen::Log(unit) => format!(" · Status › {}", unit.label()),
-        Screen::Maintenance => " · Maintenance".into(),
-        Screen::System => " · Appliance settings".into(),
-        Screen::Network => " · Appliance settings › Network".into(),
-        Screen::Time => " · Appliance settings › Time".into(),
-        Screen::Ssh => " · Appliance settings › SSH".into(),
-        Screen::Updates => " · Appliance settings › Updates".into(),
-        Screen::Offline => " · Appliance settings › Offline updates".into(),
-        Screen::OfflineKeys => " · Appliance settings › Offline updates › Keys".into(),
-        Screen::LoginPassword => " · Appliance settings › Login password".into(),
-        Screen::OsAccess => " · Appliance settings › OS access".into(),
-        Screen::Maint(page) => format!(" · Maintenance › {}", page.title()),
+        Screen::Maintenance => " · OpenVIBES".into(),
+        Screen::System => " · Appliance".into(),
+        Screen::Network => " · Appliance › Network".into(),
+        Screen::Time => " · Appliance › Time".into(),
+        Screen::Updates => " · Appliance › Updates".into(),
+        Screen::Accounts => " · Accounts".into(),
+        Screen::Account(name) => format!(" · Accounts › {name}"),
+        Screen::AccountAdd => match &app.maint.accounts.adding {
+            Some(a) if a.existing => format!(" · Accounts › {} › Add a key", a.name),
+            _ => " · Accounts › Add an account".into(),
+        },
+        Screen::Ssh => " · Accounts › SSH sign-in".into(),
+        Screen::LoginPassword => format!(
+            " · Accounts ›{} › Password",
+            signed_in().trim_start_matches(" ·")
+        ),
+        Screen::OsAccess => " · Shell".into(),
+        Screen::Power => " · Power".into(),
+        // Operating system is under Appliance there (#782).
+        Screen::Maint(super::maint::Page::Os) if app.host.is_appliance() => {
+            " · Appliance › Operating system".into()
+        }
+        Screen::Maint(page) => format!(" · OpenVIBES › {}", page.title()),
         Screen::Help(_) => " · Help".into(),
         Screen::Install(stage) => {
             let at = super::install::location(*stage);
@@ -119,9 +134,9 @@ pub fn header<H: Host>(app: &App<H>) -> (String, Option<String>) {
             };
             let certs = " · Install › Certificates ›";
             if from(super::maint::Page::Replace) {
-                at.replace(certs, " · Maintenance › Certificates › Replace ›")
+                at.replace(certs, " · OpenVIBES › Certificates › Replace ›")
             } else if from(super::maint::Page::ConsoleUse) {
-                at.replace(certs, " · Maintenance › Certificates › Console ›")
+                at.replace(certs, " · OpenVIBES › Certificates › Console ›")
             } else {
                 at
             }
@@ -151,8 +166,10 @@ pub fn render<H: Host>(frame: &mut Frame, app: &App<H>) {
         Screen::Time => super::time::draw(frame, &head, app),
         Screen::Ssh => super::ssh::draw(frame, &head, app),
         Screen::Updates => super::updates::draw(frame, &head, app),
-        Screen::Offline => super::offline::draw(frame, &head, app),
-        Screen::OfflineKeys => super::offline::draw_keys(frame, &head, app),
+        Screen::Accounts => super::accounts::draw(frame, &head, app),
+        Screen::Account(name) => super::accounts::draw_account(frame, &head, app, name),
+        Screen::AccountAdd => super::accounts_add::draw(frame, &head, app),
+        Screen::Power => super::power::draw(frame, &head, app),
         Screen::OsAccess => super::os_access::draw(frame, &head, app),
         Screen::LoginPassword => super::login_password::draw(frame, &head, app),
         Screen::Status => status::draw(frame, &head, app),

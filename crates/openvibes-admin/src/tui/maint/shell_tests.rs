@@ -1,4 +1,4 @@
-//! Maintenance › Shell, key by key (shell.py, shellflow.py).
+//! OpenVIBES › Shell, key by key (shell.py, shellflow.py).
 
 use std::{cell::RefCell, rc::Rc, sync::mpsc};
 
@@ -182,7 +182,7 @@ fn the_bar_spins_while_the_shell_opens() {
     app.key(Key::Enter);
     let text = screen(&app);
     assert!(text.contains("Opening the shell…"), "{text}");
-    assert!(text.contains("━━ Maintenance"), "over Maintenance: {text}");
+    assert!(text.contains("━━ OpenVIBES"), "over Maintenance: {text}");
     assert!(!app.take_shell());
     drop(keep);
 }

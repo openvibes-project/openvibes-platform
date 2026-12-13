@@ -335,7 +335,7 @@ pub fn draw_browse<H: Host>(frame: &mut Frame, head: &Header, app: &App<H>, brow
     let area = frame::draw(frame, t, head, Some(title), &app.bar(Bar::keys(keys)));
     if empty && browse.error.is_none() {
         let how = browse.sftp.as_deref().map_or_else(
-            || "Upload over SFTP: turn on Appliance settings › Offline updates.".to_owned(),
+            || "Upload over SFTP: add an upload account under Accounts.".to_owned(),
             |at| format!("Upload over SFTP: {at}."),
         );
         let lines = vec![

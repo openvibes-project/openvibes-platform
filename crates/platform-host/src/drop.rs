@@ -1,25 +1,28 @@
-//! The appliance's SFTP drop (#568, approved.md 63, Decision #664): an
-//! account, [`ACCOUNT`], that can only upload files over SFTP into
-//! [`UPLOAD`], with public keys only. What the screens read without a
-//! password and the checks both the TUI and the helper run; the helper's
-//! `drop-set` makes the account, its folder and its `sshd` drop-in.
+//! The appliance's SFTP drop (#568, approved.md 63, Decision #664): upload
+//! accounts (#782, [`crate::accounts`]) can only upload files over SFTP
+//! into [`UPLOAD`], with public keys only. The public key checks every
+//! account's keys go through, and the drop's `sshd` drop-in; the helper's
+//! `account-add` makes the folder and the drop-in with the first upload
+//! account, `account-remove` takes them away with the last.
 
 use std::path::Path;
 
 use base64::Engine;
 
-pub const ACCOUNT: &str = "openvibes-drop";
+use crate::accounts::{UPLOAD_GROUP, UPLOAD_KEYS};
+
 /// Its chroot: root's, not writable by the account (sshd requires it).
 pub const CHROOT: &str = "/var/lib/openvibes-drop";
 /// Where uploads land; the session starts here (the client's top folder).
 pub const UPLOAD: &str = "/var/lib/openvibes-drop/upload";
-/// The account's keys, one per line (0644 root); `sshd` reads it.
+/// The first version's single account's keys (one account, `openvibes-drop`);
+/// they move to [`crate::accounts::UPLOAD_KEYS`] when the drop-in is next written.
 pub const KEYS_FILE: &str = "/etc/openvibes/drop-keys";
 /// The `sshd` drop-in: present while the drop is on.
 pub const DROP_IN: &str = "/etc/ssh/sshd_config.d/20-openvibes-drop.conf";
 /// SFTP requests the account may not make: it uploads and nothing else.
 const DENIED: &str = "read,opendir,readdir,remove,mkdir,rmdir,readlink,symlink,hardlink,copy-data";
-/// At most this many keys.
+/// At most this many keys per account.
 pub const MAX_KEYS: usize = 20;
 
 /// A public key, checked: its line as `sshd` reads it, its kind for the
@@ -153,50 +156,25 @@ pub fn keys_file(keys: &[DropKey], today: &str) -> String {
         .collect()
 }
 
-/// The drop as the screens see it.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct DropInfo {
-    pub on: bool,
-    pub keys: Vec<DropKey>,
+/// The drop is on: its `sshd` drop-in exists under `root` (`/` on a host).
+#[must_use]
+pub fn is_on(root: &Path) -> bool {
+    root.join(DROP_IN.trim_start_matches('/')).exists()
 }
 
-impl DropInfo {
-    /// From `root` (`/` on a host): on while the `sshd` drop-in exists; the
-    /// keys file's lines that still check out.
-    #[must_use]
-    pub fn load(root: &Path) -> DropInfo {
-        let at = |p: &str| root.join(p.trim_start_matches('/'));
-        let keys = keys_text(&std::fs::read_to_string(at(KEYS_FILE)).unwrap_or_default());
-        DropInfo {
-            on: at(DROP_IN).exists(),
-            keys,
-        }
-    }
-
-    /// Appliance settings' line for the entry.
-    #[must_use]
-    pub fn menu_line(&self) -> String {
-        match (self.on, self.keys.len()) {
-            (false, _) => "off · an SFTP account for update files".into(),
-            (true, 1) => "on · 1 key".into(),
-            (true, n) => format!("on · {n} keys"),
-        }
-    }
-}
-
-/// The `sshd` drop-in for the account: SFTP only, chrooted, keys only from
-/// [`KEYS_FILE`], new files write-only (umask 0477), and no request that
+/// The `sshd` drop-in for upload accounts: SFTP only, chrooted, keys only
+/// from each one's file in [`crate::accounts::UPLOAD_KEYS`], new files write-only (umask 0477), and no request that
 /// reads, lists or deletes.
 #[must_use]
 pub fn drop_in() -> String {
     format!(
         "# The appliance's SFTP drop (openvibes-admin, #568): upload only.\n\
-         Match User {ACCOUNT}\n\
+         Match Group {UPLOAD_GROUP}\n\
          \x20   AuthenticationMethods publickey\n\
          \x20   PubkeyAuthentication yes\n\
          \x20   PasswordAuthentication no\n\
          \x20   KbdInteractiveAuthentication no\n\
-         \x20   AuthorizedKeysFile {KEYS_FILE}\n\
+         \x20   AuthorizedKeysFile {UPLOAD_KEYS}/%u\n\
          \x20   ChrootDirectory {CHROOT}\n\
          \x20   ForceCommand internal-sftp -d /upload -u 0477 -P {DENIED}\n\
          \x20   AllowTcpForwarding no\n\
@@ -303,7 +281,8 @@ mod tests {
     fn the_drop_in_only_uploads() {
         let text = drop_in();
         for want in [
-            "Match User openvibes-drop",
+            "Match Group openvibes-drop",
+            "AuthorizedKeysFile /etc/openvibes/upload-keys/%u",
             "ChrootDirectory /var/lib/openvibes-drop",
             "ForceCommand internal-sftp -d /upload -u 0477 -P read,",
             "PasswordAuthentication no",

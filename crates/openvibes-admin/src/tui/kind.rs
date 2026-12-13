@@ -1,7 +1,7 @@
 //! What a run is (an update, a backup, the install…): its titles, its
 //! result line and its password bar's words. Split from `run.rs` (size).
 
-/// What a Maintenance › Operating system run does.
+/// What a OpenVIBES › Operating system run does.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OsAction {
     Check,
@@ -56,7 +56,7 @@ pub enum Kind {
     PasswordsOn,
     /// The console admin's two-step sign-in reset (#691).
     TwoStepReset,
-    /// Maintenance › Shell: the password, then the operator's shell.
+    /// OpenVIBES › Shell: the password, then the operator's shell.
     Shell,
     /// The first install, run from the Install screens.
     Install,
@@ -81,7 +81,7 @@ pub enum Kind {
         /// The result line, without how long it took.
         done: String,
     },
-    /// A new intermediate (Maintenance › Certificates › Replace).
+    /// A new intermediate (OpenVIBES › Certificates › Replace).
     Replace {
         /// The result line, without how long it took.
         done: String,
@@ -92,7 +92,7 @@ pub enum Kind {
         /// The result line, without how long it took.
         done: String,
     },
-    /// Maintenance › Operating system.
+    /// OpenVIBES › Operating system.
     Os(OsAction),
     /// System › Network.
     Net(NetAction),
@@ -102,8 +102,11 @@ pub enum Kind {
     Ssh,
     /// Appliance settings › Updates (#675).
     Updates,
-    /// Appliance settings › Offline updates (#568).
-    Drop,
+    /// Accounts (#782): add or remove an account or a key; `done` is the
+    /// result line.
+    Account {
+        done: String,
+    },
     /// System › Login password.
     LoginPassword,
 }
@@ -154,7 +157,7 @@ impl Kind {
             Kind::Time => "Setting the time".into(),
             Kind::Ssh => "Changing how people sign in".into(),
             Kind::Updates => "Saving the updates".into(),
-            Kind::Drop => "Changing the SFTP drop".into(),
+            Kind::Account { .. } => "Changing the accounts".into(),
             Kind::LoginPassword => "Changing the login password".into(),
         }
     }
@@ -195,8 +198,8 @@ impl Kind {
             Kind::Time => "Time settings applied".into(),
             Kind::Ssh => "SSH sign-in changed".into(),
             Kind::Updates => "The updates are changed".into(),
-            Kind::Drop => "The SFTP drop is changed".into(),
-            Kind::LoginPassword => "Login password changed".into(),
+            Kind::Account { done } => done.clone(),
+            Kind::LoginPassword => "Password changed".into(),
         }
     }
     pub fn stopped(&self) -> String {
@@ -231,7 +234,7 @@ impl Kind {
             Kind::Time => "The time settings were not applied".into(),
             Kind::Ssh => "The SSH change was not applied".into(),
             Kind::Updates => "The updates were not changed".into(),
-            Kind::Drop => "The SFTP drop was not changed".into(),
+            Kind::Account { .. } => "The accounts did not change".into(),
             Kind::LoginPassword => "The password was not changed".into(),
         }
     }
@@ -273,7 +276,8 @@ impl Kind {
             Kind::Net(NetAction::Apply { .. }) => "Apply",
             Kind::Net(NetAction::Keep) => "Keep",
             Kind::Net(NetAction::Revert) => "Put back",
-            Kind::Time | Kind::Ssh | Kind::Updates | Kind::Drop | Kind::LoginPassword => "Apply",
+            Kind::Time | Kind::Ssh | Kind::Updates | Kind::LoginPassword => "Apply",
+            Kind::Account { .. } => "Confirm",
         }
     }
 }

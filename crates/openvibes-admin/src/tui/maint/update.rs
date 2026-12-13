@@ -1,4 +1,4 @@
-//! Maintenance › Update OpenVIBES (spec §6; maint1.py, flows.py): what is
+//! OpenVIBES › Update OpenVIBES (spec §6; maint1.py, flows.py): what is
 //! installed and what is new; Back up first (off by default, then your
 //! last choice) with its folder; Update now with the standard question;
 //! six steps; one result line. A failure while stopping or installing

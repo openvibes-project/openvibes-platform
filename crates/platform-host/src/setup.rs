@@ -362,8 +362,13 @@ pub enum Privileged<'a> {
     /// `update-use VERSION [--from-drop]`: checks it and makes it the
     /// package source; from the SFTP drop (#568) instead of a download.
     UpdateUse(&'a str, bool),
-    /// `drop-set --on yes|no [--key LINE]…`: the appliance's SFTP drop (#568).
-    DropSet(&'a [String]),
+    /// `account-add --kind admin|upload --name NAME --key LINE`: a new
+    /// appliance account with its first key, never a password (#782).
+    AccountAdd(&'a [String]),
+    /// `account-key --name NAME --add LINE | --remove LINE`.
+    AccountKey(&'a [String]),
+    /// `account-remove NAME`.
+    AccountRemove(&'a str),
     /// `os-restart`: reboots the host.
     OsRestart,
     /// `os-power-off`: shuts the host down.
@@ -464,11 +469,17 @@ impl Privileged<'_> {
                 }
                 all
             }
-            Privileged::DropSet(args) => {
-                let mut all = vec!["drop-set".to_owned()];
+            Privileged::AccountAdd(args) => {
+                let mut all = vec!["account-add".to_owned()];
                 all.extend(args.iter().cloned());
                 all
             }
+            Privileged::AccountKey(args) => {
+                let mut all = vec!["account-key".to_owned()];
+                all.extend(args.iter().cloned());
+                all
+            }
+            Privileged::AccountRemove(name) => vec!["account-remove".into(), (*name).into()],
             Privileged::OsPowerOff => vec!["os-power-off".into()],
             Privileged::NetApply(args) => {
                 let mut all = vec!["net-apply".to_owned()];

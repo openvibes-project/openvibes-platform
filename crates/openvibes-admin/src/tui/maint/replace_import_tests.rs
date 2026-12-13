@@ -1,4 +1,4 @@
-//! Maintenance › Certificates and Replace for an imported intermediate
+//! OpenVIBES › Certificates and Replace for an imported intermediate
 //! (certs4b.py #10-11): where it came from, then the next one through the
 //! install's rows, `ca-import` first, then 4a's question and steps.
 
@@ -407,7 +407,7 @@ fn a_pfx_reads_as_at_install_under_replace() {
     app.key(Key::Enter);
     assert_eq!(
         location(&app),
-        "a-host-name-as-long-as-a-ci-runners · Maintenance › Certificates › Replace › Certificate"
+        "a-host-name-as-long-as-a-ci-runners · OpenVIBES › Certificates › Replace › Certificate"
     );
     app.key(Key::Down);
     app.key(Key::Enter);
@@ -436,7 +436,7 @@ fn a_pfx_reads_as_at_install_under_replace() {
     app.key(Key::Enter);
     assert_eq!(
         location(&app),
-        "a-host-name-as-long-as-a-ci-runners · Maintenance › Certificates › Replace › Private key"
+        "a-host-name-as-long-as-a-ci-runners · OpenVIBES › Certificates › Replace › Private key"
     );
 }
 

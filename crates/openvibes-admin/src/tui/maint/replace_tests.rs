@@ -1,4 +1,4 @@
-//! Maintenance › Certificates › Replace, key by key (certs2.py #3-4,
+//! OpenVIBES › Certificates › Replace, key by key (certs2.py #3-4,
 //! certs4a.py #2-10): your own CA's request and paste; the root key file
 //! when OpenVIBES made the CA; the question, the password, the steps.
 

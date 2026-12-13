@@ -31,7 +31,7 @@ pub(super) fn what(t: &Theme) -> Vec<Line<'static>> {
         Line::raw(""),
         Line::raw("    Deletes findings, alarms, cases, users, certificates, keys, settings."),
         Line::styled(
-            "    Stays: this menu, its accounts, Appliance settings, the packages.",
+            "    Stays: this menu, its accounts, the appliance settings, the packages.",
             t.dim(),
         ),
     ]
