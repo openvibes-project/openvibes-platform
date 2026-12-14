@@ -22,6 +22,7 @@ Both images are built for x86_64 and arm64 (`linux/amd64`, `linux/arm64`,
 (`release.yml`, #721) pushes both,
 as one multi-arch tag `ghcr.io/openvibes-project/openvibes-platform:X.Y.Z`
 (and `latest`, except for a pre-release), and signs it with cosign, keyless.
+A run by hand from `main` publishes `:test` instead.
 User guide: [container-setup.md](../container-setup.md).
 
 ## Interfaces

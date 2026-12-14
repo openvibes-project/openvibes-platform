@@ -51,7 +51,7 @@ workflow:
 
 ```sh
 cosign verify ghcr.io/openvibes-project/openvibes-platform:0.3.3 \
-  --certificate-identity-regexp '^https://github.com/openvibes-project/openvibes-platform/\.github/workflows/release\.yml@' \
+  --certificate-identity-regexp '^https://github.com/openvibes-project/openvibes-platform/\.github/workflows/release\.yml@refs/tags/v' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
