@@ -105,6 +105,11 @@ for u in $(awk -F: '$3 >= 1000 && $3 < 60000 {print $1}' /etc/passwd); do
 done
 [ -n "$ok" ] || { echo "No administrator: tick 'Make this user administrator' when creating the user." >&2; exit 1; }
 
+# The admin screens own the physical console: only errors and worse may
+# print over them (systemd's info messages drew over the one-time password).
+# Everything is still in the journal.
+echo 'kernel.printk = 4 4 1 7' > /etc/sysctl.d/20-openvibes-console.conf
+
 # This host is the appliance: the admin TUI shows System and Log out.
 install -d -m 0755 /etc/openvibes
 : > /etc/openvibes/appliance
