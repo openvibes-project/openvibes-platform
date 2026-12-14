@@ -46,14 +46,18 @@ jobs:
   # offline-kit-el10 and appliance-iso jobs, but with the project key in
   # place of a throwaway one, so an installed appliance trusts the packages.
   appliance-rpms:
-    name: Appliance RPMs (almalinux:10)
+    name: Appliance RPMs (almalinux:10, ${{ matrix.arch }})
     # These jobs sign with the project key: run by hand, only from main
     # (reviewed code), the way only admins create release tags. The jobs
     # below need this one, so they skip with it.
     if: github.event_name == 'push' || github.ref == 'refs/heads/main'
     permissions:
       contents: read
-    runs-on: ubuntu-24.04
+    # aarch64 only for the container image, which a tag push publishes.
+    strategy:
+      matrix:
+        arch: ${{ fromJSON(github.event_name == 'push' && '["x86_64","aarch64"]' || '["x86_64"]') }}
+    runs-on: ${{ matrix.arch == 'x86_64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
     timeout-minutes: 90
     container: almalinux:10
     steps:
@@ -87,7 +91,7 @@ jobs:
           archive=$(bash scripts/build-console-npm-cache.sh target/console-npm-cache)
           bash scripts/build-console-rpm.sh "$archive" "$(sha256sum "$archive" | cut -d ' ' -f1)"
           mkdir dist
-          cp target/rpm/RPMS/x86_64/openvibes-*.rpm target/rpm-console/RPMS/x86_64/openvibes-console-*.rpm dist/
+          cp target/rpm/RPMS/${{ matrix.arch }}/openvibes-*.rpm target/rpm-console/RPMS/${{ matrix.arch }}/openvibes-console-*.rpm dist/
           rm -f dist/*-debuginfo-*.rpm dist/*-debugsource-*.rpm
       - name: Sign and check
         env:
@@ -97,10 +101,78 @@ jobs:
       - name: Keep the RPMs for the kit and the ISO
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: appliance-rpms
+          # x86_64 keeps the plain name the kit and ISO jobs download.
+          name: appliance-rpms${{ matrix.arch == 'x86_64' && '' || format('-{0}', matrix.arch) }}
           path: dist/
           retention-days: 3
           if-no-files-found: error
+
+  # The container image (#721): one image per architecture from that
+  # architecture's signed RPMs (CI already ran it end to end, #605), then
+  # one multi-arch tag, signed keyless with cosign (GitHub's OIDC identity).
+  container-image:
+    name: Container image (${{ matrix.arch }})
+    needs: [release, appliance-rpms]
+    if: github.event_name == 'push'
+    strategy:
+      matrix:
+        arch: [x86_64, aarch64]
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ${{ matrix.arch == 'x86_64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 30
+    env:
+      IMAGE: ghcr.io/openvibes-project/openvibes-platform
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the RPMs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: appliance-rpms${{ matrix.arch == 'x86_64' && '' || format('-{0}', matrix.arch) }}
+          path: rpms
+      - name: Download the rules package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download --repo openvibes-project/openvibes-rules --pattern 'openvibes-rules-*.rpm' --dir rpms
+      - name: Build and push the image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          ENGINE=docker bash scripts/build-container-image.sh rpms "$IMAGE:${GITHUB_REF_NAME#v}-${{ matrix.arch }}"
+          docker push "$IMAGE:${GITHUB_REF_NAME#v}-${{ matrix.arch }}"
+
+  container-publish:
+    name: Container image tags and signature
+    needs: container-image
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      IMAGE: ghcr.io/openvibes-project/openvibes-platform
+    steps:
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: One tag for both architectures, signed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          v=${GITHUB_REF_NAME#v}
+          tags=(-t "$IMAGE:$v")
+          # A pre-release (0.3.4-rc1) must not become latest.
+          [[ $v == *-* ]] || tags+=(-t "$IMAGE:latest")
+          docker buildx imagetools create "${tags[@]}" "$IMAGE:$v-x86_64" "$IMAGE:$v-aarch64"
+          digest=$(docker buildx imagetools inspect "$IMAGE:$v" --format '{{json .Manifest}}' | jq -r .digest)
+          cosign sign --yes "$IMAGE@$digest"
+          echo "Published $IMAGE:$v ($digest)"
 
   # The AlmaLinux 10 offline kit: the ISO's package source.
   appliance-kit:
@@ -214,7 +286,12 @@ jobs:
           (cd out && sha256sum "$iso" > "$iso.sha256" && stat -c %s "$iso" > "$iso.size")
           ls -l out
       - name: Upload the ISO to R2
-        run: aws s3 cp out/*.iso "$R2_DIR/" --endpoint-url "$R2_ENDPOINT" --no-progress
+        # Tried again: R2 has failed a large upload once with InvalidPart.
+        run: |
+          for try in 1 2 3; do
+            aws s3 cp out/*.iso "$R2_DIR/" --endpoint-url "$R2_ENDPOINT" --no-progress && exit 0
+          done
+          exit 1
       - name: Keep the checksum and size
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -282,7 +359,12 @@ jobs:
         run: gh release upload "$GITHUB_REF_NAME" out/update/openvibes-appliance-update-*.tar --repo "$GITHUB_REPOSITORY" --clobber
       - name: Upload it to R2's test folder
         if: github.event_name != 'push'
-        run: aws s3 cp out/update/openvibes-appliance-update-*.tar s3://openvibes-releases/appliance/test/ --endpoint-url "$R2_ENDPOINT" --no-progress
+        # Tried again: R2 has failed a large upload once with InvalidPart.
+        run: |
+          for try in 1 2 3; do
+            aws s3 cp out/update/openvibes-appliance-update-*.tar s3://openvibes-releases/appliance/test/ --endpoint-url "$R2_ENDPOINT" --no-progress && exit 0
+          done
+          exit 1
 
   # A signed SHA256SUMS, the download links in the release notes, and only
   # this release's ISO kept on R2 (inside its free 10 GB, with no clean-up

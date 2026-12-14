@@ -51,7 +51,9 @@ needed (2 GB of RAM served 500 simulated hosts in the lab). Download it from
 the **Appliance downloads** in the
 [latest release](https://github.com/openvibes-project/openvibes-platform/releases/latest),
 boot it, and the screens walk you through the rest. Step by step, including
-the first agent: [`docs/quick-setup.md`](docs/quick-setup.md).
+the first agent: [`docs/quick-setup.md`](docs/quick-setup.md). On a host
+with Docker or Podman, run the container instead:
+[`docs/container-setup.md`](docs/container-setup.md).
 
 Agents run on Fedora, AlmaLinux, Rocky Linux, Debian, Ubuntu and Arch, and
 on Windows as a preview. You add them from the console's Settings ›
