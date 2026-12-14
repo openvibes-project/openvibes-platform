@@ -13,6 +13,8 @@ You need:
   Arch) that can reach the appliance, with sudo on it.
 
 The appliance needs no internet: everything it installs is on the ISO.
+Already running Docker or Podman? [Install with the container](container-setup.md)
+instead.
 
 ## 1. Download the appliance
 
@@ -61,14 +63,14 @@ confirm screen says so.
 
 Sign in as the administrator, at the machine or over SSH
 (`ssh NAME@APPLIANCE`). Both land in the OpenVIBES admin screens, never a
-shell, and the first time they open on **Setup**.
+shell, and the first time they open on **Install**.
 
 Setup offers **Quick install** (ingest, console, distribution,
 vulnerabilities and rules, with OpenVIBES' own CA and the default ports)
 and **Choose what to install** (three steps: names, ports, review; use it
-for other ports or another SSH port). The defaults are right for a first install: enter the
-hostname the other hosts will use to reach the appliance and choose
-`Install`. Setup shows each step as it runs: packages, PostgreSQL,
+for other ports or another SSH port). The defaults are right for a first install: choose
+**Quick install**, change **Host name** to the name browsers will use for
+the appliance, and choose `Install`. Setup shows each step as it runs: packages, PostgreSQL,
 database, CA, certificates, console, services, firewall, baseline rules
 and readiness. The agent is never installed on the appliance itself. If a step fails, fix the cause and press `Enter` (Try
 again) to continue from it.
@@ -81,7 +83,7 @@ Maintenance › Certificates › Replace the agent CA.
 
 **Internet lookups (optional, off).** The assistant can look up public
 security references (level 1) and search the web through your own SearXNG
-(level 2). Turn them on in the console under Administer, Assistant; each
+(level 2). Turn them on in the console under Settings, Assistant; each
 switch shows what leaves your network. See the
 [admin guide](components/openvibes-admin.md#assistant-internet-lookups-risk-levels).
 
@@ -98,12 +100,14 @@ screens) and [`appliance-iso.md`](components/appliance-iso.md).
 
 ## 4. Add a second host
 
-In the console (step 5 has how to sign in), open **Enrollment**. Under
+In the console (step 5 has how to sign in), open **Settings**, then the
+**Enrollment** tab. Under
 **Add a host**:
 
 - **Download install package** is a zip for Linux and Windows that needs no
-  internet. Extract it on the host, then run `sudo sh install-linux.sh`, or
-  double-click `install-windows.cmd`;
+  internet. Extract it on the host (without `unzip`:
+  `python3 -m zipfile -e openvibes-agent-install.zip .`), then run
+  `sudo sh install-linux.sh`, or double-click `install-windows.cmd`;
 - **CLI install** shows one line for Linux and one for Windows PowerShell (as
   administrator) to copy and paste. The host needs the internet for these.
 
