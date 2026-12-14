@@ -18,8 +18,11 @@ makes the key the two share (on the first start) and points the console at
 the assistant; the console offers it only once it has answered (#653).
 
 Both images are built for x86_64 and arm64 (`linux/amd64`, `linux/arm64`,
-#605), each natively from that architecture's EL10 RPMs. Not yet here: the
-published multi-arch image (#613).
+#605), each natively from that architecture's EL10 RPMs. A release
+(`release.yml`, #721) pushes both,
+as one multi-arch tag `ghcr.io/openvibes-project/openvibes-platform:X.Y.Z`
+(and `latest`, except for a pre-release), and signs it with cosign, keyless.
+User guide: [container-setup.md](../container-setup.md).
 
 ## Interfaces
 
