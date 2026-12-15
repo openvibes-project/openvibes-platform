@@ -3,8 +3,9 @@
 # too big for a GitHub Release asset. The platform ships only as the
 # appliance and a container image (#602); its RPMs are an internal build
 # step, never published (#631).
-# Run by hand from main (workflow_dispatch), only the appliance jobs run, and
-# the ISO goes to appliance/test/ for a lab walk (#722); no release is touched.
+# Run by hand from main (workflow_dispatch), the ISO goes to appliance/test/
+# and the container image to the tag :test, for a lab walk (#722); no release
+# and no other tag is touched.
 name: Release
 
 on:
@@ -53,10 +54,10 @@ jobs:
     if: github.event_name == 'push' || github.ref == 'refs/heads/main'
     permissions:
       contents: read
-    # aarch64 only for the container image, which a tag push publishes.
+    # aarch64 is for the container image only.
     strategy:
       matrix:
-        arch: ${{ fromJSON(github.event_name == 'push' && '["x86_64","aarch64"]' || '["x86_64"]') }}
+        arch: [x86_64, aarch64]
     runs-on: ${{ matrix.arch == 'x86_64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
     timeout-minutes: 90
     container: almalinux:10
@@ -113,7 +114,8 @@ jobs:
   container-image:
     name: Container image (${{ matrix.arch }})
     needs: [release, appliance-rpms]
-    if: github.event_name == 'push'
+    # release is skipped on a run by hand.
+    if: ${{ !cancelled() && needs.appliance-rpms.result == 'success' && needs.release.result != 'failure' }}
     strategy:
       matrix:
         arch: [x86_64, aarch64]
@@ -124,6 +126,7 @@ jobs:
     timeout-minutes: 30
     env:
       IMAGE: ghcr.io/openvibes-project/openvibes-platform
+      TAG: ${{ github.event_name == 'push' && github.ref_name || 'test' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -143,12 +146,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          ENGINE=docker bash scripts/build-container-image.sh rpms "$IMAGE:${GITHUB_REF_NAME#v}-${{ matrix.arch }}"
-          docker push "$IMAGE:${GITHUB_REF_NAME#v}-${{ matrix.arch }}"
+          ENGINE=docker bash scripts/build-container-image.sh rpms "$IMAGE:${TAG#v}-${{ matrix.arch }}"
+          docker push "$IMAGE:${TAG#v}-${{ matrix.arch }}"
 
   container-publish:
     name: Container image tags and signature
     needs: container-image
+    if: ${{ !cancelled() && needs.container-image.result == 'success' }}
     permissions:
       contents: read
       packages: write
@@ -157,6 +161,7 @@ jobs:
     timeout-minutes: 15
     env:
       IMAGE: ghcr.io/openvibes-project/openvibes-platform
+      TAG: ${{ github.event_name == 'push' && github.ref_name || 'test' }}
     steps:
       - name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
@@ -165,10 +170,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          v=${GITHUB_REF_NAME#v}
+          v=${TAG#v}
           tags=(-t "$IMAGE:$v")
-          # A pre-release (0.3.4-rc1) must not become latest.
-          [[ $v == *-* ]] || tags+=(-t "$IMAGE:latest")
+          # Only a full release becomes latest, never a pre-release or a test.
+          [[ $GITHUB_EVENT_NAME != push || $v == *-* ]] || tags+=(-t "$IMAGE:latest")
           docker buildx imagetools create "${tags[@]}" "$IMAGE:$v-x86_64" "$IMAGE:$v-aarch64"
           digest=$(docker buildx imagetools inspect "$IMAGE:$v" --format '{{json .Manifest}}' | jq -r .digest)
           cosign sign --yes "$IMAGE@$digest"
