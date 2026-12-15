@@ -242,6 +242,7 @@ fn only_the_host_name_runs_hostname_set() {
     app.key(Key::Enter);
     password(&mut app);
     assert_eq!(calls(&app), ["hostname-set va.lab"]);
+    assert_eq!(app.hostname, "va.lab", "the header follows (#789)");
     assert!(app.maint.net.keep.is_none());
 }
 

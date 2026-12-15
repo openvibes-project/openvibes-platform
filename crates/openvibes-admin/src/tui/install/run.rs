@@ -9,7 +9,7 @@ use crate::tui::{
     app::{App, Key},
     maint::failure,
     nav::{Nav, Screen},
-    run::{Kind, Run, label_states},
+    run::{Call, Kind, Run, label_states},
     ui::{bar::Bar, frame, logo::Header, steps},
 };
 
@@ -24,7 +24,16 @@ impl<H: Host> App<H> {
             _ => Stage::Step(super::steps::REVIEW),
         };
         self.run = None;
-        let work = self.install.work();
+        let mut work = self.install.work();
+        // #789: on an appliance the console's name is the machine's too,
+        // set last so the steps keep their places.
+        if self.host.is_appliance() {
+            let name = self.install.hostname.trim().to_owned();
+            work.calls.push(Call::HostnameSet(name));
+            if let Some(last) = work.labels.last_mut() {
+                last.1.end += 1;
+            }
+        }
         self.begin(work, 0);
     }
 

@@ -10,7 +10,7 @@ use ratatui::text::Span;
 use super::{
     app::{App, Key, Question},
     password::{PasswordPrompt, Typed},
-    run::{Asking, Run, Work, work_through},
+    run::{Asking, Call, Run, Work, work_through},
 };
 
 impl<H: Host> App<H> {
@@ -206,5 +206,23 @@ impl<H: Host> App<H> {
                 Span::raw(format!(" {} · see OpenVIBES", run.work.kind.stopped())),
             ]
         })
+    }
+
+    /// A host name set by a run that ended becomes the header's (#789).
+    pub(super) fn hostname_ended(&mut self) {
+        let Some(run) = &self.run else { return };
+        let set = run
+            .work
+            .calls
+            .iter()
+            .zip(&run.states)
+            .rev()
+            .find_map(|call| match call {
+                (Call::HostnameSet(name), Some(StepState::Done(_))) => Some(name.to_lowercase()),
+                _ => None,
+            });
+        if let Some(name) = set {
+            self.hostname = name;
+        }
     }
 }
