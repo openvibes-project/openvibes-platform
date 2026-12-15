@@ -342,3 +342,20 @@ fn finished_shows_the_web_fingerprint_whole_at_80_columns() {
         );
     }
 }
+
+/// #789: on an appliance the install names the machine last, and the
+/// header follows; elsewhere the machine's name is left alone.
+#[test]
+fn an_appliance_install_names_the_machine_and_the_header_follows() {
+    let mut app = fresh((0..=Step::ALL.len() + 1).map(|_| ok()).collect());
+    app.host.appliance.set(true);
+    app.hostname = "localhost.localdomain".into();
+    go(&mut app);
+    assert_eq!(app.nav.screen, Screen::Install(Stage::Finished));
+    assert_eq!(calls(&app).last().unwrap(), "hostname-set limebox.lan");
+    assert_eq!(app.hostname, "limebox.lan");
+
+    let mut app = fresh((0..=Step::ALL.len()).map(|_| ok()).collect());
+    go(&mut app);
+    assert!(!calls(&app).iter().any(|c| c.starts_with("hostname-set")));
+}

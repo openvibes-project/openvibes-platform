@@ -45,7 +45,8 @@ edited, `Ctrl+U` empties it (other Ctrl chords are ignored, never typed as
 letters). Every new screen (Home, Status, Service, the full log,
 Maintenance and Help) shows the block logo ("OPEN" in white, "VIBES" in the
 brand teal `#36b9e0`), a location line (host, where you are, the version
-and any available update; a long host name is cut with `…` first), and a
+and any available update; a long host name is cut with `…` first; a run
+that renames the machine, `hostname-set`, updates it at once, #789), and a
 key bar. With `NO_COLOR` set there is no
 colour. The code is in `src/tui/` (`nav.rs` the screen stack, `home.rs`
 Home, Maintenance and Help, `status.rs` Status, `ui/` the shared frame).
@@ -101,7 +102,9 @@ returns. Code: `service.rs` (screen), `work.rs` (questions, prompt, polling),
 tests `service_tests.rs`.
 
 **Install**: opens first on a host without `/etc/openvibes/setup.toml`
-(code in `src/tui/install/`). Location line ` · Install`. There is no
+(code in `src/tui/install/`). Location line ` · Install`. On an appliance
+the install's last call names the machine after the host name given
+(`hostname-set`, in the Ready row, #789). There is no
 other install form: Maintenance has the ports and addresses and the
 certificates once the host is set up.
 

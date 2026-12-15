@@ -526,6 +526,7 @@ impl<H: Host> App<H> {
     /// A run ended: the files it changes are read again.
     pub(super) fn run_ended(&mut self, background: bool) {
         self.files_changed();
+        self.hostname_ended();
         // The tool is gone: show the result, whatever screen this was on.
         if self.gone() && self.nav.screen != Screen::Maint(Page::Uninstall) {
             self.nav.go(Screen::Maint(Page::Uninstall));
