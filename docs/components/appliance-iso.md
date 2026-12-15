@@ -36,7 +36,14 @@ separate path and doesn't change.
      The time zone stays UTC; the host name is set in Setup.
    - **Confirm:** lists the answers; nothing is written until `erase <disk>`
      is typed.
-4. Anaconda installs unattended in text mode, then restarts. The person
+4. Anaconda installs unattended in text mode, then restarts. Console 8
+   stays on OpenVIBES' progress screen (`openvibes-progress.py`, started in
+   the background by `%pre`, #790): Disk, Packages ("214 of 512 · NAME"),
+   Bootloader, Settings and Restart, read from Anaconda's "Queue started"
+   and "Installing NAME.ARCH (N/M)" lines in `/tmp/anaconda.log`. A crash
+   file (`/tmp/anaconda-tb-*`) or a line with "error" on Anaconda's screen
+   (`tmux capture-pane -t anaconda:main`) turns the step red, and Enter
+   then shows Anaconda's screen (console 1) with the whole error. The person
    removes the USB stick (the confirm screen says so), signs in on
    OpenVIBES' sign-in screen (#565, not `login:`; three wrong passwords lock
    the account for 10 minutes), and lands in the admin TUI's Setup. There's no second password: on the appliance only,
@@ -130,6 +137,8 @@ beside the test ISO, for a lab walk over the SFTP drop.
   `clearpart`, `autopart`, `bootloader`, `user` with an SHA-512 hash from
   `openssl passwd -6`, `network`, and with time servers a `%post`). Everything
   else is fixed here.
+- `openvibes-progress.py --console N`: the progress screen; `--self-test`
+  checks its reading of the log and the screen.
 - `openvibes-installer.py [--console N] 3>OUT`: writes those lines to file
   descriptor 3, which the caller opens on OUT. It exits 0. It exits 1 when the person powers off from the first screen.
   `--self-test` checks the name, password, network and kickstart rules. Its
