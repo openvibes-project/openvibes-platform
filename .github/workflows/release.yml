@@ -102,8 +102,8 @@ jobs:
       - name: Keep the RPMs for the kit and the ISO
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          # x86_64 keeps the plain name the kit and ISO jobs download.
-          name: appliance-rpms${{ matrix.arch == 'x86_64' && '' || format('-{0}', matrix.arch) }}
+          # One per arch; the kit and ISO jobs take x86_64's (#793).
+          name: appliance-rpms-${{ matrix.arch }}
           path: dist/
           retention-days: 3
           if-no-files-found: error
@@ -135,7 +135,7 @@ jobs:
       - name: Download the RPMs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: appliance-rpms${{ matrix.arch == 'x86_64' && '' || format('-{0}', matrix.arch) }}
+          name: appliance-rpms-${{ matrix.arch }}
           path: rpms
       - name: Download the rules package
         env:
@@ -195,7 +195,7 @@ jobs:
       - name: Download the RPMs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: appliance-rpms
+          name: appliance-rpms-x86_64
           path: dist
       - name: Gather the kit's packages and the rule sets
         env:
@@ -270,7 +270,7 @@ jobs:
       - name: Download the RPMs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: appliance-rpms
+          name: appliance-rpms-x86_64
           path: el10
       # Setup's optional package (#558): openvibes-fetch. No agent: never on
       # the platform itself (Decision #750).
@@ -337,7 +337,7 @@ jobs:
       - name: Download the RPMs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: appliance-rpms
+          name: appliance-rpms-x86_64
           path: el10
       # The same optional package as the ISO's, so both carry one source.
       - name: Gather Setup's optional packages
