@@ -3,9 +3,12 @@ place and version under it, the steps, rows, and the boxed keys, in an 80x24
 block in the middle of the console (docs/specs/tui-rework)."""
 
 import curses
+import fcntl
 import glob
 import os
 import re
+import subprocess
+import termios
 
 W, H = 80, 24
 NAME_W = 22  # a row's name; its value follows
@@ -165,6 +168,17 @@ class Look:
             return self.win.get_wch()
         except curses.error:
             return None
+
+
+def take_console(n):
+    """Runs on /dev/ttyN as its own session and shows that console (in %pre
+    there is no terminal)."""
+    os.setsid()
+    fd = os.open(f"/dev/tty{int(n)}", os.O_RDWR)
+    fcntl.ioctl(fd, termios.TIOCSCTTY, 1)
+    for std in (0, 1, 2):
+        os.dup2(fd, std)
+    subprocess.run(["chvt", str(int(n))], check=True)
 
 
 def self_test():

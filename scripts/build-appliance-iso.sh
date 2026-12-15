@@ -19,6 +19,7 @@ kit_tar=$(realpath "$1") out=$(realpath -m "$2") extra_dir=${3:+$(realpath "$3")
 # The screens' own rules, before the long build.
 command -v python3 >/dev/null || dnf -y install python3 >/dev/null
 python3 -I "$ROOT/packaging/appliance/openvibes-installer.py" --self-test
+python3 -I "$ROOT/packaging/appliance/openvibes-progress.py" --self-test
 dnf -y install xorriso mtools isomd5sum gnupg2 curl tar createrepo_c pykickstart >/dev/null
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -99,6 +100,7 @@ xorriso -return_with FAILURE 32 -indev "$work/$iso" -outdev "$out" \
     -map "$work/keys" openvibes-keys \
     -map "$ks" openvibes-appliance.ks \
     -map "$ROOT/packaging/appliance/openvibes-installer.py" openvibes-installer.py \
+    -map "$ROOT/packaging/appliance/openvibes-progress.py" openvibes-progress.py \
     -map "$ROOT/packaging/appliance/openvibes_look.py" openvibes_look.py \
     -map "$ROOT/packaging/appliance/openvibes_network.py" openvibes_network.py \
     -commit
@@ -112,7 +114,7 @@ done
 # could hide a half-added kit).
 xorriso -indev "$out" -find /openvibes-repo/repodata -name repomd.xml 2>&1 | grep -q repomd.xml || { echo "the ISO has no installer repository" >&2; exit 1; }
 xorriso -indev "$out" -find /openvibes-appliance.ks 2>&1 | grep -q openvibes-appliance.ks || { echo "the ISO has no kickstart" >&2; exit 1; }
-for f in openvibes-installer openvibes_look openvibes_network; do
+for f in openvibes-installer openvibes-progress openvibes_look openvibes_network; do
     xorriso -indev "$out" -find "/$f.py" 2>&1 | grep -q "$f.py" || { echo "the ISO has no $f.py" >&2; exit 1; }
 done
 xorriso -indev "$out" -find /openvibes-keys -name 'RPM-GPG-KEY-openvibes-appliance-pgdg' 2>&1 | grep -q pgdg || { echo "the ISO has no package keys" >&2; exit 1; }

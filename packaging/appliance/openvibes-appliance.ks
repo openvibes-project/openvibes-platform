@@ -58,7 +58,8 @@ if grep -qw openvibes.unattended /proc/cmdline; then
     printf '%s\n' "keyboard --vckeymap=us" "network --bootproto=dhcp --activate --onboot=yes" > /tmp/openvibes-choice.ks
 else
     TERM=linux LC_ALL=C.UTF-8 python3 -I /run/install/repo/openvibes-installer.py --console 8 3>/tmp/openvibes-choice.ks || exit 1
-    chvt 1
+    # Console 8 then shows the install's progress until the restart (#790).
+    TERM=linux LC_ALL=C.UTF-8 python3 -I /run/install/repo/openvibes-progress.py --console 8 </dev/null >/dev/null 2>&1 &
 fi
 %end
 

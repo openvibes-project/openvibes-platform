@@ -15,7 +15,6 @@ The kickstart lines go to file descriptor 3, which the caller opens on OUT.
 """
 
 import curses
-import fcntl
 import json
 import locale
 import os
@@ -23,7 +22,6 @@ import re
 import subprocess
 import sys
 import tempfile
-import termios
 
 # Only the disk's own files: -I leaves the script's folder out.
 sys.dont_write_bytecode = True
@@ -397,13 +395,7 @@ if __name__ == "__main__":
         sys.exit(0)
     args = sys.argv[1:]
     if args[:1] == ["--console"] and len(args) == 2:
-        tty = f"/dev/tty{int(args[1])}"
-        os.setsid()
-        fd = os.open(tty, os.O_RDWR)
-        fcntl.ioctl(fd, termios.TIOCSCTTY, 1)
-        for std in (0, 1, 2):
-            os.dup2(fd, std)
-        subprocess.run(["chvt", args[1]], check=True)
+        openvibes_look.take_console(args[1])
         args = args[2:]
     if args:
         sys.exit(__doc__)
